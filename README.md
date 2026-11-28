@@ -7,7 +7,7 @@ information, prepare forms, create a Word document, or update an Excel sheet.
 Choose the access, review the work, and use Stop whenever you need to.
 
 Get the [latest stable release](https://github.com/naveenalavilli/nabsun/releases/latest),
-with Windows x64 and Apple-silicon Mac downloads. Free and open source under the
+with Windows x64, Apple-silicon Mac, and Linux ARM64 downloads. Free and open source under the
 MIT license. Optional online AI services may require an account and charge fees.
 
 [Website](https://nabsun.com) · [Downloads](https://github.com/naveenalavilli/nabsun/releases/latest) · [Release notes](RELEASE_NOTES.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
@@ -22,7 +22,9 @@ Get an available build for your platform from [GitHub Releases](https://github.c
   `Nabsun-<version>-portable.exe` to run without installing.
 - **Mac with an Apple M-series chip:** choose `Nabsun-<version>-arm64.zip`.
   There is no Intel Mac installer in the current release.
-- **Linux:** no published installer; source builds require manual engine setup.
+- **Linux ARM64:** choose `Nabsun-<version>-linux-arm64.AppImage`, make it
+  executable, and run it. This build supports ARM64 Linux systems such as
+  NVIDIA Jetson and Raspberry Pi 5.
 
 ### Windows
 
@@ -280,7 +282,8 @@ npm start
 
 Run `npm run setup` if Electron did not download during installation.
 `fetch:model` downloads and verifies the engine, model weights, and licenses.
-On Linux, it downloads the weights but exits with manual engine setup instructions.
+Linux ARM64 is supported directly; other Linux architectures require a manual
+llama.cpp engine and the Engine path setting.
 
 ```bash
 npm run dev        # Watch source files and launch
@@ -295,6 +298,7 @@ After the setup above, build on the target operating system:
 ```bash
 npm run dist:win   # Windows x64 installer and portable executable
 npm run dist:mac   # DMG and ZIP for the current Mac architecture
+npm run dist:linux # AppImage for Linux ARM64
 ```
 
 Output goes to `release/`. Packaging verifies the included engine and licenses,

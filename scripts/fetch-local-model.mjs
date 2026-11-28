@@ -21,6 +21,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
+import os from 'node:os';
 import { buildEngineManifest, verifyEngineManifest, assertEngineStarts, preparePayload } from './engine-payload.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -29,20 +30,30 @@ const modelPin = JSON.parse(await fs.readFile(new URL('../src/shared/localModel.
 
 /**
  * The CPU build, deliberately: the target machine is assumed to have no GPU,
- * and the CUDA builds are an order of magnitude larger for hardware most users
- * do not have. llama.cpp still uses AVX2 where present.
+ * and accelerator-specific builds are larger and less portable. llama.cpp
+ * still uses the host CPU features exposed by each platform build.
  */
 const engineBuilds = {
   'win32-x64': { archive: 'win-cpu-x64.zip', sha256: 'ae11c93008fd76943ce190a3f852097220d1237c20564554eec9012493e224d0', bytes: 18426564 },
   'darwin-arm64': { archive: 'macos-arm64.tar.gz', sha256: '2518bf2deab30035bc4e3719cbde496bbcb2bce2e8ac3afe98e5f8b15cd0a04c', bytes: 11141699 },
   'darwin-x64': { archive: 'macos-x64.tar.gz', sha256: '9b86171388e00ca22db895a2fa40329995865772a8a28d6e224e7d47fa705cfa', bytes: 11196747 },
+  // The upstream Ubuntu binary is built on glibc 2.38 and cannot run on
+  // JetPack/Ubuntu 22.04. Compile the pinned source on the packaging host so
+  // the resulting AppImage inherits that host's older glibc compatibility.
+  'linux-arm64': {
+    source: 'f3f1a8f2760f28325a5ec20c05b171e5b7c83a29',
+    sha256: 'd24fce8f4658460d6dc39deb8864fb6a3a546804b04c64a64df5c8e76f18207c',
+    bytes: 37357345,
+  },
 };
 const target = `${process.platform}-${process.arch}`;
 const build = engineBuilds[target];
 const ENGINE = {
   version: 'b10867',
   ...build,
-  url: build ? `https://github.com/ggml-org/llama.cpp/releases/download/b10867/llama-b10867-bin-${build.archive}` : null,
+  url: build?.source
+    ? `https://github.com/ggml-org/llama.cpp/archive/${build.source}.tar.gz`
+    : build ? `https://github.com/ggml-org/llama.cpp/releases/download/b10867/llama-b10867-bin-${build.archive}` : null,
   dir: path.join(vendor, 'llama'),
   marker: process.platform === 'win32' ? 'llama-server.exe' : 'llama-server',
 };
@@ -183,33 +194,62 @@ async function fetchEngine() {
     await fs.rm(ENGINE.dir, { recursive: true, force: true });
   }
   console.log(`engine: llama.cpp ${ENGINE.version}`);
-  const zip = path.join(vendor, `llama-${ENGINE.version}.zip`);
-  await download(ENGINE.url, zip, 'llama.cpp', ENGINE);
+  const archive = path.join(vendor, `llama-${ENGINE.version}.${build.source ? 'source.tar.gz' : 'archive'}`);
+  await download(ENGINE.url, archive, 'llama.cpp', ENGINE);
 
   await fs.mkdir(ENGINE.dir, { recursive: true });
-  // bsdtar, shipped with Windows since 1803, addressed by full path.
-  //
-  // Two traps here. PowerShell's Expand-Archive fails on these archives with
-  // "Central Directory corrupt" — the file is fine, the 5.1 archive module is
-  // not — and reports that failure through a *zero* exit code. And bare `tar`
-  // resolves to Git for Windows' GNU tar on many machines, which cannot read a
-  // zip at all. Only the system bsdtar does the right thing.
-  const bsdtar =
-    process.platform === 'win32'
-      ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe')
-      : 'tar';
-  execFileSync(bsdtar, ['-xf', zip, '-C', ENGINE.dir], { stdio: 'inherit' });
-  await fs.rm(zip, { force: true });
+  if (build.source) {
+    const sourceDir = path.join(vendor, `.llama-source-${process.pid}`);
+    const buildDir = path.join(sourceDir, 'build');
+    await fs.rm(sourceDir, { recursive: true, force: true });
+    await fs.mkdir(sourceDir, { recursive: true });
+    try {
+      execFileSync('tar', ['-xf', archive, '-C', sourceDir, '--strip-components=1'], { stdio: 'inherit' });
+      execFileSync('cmake', [
+        '-S', sourceDir,
+        '-B', buildDir,
+        '-DCMAKE_BUILD_TYPE=Release',
+        '-DLLAMA_BUILD_IS_DEV=OFF',
+        '-DLLAMA_BUILD_NUMBER=10867',
+        `-DLLAMA_BUILD_COMMIT=${build.source}`,
+        '-DBUILD_SHARED_LIBS=OFF',
+        '-DGGML_NATIVE=OFF',
+        '-DGGML_OPENMP=OFF',
+        '-DLLAMA_CURL=OFF',
+        '-DLLAMA_BUILD_TESTS=OFF',
+        '-DLLAMA_USE_PREBUILT_UI=OFF',
+      ], { stdio: 'inherit' });
+      execFileSync('cmake', ['--build', buildDir, '--config', 'Release', '--target', 'llama-server', '--parallel', String(os.cpus().length)], { stdio: 'inherit' });
+      await fs.copyFile(path.join(buildDir, 'bin', 'llama-server'), server);
+      await fs.chmod(server, 0o755);
+    } finally {
+      await fs.rm(sourceDir, { recursive: true, force: true });
+    }
+  } else {
+    // bsdtar, shipped with Windows since 1803, addressed by full path.
+    //
+    // Two traps here. PowerShell's Expand-Archive fails on these archives with
+    // "Central Directory corrupt" — the file is fine, the 5.1 archive module is
+    // not — and reports that failure through a *zero* exit code. And bare `tar`
+    // resolves to Git for Windows' GNU tar on many machines, which cannot read a
+    // zip at all. Only the system bsdtar does the right thing.
+    const bsdtar =
+      process.platform === 'win32'
+        ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe')
+        : 'tar';
+    execFileSync(bsdtar, ['-xf', archive, '-C', ENGINE.dir], { stdio: 'inherit' });
 
-  // The archive nests its payload in a build directory on some releases.
-  if (!(await exists(server))) {
-    const nested = await findFile(ENGINE.dir, ENGINE.marker, 3);
-    if (!nested) throw new Error(`${ENGINE.marker} not found in the archive`);
-    const from = path.dirname(nested);
-    for (const entry of await fs.readdir(from)) {
-      await fs.rename(path.join(from, entry), path.join(ENGINE.dir, entry));
+    // The archive nests its payload in a build directory on some releases.
+    if (!(await exists(server))) {
+      const nested = await findFile(ENGINE.dir, ENGINE.marker, 3);
+      if (!nested) throw new Error(`${ENGINE.marker} not found in the archive`);
+      const from = path.dirname(nested);
+      for (const entry of await fs.readdir(from)) {
+        await fs.rename(path.join(from, entry), path.join(ENGINE.dir, entry));
+      }
     }
   }
+  await fs.rm(archive, { force: true });
   const extracted = await buildEngineManifest(ENGINE.dir, { version: ENGINE.version, target });
   const problems = await verifyEngineManifest(ENGINE.dir, extracted);
   if (problems.length) throw new Error(problems.join('\n'));

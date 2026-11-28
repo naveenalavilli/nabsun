@@ -109,3 +109,5 @@ linux:
   target: [AppImage]
   icon: build/icon.png
   category: Network
+  syncDesktopName: true
+  artifactName: Nabsun-${version}-linux-${arch}.${ext}

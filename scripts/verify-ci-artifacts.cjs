@@ -19,7 +19,7 @@ test('releases wait for real native connection checks on all supported operating
   assert(connections.steps.some(step => step.run === 'npm run verify:connections:native'));
   assert(connections.steps.some(step => step.run?.includes('connection-harness.js')));
   assert(connections.steps.some(step => step.run?.includes('xvfb-run')));
-  for (const name of ['package', 'package-macos']) assert([workflow.jobs[name].needs].flat().includes('verify-connections'));
+  for (const name of ['package', 'package-macos', 'package-linux']) assert([workflow.jobs[name].needs].flat().includes('verify-connections'));
 });
 
 function fixture(t) {
@@ -58,6 +58,7 @@ test('successful package jobs must upload both installers and checksums on every
   assert.equal(upload.with['if-no-files-found'], 'error');
   assert.match(upload.with.path, /-x64-setup\.exe/);
   assert.match(upload.with.path, /-portable\.exe/);
+  assert.match(upload.with.path, /-linux-arm64\.AppImage/);
   assert.match(upload.with.path, /SHA256SUMS\.txt/);
   assert.ok(job.steps.indexOf(installers) < job.steps.indexOf(upload));
 });
@@ -68,6 +69,8 @@ const ARTIFACTS = [
   'Nabsun-0.0.0-ci-portable.exe',
   // Built on the macOS runner and downloaded into release/ before this step.
   'Nabsun-0.0.0-ci-arm64.zip',
+  // Built on the Linux ARM runner and downloaded into release/ before this step.
+  'Nabsun-0.0.0-ci-linux-arm64.AppImage',
 ];
 
 test('the workflow generates correct checksums for every artifact it ships', t => {
@@ -109,6 +112,17 @@ test('a missing macOS archive fails the release, like a missing installer', t =>
   assert.equal(result.status, 1, String(result.error));
   assert.match(result.stderr, /Expected installer missing/);
   assert.match(result.stderr, /arm64\.zip/);
+});
+
+test('a missing Linux AppImage fails the release, like a missing installer', t => {
+  const dir = fixture(t);
+  for (const name of ARTIFACTS.filter(n => !n.endsWith('.AppImage'))) {
+    fs.writeFileSync(path.join(dir, 'release', name), name);
+  }
+  const result = runStep(dir, installers);
+  assert.equal(result.status, 1, String(result.error));
+  assert.match(result.stderr, /Expected installer missing/);
+  assert.match(result.stderr, /linux-arm64\.AppImage/);
 });
 
 test('a production release requires the marker created after notarization verification', t => {
