@@ -51,10 +51,12 @@ const REQUIRED = [
     why: 'the ggml runtime the engine loads',
     minBytes: 100_000,
   },
-  ] : [
+  ] : process.platform === 'darwin' ? [
     { file: 'vendor/llama/llama-server', why: 'the native inference engine launcher', minBytes: 1_000 },
     { file: 'vendor/llama/libllama-server-impl.dylib', why: 'the native server implementation', minBytes: 1_000_000 },
     { file: 'vendor/llama/libggml-base.dylib', why: 'the native ggml runtime', minBytes: 100_000 },
+  ] : [
+    { file: 'vendor/llama/llama-server', why: 'the native inference engine launcher', minBytes: 1_000 },
   ]),
   ...(!resources ? [{
     file: `vendor/models/${modelPin.file}`,

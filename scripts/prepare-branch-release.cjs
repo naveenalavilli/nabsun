@@ -12,12 +12,13 @@ function prepareBranchRelease({ event, ref, optIn, version, notes, windowsOnly =
   const next = lines.findIndex((line, index) => index > start && line.startsWith('## '));
   const entry = lines.slice(start + 1, next < 0 ? undefined : next).join('\n').trim();
   if (!entry) throw Error('Release notes must describe the changes.');
-  const files = windowsOnly ? ['Nabsun-' + version + '-x64-setup.exe', 'SHA256SUMS.txt'] : ['Nabsun-' + version + '-x64-setup.exe', 'Nabsun-' + version + '-portable.exe', 'Nabsun-' + version + '-arm64.zip', 'SHA256SUMS.txt'];
+  const files = windowsOnly ? ['Nabsun-' + version + '-x64-setup.exe', 'SHA256SUMS.txt'] : ['Nabsun-' + version + '-x64-setup.exe', 'Nabsun-' + version + '-portable.exe', 'Nabsun-' + version + '-arm64.zip', 'Nabsun-' + version + '-linux-arm64.AppImage', 'SHA256SUMS.txt'];
   const downloads = windowsOnly
-    ? '- **Windows x64 installer:** ' + files[0] + '.\n- **Checksums:** SHA256SUMS.txt covers this installer.\n\nWindows-only test preview. Production Windows and macOS releases will follow user confirmation.\n'
+    ? '- **Windows x64 installer:** ' + files[0] + '.\n- **Checksums:** SHA256SUMS.txt covers this installer.\n\nWindows-only test preview. Production Windows, macOS, and Linux releases will follow user confirmation.\n'
     : '- **Windows:** ' + files[0] + ' (installer), or ' + files[1] + ' (portable).\n'
       + '- **macOS, Apple silicon:** ' + files[2] + '. No Intel build is included.\n'
-      + '- **Checksums:** SHA256SUMS.txt covers all three downloads.\n';
+      + '- **Linux ARM64:** ' + files[3] + '. Make it executable before opening it.\n'
+      + '- **Checksums:** SHA256SUMS.txt covers all four downloads.\n';
   const body = entry + '\n\n### Downloads\n\n' + downloads + '\n'
     + 'These preview builds are unsigned. Follow the [installation instructions](https://github.com/naveenalavilli/nabsun/blob/v' + version + '/README.md#install) and verify downloads before running them.\n\n'
     + 'Built from a feature branch without merging to main. This prerelease does not replace the latest stable release.\n';

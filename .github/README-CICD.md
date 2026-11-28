@@ -14,7 +14,8 @@
 | `release-status` | Detects a new version on `main` and blocks production release unless Mac signing is enabled |
 | `package-macos` | Ad-hoc Apple silicon ZIP for pull requests, existing-version pushes, and preview verification |
 | `package-macos-signed` | Protected Developer ID-signed and Apple-notarized ZIP for new production versions or an explicit candidate run |
-| `package` | Windows setup/portable builds and combined artifacts; selects the correct verified Mac package for the release type |
+| `package-linux` | Linux ARM64 AppImage built in an Ubuntu 22.04 container for Jetson-compatible glibc support |
+| `package` | Windows setup/portable builds and combined artifacts; selects the correct verified Mac package and includes Linux ARM64 |
 
 The native connection checks run official installers but do not initiate OAuth
 or sign out. They do not prove account consent or a live cloud model response.
@@ -22,9 +23,9 @@ Local inference must run with the pinned model in the source workspace; missing
 test resources fail the CI step.
 
 Model weights are cached and verified after restoration. Native engines use
-pinned downloads. Packaging checks the shipped engine and licenses, and fails if
-optional GGUF weights accidentally enter an installer.
-Linux connection checks do not imply Linux release support.
+pinned downloads or, for Linux ARM64, a pinned source build. Packaging checks
+the shipped engine and licenses, and fails if optional GGUF weights accidentally
+enter an installer.
 
 The separate [task-benchmark workflow](workflows/benchmark.yml) requires all 111
 scripted attempts to pass on Windows and macOS for pull requests. Its scheduled
@@ -35,8 +36,8 @@ establish model accuracy. Packaging also waits for the action-workflow matrix.
 
 Open a successful **verify** run in GitHub Actions and use its **Artifacts** list.
 The combined upload contains Windows setup and portable executables, the Mac
-arm64 ZIP, and `SHA256SUMS.txt`. Artifacts require GitHub access and expire after
-seven days. Failed uploads fail the package job.
+arm64 ZIP, the Linux ARM64 AppImage, and `SHA256SUMS.txt`. Artifacts require
+GitHub access and expire after seven days. Failed uploads fail the package job.
 
 These artifacts are separate from public GitHub Releases.
 

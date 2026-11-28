@@ -16,7 +16,8 @@ test('notes and filenames match the exact prerelease and omit older version entr
   assert.match(release.body,/New chat screen/);
   assert.doesNotMatch(release.body,/Older changes/);
   assert.match(release.body,/unsigned/);
-  assert.equal(release.files.length,4);
+  assert.equal(release.files.length,5);
+  assert.ok(release.files.includes('Nabsun-1.0.1-rc.1-linux-arm64.AppImage'));
   assert.throws(() => prepareBranchRelease({...spec,notes:'## 1.0.0 - Prior release'}), /RELEASE_NOTES/);
 });
 test('the actual workflow publishes only the verified commit and keeps prereleases away from latest stable', () => {
@@ -32,7 +33,7 @@ test('the actual workflow publishes only the verified commit and keeps prereleas
   assert.equal(publish.with.make_latest,false);
   assert.equal(publish.with.target_commitish,'${{ github.sha }}');
   assert.match(publish.if,/branch_release.outputs.tag/);
-  assert.deepEqual(workflow.jobs.package.needs,['release-status','verify','verify-macos','package-macos','package-macos-signed','verify-connections','verify-action-workflows']);
+  assert.deepEqual(workflow.jobs.package.needs,['release-status','verify','verify-macos','package-macos','package-macos-signed','package-linux','verify-connections','verify-action-workflows']);
 });
 
 test('Windows-only test release has one installer plus checksum and does not claim Mac assets',()=>{
