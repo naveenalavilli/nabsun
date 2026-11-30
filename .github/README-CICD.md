@@ -13,7 +13,7 @@
 | `verify-macos` | macOS verification, local inference, and packaged application checks |
 | `release-status` | Detects a new version on `main` and blocks production release unless Mac signing is enabled |
 | `package-macos` | Ad-hoc Apple silicon ZIP for pull requests, existing-version pushes, and preview verification |
-| `package-macos-signed` | Protected Developer ID-signed and Apple-notarized ZIP for new production versions or an explicit candidate run |
+| `package-macos-signed` | Protected Developer ID-signed and Apple-notarized DMG installer plus ZIP archive for new production versions or an explicit candidate run |
 | `package` | Windows setup/portable builds and combined artifacts; selects the correct verified Mac package for the release type |
 
 The native connection checks run official installers but do not initiate OAuth
@@ -40,8 +40,9 @@ seven days. Failed uploads fail the package job.
 
 These artifacts are separate from public GitHub Releases.
 
-The manually dispatched **Windows signed candidate** workflow defaults to
-`azure` (Microsoft Artifact Signing). It uses a protected environment, GitHub
+The **Windows signed candidate** workflow runs through Azure automatically when
+a package-version change reaches `main`, and may also be dispatched manually.
+It uses Microsoft Artifact Signing, a protected environment, GitHub
 OIDC, and short-lived Azure credentials; no certificate or client secret is
 stored in GitHub. The rejected SignPath route remains available only for
 historical/reapplication testing and is not a release path. Neither route
@@ -50,8 +51,8 @@ publishes releases or changes normal unsigned packaging. See
 
 ### macOS signing
 
-Manual runs of `verify.yml` with `mac_signed_candidate=true` build a Developer
-ID-signed, Apple-notarized arm64 ZIP when `MAC_SIGNING_ENABLED=true`. This mode
+Manual runs of `verify.yml` with `mac_signed_candidate=true` build Developer
+ID-signed, Apple-notarized arm64 DMG and ZIP installers when `MAC_SIGNING_ENABLED=true`. This mode
 skips ordinary unsigned packaging. It requires native verification and the protected `mac-signing`
 environment. A new production version on `main` also uses this protected job;
 the ordinary ad-hoc package remains available only for non-production checks.
@@ -61,10 +62,10 @@ Environment variables: `APPLE_TEAM_ID`, `MAC_SIGNING_IDENTITY`, `APPLE_API_KEY_I
 `CSC_KEY_PASSWORD`, `APPLE_API_KEY_P8` (dedicated team API key). Tokens/private keys
 must never be committed. The temporary notarization key is removed after the job.
 
-The signed archive is built using `electron-builder.macos-signed.cjs`. Before upload,
-CI extracts the distributed ZIP and checks Developer ID/team identity, hardened
-runtime, native inference binaries, stapled notarization ticket, Gatekeeper
-assessment, packaged resources and isolated-profile app/helper startup. Manual
+The signed installers are built using `electron-builder.macos-signed.cjs`. Before upload,
+CI mounts and validates the distributed DMG and extracts the ZIP, then checks
+Developer ID/team identity, hardened runtime, native inference binaries, stapled
+notarization tickets, Gatekeeper assessment, packaged resources and isolated-profile app/helper startup. Manual
 candidate runs keep a separate `nabsun-notarized-macos-*` artifact and do not
 publish it. For a new production version, the protected job emits the
 `nabsun-macos-*` artifact used by the draft release. The release job rejects a

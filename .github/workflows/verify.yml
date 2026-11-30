@@ -430,28 +430,45 @@ jobs:
           umask 077
           printf '%s' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/nabsun-notarization.p8"
           export APPLE_API_KEY="$RUNNER_TEMP/nabsun-notarization.p8"
-          npx electron-builder --mac zip --arm64 --config electron-builder.macos-signed.cjs --publish never
-      - name: Verify distributed notarized archive
+          npx electron-builder --mac dmg zip --arm64 --config electron-builder.macos-signed.cjs --publish never
+      - name: Verify distributed notarized installers
         id: mac
         run: |
           version=$(node -p "require('./package.json').version")
           archive="release/Nabsun-$version-arm64.zip"
+          installer="release/Nabsun-$version-arm64.dmg"
           test -s "$archive"
+          test -s "$installer"
+
+          # Validate the downloadable DMG itself, then verify the exact app that
+          # users install from it instead of trusting only the staging bundle.
+          xcrun stapler validate "$installer"
+          mount_dir=$(mktemp -d "$RUNNER_TEMP/nabsun-dmg-check.XXXXXX")
+          cleanup_dmg() { hdiutil detach "$mount_dir" -quiet || true; }
+          trap cleanup_dmg EXIT
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount_dir" "$installer"
+          bash scripts/verify-macos-signatures.sh "$mount_dir/Nabsun.app"
+          node scripts/check-release-payload.mjs --resources "$mount_dir/Nabsun.app/Contents/Resources"
+          hdiutil detach "$mount_dir" -quiet
+          trap - EXIT
+
           check_dir=$(mktemp -d "$RUNNER_TEMP/nabsun-signed-check.XXXXXX")
           ditto -x -k "$archive" "$check_dir"
           bash scripts/verify-macos-signatures.sh "$check_dir/Nabsun.app"
           node scripts/check-release-payload.mjs --resources "$check_dir/Nabsun.app/Contents/Resources"
           bash scripts/smoke-macos-app.sh "$check_dir/Nabsun.app"
-          (cd release && shasum -a 256 "Nabsun-$version-arm64.zip" > SHA256SUMS-MACOS.txt)
-          printf 'Developer ID signed, Apple-notarized, stapled and verified in CI.\n' > release/MACOS-SIGNING.txt
+          (cd release && shasum -a 256 "Nabsun-$version-arm64.dmg" "Nabsun-$version-arm64.zip" > SHA256SUMS-MACOS.txt)
+          printf 'DMG and ZIP are Developer ID signed, Apple-notarized, stapled and verified in CI.\n' > release/MACOS-SIGNING.txt
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "archive=$archive" >> "$GITHUB_OUTPUT"
+          echo "installer=$installer" >> "$GITHUB_OUTPUT"
       - name: Upload verified notarized macOS release archive
         if: needs.release-status.outputs.production-release == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: nabsun-macos-${{ steps.mac.outputs.version }}-${{ github.run_number }}-${{ github.run_attempt }}
           path: |
+            ${{ steps.mac.outputs.installer }}
             ${{ steps.mac.outputs.archive }}
             release/SHA256SUMS-MACOS.txt
             release/MACOS-SIGNING.txt
@@ -464,6 +481,7 @@ jobs:
         with:
           name: nabsun-notarized-macos-${{ github.sha }}-${{ github.run_attempt }}
           path: |
+            release/Nabsun-*-arm64.dmg
             release/Nabsun-*-arm64.zip
             release/SHA256SUMS-MACOS.txt
             release/MACOS-SIGNING.txt
@@ -538,6 +556,9 @@ jobs:
             "release/Nabsun-$version-portable.exe",
             "release/Nabsun-$version-arm64.zip"
           )
+          if ($env:PRODUCTION_RELEASE -eq 'true') {
+            $installers += "release/Nabsun-$version-arm64.dmg"
+          }
           $checksums = foreach ($installer in $installers) {
             if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) {
               throw "Expected installer missing: $installer"
@@ -576,6 +597,7 @@ jobs:
           path: |
             release/Nabsun-${{ steps.installers.outputs.version }}-x64-setup.exe
             release/Nabsun-${{ steps.installers.outputs.version }}-portable.exe
+            release/Nabsun-${{ steps.installers.outputs.version }}-arm64.dmg
             release/Nabsun-${{ steps.installers.outputs.version }}-arm64.zip
             release/SHA256SUMS.txt
           if-no-files-found: error
@@ -590,9 +612,9 @@ jobs:
         run: |
           if ($env:UPLOAD_OUTCOME -eq 'success' -and $env:INSTALLER_URL) {
             @"
-          ## Windows packages - $env:PACKAGE_VERSION
+          ## Installer packages - $env:PACKAGE_VERSION
 
-          [Download setup and portable installers]($env:INSTALLER_URL)
+          [Download verified installer artifacts]($env:INSTALLER_URL)
 
           Includes SHA256SUMS.txt. Download available for 7 days; sign in to GitHub with repository access.
           "@ >> $env:GITHUB_STEP_SUMMARY
@@ -650,8 +672,9 @@ jobs:
             |---|---|
             | `Nabsun-${{ steps.installers.outputs.version }}-x64-setup.exe` | Windows installer. Start-menu entry and an uninstaller. |
             | `Nabsun-${{ steps.installers.outputs.version }}-portable.exe` | Windows, single executable. Runs without installing. |
+            | `Nabsun-${{ steps.installers.outputs.version }}-arm64.dmg` | macOS installer, Apple silicon. Open and drag Nabsun to Applications. |
             | `Nabsun-${{ steps.installers.outputs.version }}-arm64.zip` | macOS, Apple silicon. Unzip and move to Applications. |
-            | `SHA256SUMS.txt` | Checksums for all three. |
+            | `SHA256SUMS.txt` | Checksums for all four. |
 
             Installers include the native Local AI engine but omit the optional 1.3 GB model weights. On first launch, choose whether to download the pinned, SHA-256-verified model, connect another assistant, or just browse. Existing custom and earlier bundled models remain supported.
 
@@ -669,6 +692,7 @@ jobs:
           files: |
             release/Nabsun-${{ steps.installers.outputs.version }}-x64-setup.exe
             release/Nabsun-${{ steps.installers.outputs.version }}-portable.exe
+            release/Nabsun-${{ steps.installers.outputs.version }}-arm64.dmg
             release/Nabsun-${{ steps.installers.outputs.version }}-arm64.zip
             release/SHA256SUMS.txt
 

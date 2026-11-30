@@ -57,11 +57,15 @@ test('signed configuration validates against installed builder and preserves bot
 });
 
 const workflow = yaml.load(fs.readFileSync(path.join(root, '.github/workflows/windows-signed.yml'), 'utf8'));
-test('signed candidates require verification, scoped identity and explicit dispatch, and cannot publish a release', () => {
-  assert.deepEqual(Object.keys(workflow.on), ['workflow_dispatch']);
+test('signed candidates require verification and scoped identity, use Azure on main version bumps, and cannot publish a release', () => {
+  assert.deepEqual(Object.keys(workflow.on), ['push', 'workflow_dispatch']);
+  assert.deepEqual(workflow.on.push.branches, ['main']);
+  assert.deepEqual(workflow.on.push.paths, ['package.json']);
   assert.equal(workflow.permissions.contents, 'read');
   assert.equal(workflow.jobs.verify.permissions, undefined);
   const job = workflow.jobs.sign;
+  assert.match(job.if, /github\.event_name == 'push'/);
+  assert.match(workflow.jobs.signpath.if, /github\.event_name == 'workflow_dispatch'/);
   assert.equal(job.needs, 'verify');
   assert.equal(job.environment, 'windows-signing');
   assert.deepEqual(job.permissions, { contents: 'read', 'id-token': 'write' });

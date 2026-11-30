@@ -1,6 +1,11 @@
 name: Windows signed candidate
 
 on:
+  # A version bump merged to main creates the protected Windows candidate that
+  # accompanies the signed/notarized macOS production build in verify.yml.
+  push:
+    branches: [main]
+    paths: [package.json]
   workflow_dispatch:
     inputs:
       signing_provider:
@@ -44,7 +49,7 @@ jobs:
       - run: npm run verify
 
   sign:
-    if: inputs.signing_provider == 'azure'
+    if: github.event_name == 'push' || inputs.signing_provider == 'azure'
     needs: verify
     runs-on: windows-2022
     timeout-minutes: 60
@@ -115,7 +120,7 @@ jobs:
           retention-days: 7
 
   signpath:
-    if: inputs.signing_provider == 'signpath'
+    if: github.event_name == 'workflow_dispatch' && inputs.signing_provider == 'signpath'
     needs: verify
     runs-on: windows-2022
     timeout-minutes: 90

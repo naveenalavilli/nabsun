@@ -58,6 +58,7 @@ test('successful package jobs must upload both installers and checksums on every
   assert.equal(upload.with['if-no-files-found'], 'error');
   assert.match(upload.with.path, /-x64-setup\.exe/);
   assert.match(upload.with.path, /-portable\.exe/);
+  assert.match(upload.with.path, /-arm64\.dmg/);
   assert.match(upload.with.path, /SHA256SUMS\.txt/);
   assert.ok(job.steps.indexOf(installers) < job.steps.indexOf(upload));
 });
@@ -114,6 +115,10 @@ test('a missing macOS archive fails the release, like a missing installer', t =>
 test('a production release requires the marker created after notarization verification', t => {
   const dir = fixture(t);
   for (const name of ARTIFACTS) fs.writeFileSync(path.join(dir, 'release', name), name);
+  const noDmg = runStep(dir, installers, { PRODUCTION_RELEASE: 'true' });
+  assert.equal(noDmg.status, 1, noDmg.stderr || String(noDmg.error));
+  assert.match(noDmg.stderr, /arm64\.dmg/);
+  fs.writeFileSync(path.join(dir, 'release/Nabsun-0.0.0-ci-arm64.dmg'), 'signed dmg');
   const missing = runStep(dir, installers, { PRODUCTION_RELEASE: 'true' });
   assert.equal(missing.status, 1, missing.stderr || String(missing.error));
   assert.match(missing.stderr, /missing the verified macOS signing marker/);
