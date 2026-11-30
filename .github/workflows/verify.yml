@@ -504,7 +504,7 @@ jobs:
   # Production releases consume these exact verified files. The package job
   # below is not allowed to rebuild unsigned Windows installers for a release.
   package-windows-signed:
-    if: needs.release-status.outputs.production-release == 'true'
+    if: (github.event_name != 'workflow_dispatch' || !inputs.windows_test_installer) && needs.release-status.outputs.production-release == 'true'
     needs: [release-status, verify, verify-action-workflows]
     runs-on: windows-2022
     timeout-minutes: 60
