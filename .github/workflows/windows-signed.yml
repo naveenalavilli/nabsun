@@ -115,7 +115,7 @@ jobs:
           retention-days: 7
 
   signpath:
-    if: inputs.signing_provider == 'signpath'
+    if: github.event_name == 'workflow_dispatch' && inputs.signing_provider == 'signpath'
     needs: verify
     runs-on: windows-2022
     timeout-minutes: 90

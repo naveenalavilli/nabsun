@@ -62,6 +62,7 @@ test('signed candidates require verification, scoped identity and explicit dispa
   assert.equal(workflow.permissions.contents, 'read');
   assert.equal(workflow.jobs.verify.permissions, undefined);
   const job = workflow.jobs.sign;
+  assert.match(workflow.jobs.signpath.if, /github\.event_name == 'workflow_dispatch'/);
   assert.equal(job.needs, 'verify');
   assert.equal(job.environment, 'windows-signing');
   assert.deepEqual(job.permissions, { contents: 'read', 'id-token': 'write' });
@@ -72,6 +73,35 @@ test('signed candidates require verification, scoped identity and explicit dispa
   assert(build < check && check < upload);
   assert.match(job.steps[build].run, /--publish never/);
   assert(!job.steps.some(step => /action-gh-release/.test(step.uses ?? '')));
+});
+
+test('production releases consume verified signed Windows installers and cannot rebuild unsigned EXEs', () => {
+  const releaseWorkflow = yaml.load(fs.readFileSync(path.join(root, '.github/workflows/verify.yml'), 'utf8'));
+  const signed = releaseWorkflow.jobs['package-windows-signed'];
+  const packageJob = releaseWorkflow.jobs.package;
+  assert.equal(signed.environment, 'windows-signing');
+  assert.match(signed.if, /production-release == 'true'/);
+  assert.deepEqual(signed.permissions, { contents: 'read', 'id-token': 'write' });
+  assert(signed.needs.includes('verify') && signed.needs.includes('release-status'));
+  const build = signed.steps.find(step => step.name === 'Build signed Windows installers');
+  const verify = signed.steps.find(step => step.name === 'Verify signed Windows installers');
+  const upload = signed.steps.find(step => step.name === 'Upload verified signed Windows installers');
+  assert.match(build.run, /electron-builder\.windows-signed\.cjs/);
+  assert.match(verify.run, /verify-windows-signatures\.ps1/);
+  assert.match(verify.run, /WINDOWS-SIGNING\.txt/);
+  assert.match(upload.with.path, /x64-setup\.exe/);
+  assert.match(upload.with.path, /portable\.exe/);
+  assert(packageJob.needs.includes('package-windows-signed'));
+  assert.match(packageJob.if, /package-windows-signed\.result == 'success'/);
+  const unsignedBuild = packageJob.steps.find(step => step.name === 'Build installers');
+  assert.match(unsignedBuild.if, /production-release != 'true'/);
+  const download = packageJob.steps.find(step => step.name === 'Download verified signed Windows installers');
+  assert.match(download.if, /production-release == 'true'/);
+  const gate = packageJob.steps.find(step => step.id === 'installers');
+  assert.match(gate.run, /verified Windows signing marker/);
+  const publish = packageJob.steps.find(step => step.name === 'Publish the release');
+  assert.match(publish.with.body, /Windows is Authenticode signed and timestamped/);
+  assert.doesNotMatch(publish.with.body, /Windows remains unsigned/);
 });
 
 // Windows tests exercise the actual PowerShell verification gate. Successful

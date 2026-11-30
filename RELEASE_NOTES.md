@@ -13,6 +13,14 @@ are marked accordingly, and their behavior may differ from the current product.
 
 No additional changes yet.
 
+## 1.0.7 - Prepared for release
+
+Adds protected, verified installer-signing pipelines for Windows and macOS.
+Windows setup and portable packages are signed through Microsoft Artifact
+Signing. macOS distribution now produces both a Developer ID-signed,
+Apple-notarized DMG installer and ZIP archive, and verifies the downloadable
+artifacts before upload.
+
 ## 1.0.6 - Prepared for release
 
 Makes first use and everyday browser activity easier to understand without
