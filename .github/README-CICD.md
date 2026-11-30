@@ -40,9 +40,10 @@ seven days. Failed uploads fail the package job.
 
 These artifacts are separate from public GitHub Releases.
 
-The **Windows signed candidate** workflow runs through Azure automatically when
-a package-version change reaches `main`, and may also be dispatched manually.
-It uses Microsoft Artifact Signing, a protected environment, GitHub
+The manually dispatched **Windows signed candidate** workflow builds additional
+protected test candidates through Microsoft Artifact Signing. Production releases
+perform the same signing and signature checks inside `verify.yml`, then consume
+those exact verified EXEs rather than rebuilding them. Both paths use GitHub
 OIDC, and short-lived Azure credentials; no certificate or client secret is
 stored in GitHub. The rejected SignPath route remains available only for
 historical/reapplication testing and is not a release path. Neither route

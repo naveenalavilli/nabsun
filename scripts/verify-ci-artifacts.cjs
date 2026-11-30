@@ -123,6 +123,10 @@ test('a production release requires the marker created after notarization verifi
   assert.equal(missing.status, 1, missing.stderr || String(missing.error));
   assert.match(missing.stderr, /missing the verified macOS signing marker/);
   fs.writeFileSync(path.join(dir, 'release/MACOS-SIGNING.txt'), 'verified');
+  const noWindowsMarker = runStep(dir, installers, { PRODUCTION_RELEASE: 'true' });
+  assert.equal(noWindowsMarker.status, 1, noWindowsMarker.stderr || String(noWindowsMarker.error));
+  assert.match(noWindowsMarker.stderr, /verified Windows signing marker/);
+  fs.writeFileSync(path.join(dir, 'release/WINDOWS-SIGNING.txt'), 'verified');
   const present = runStep(dir, installers, { PRODUCTION_RELEASE: 'true' });
   assert.equal(present.status, 0, present.stderr || String(present.error));
   assert.match(fs.readFileSync(path.join(dir, 'outputs.txt'), 'utf8'), /mac-signed=true/);
