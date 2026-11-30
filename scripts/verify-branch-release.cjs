@@ -32,7 +32,7 @@ test('the actual workflow publishes only the verified commit and keeps prereleas
   assert.equal(publish.with.make_latest,false);
   assert.equal(publish.with.target_commitish,'${{ github.sha }}');
   assert.match(publish.if,/branch_release.outputs.tag/);
-  assert.deepEqual(workflow.jobs.package.needs,['release-status','verify','verify-macos','package-macos','package-macos-signed','verify-connections','verify-action-workflows']);
+  assert.deepEqual(workflow.jobs.package.needs,['release-status','verify','verify-macos','package-macos','package-macos-signed','package-windows-signed','verify-connections','verify-action-workflows']);
 });
 
 test('Windows-only test release has one installer plus checksum and does not claim Mac assets',()=>{
@@ -47,6 +47,11 @@ test('Windows-only workflow is opt-in, verifies before NSIS build, and publishes
   assert.equal(workflow.on.workflow_dispatch.inputs.windows_test_installer.default,false);
   for(const[name,job]of Object.entries(workflow.jobs)){
     if(name==='windows-test')continue;
+    if(name==='package'){
+      assert.match(job.if,/!inputs.windows_test_installer/);
+      assert.match(job.if,/package-windows-signed\.result == 'success'/);
+      continue;
+    }
     assert.match(job.if,/!inputs.windows_test_installer/);
   }
   const job=workflow.jobs['windows-test'];assert.equal(job['runs-on'],'windows-2022');
@@ -60,3 +65,4 @@ test('Windows-only workflow is opt-in, verifies before NSIS build, and publishes
   assert.equal(publish.with.target_commitish,'${{ github.sha }}');assert.equal(publish.with.prerelease,true);assert.equal(publish.with.make_latest,false);
   assert.equal(publish.with.files.trim().split(/\r?\n/).length,2);assert.doesNotMatch(publish.with.files,/portable|arm64/);
 });
+
