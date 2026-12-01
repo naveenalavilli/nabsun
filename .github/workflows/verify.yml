@@ -440,6 +440,15 @@ jobs:
           test -s "$archive"
           test -s "$installer"
 
+          # electron-builder notarizes the application bundle, but does not
+          # reliably staple the ticket to every outer DMG. Submit the exact
+          # downloadable containers, then staple the format that supports it.
+          notary_key="$RUNNER_TEMP/nabsun-notarization.p8"
+          test -s "$notary_key"
+          xcrun notarytool submit "$archive" --key "$notary_key" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait
+          xcrun notarytool submit "$installer" --key "$notary_key" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait
+          xcrun stapler staple "$installer"
+
           # Validate the downloadable DMG itself, then verify the exact app that
           # users install from it instead of trusting only the staging bundle.
           xcrun stapler validate "$installer"
