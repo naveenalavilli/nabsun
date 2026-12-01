@@ -1,17 +1,14 @@
 # Code signing policy
 
-Updated November 16, 2026.
+Updated December 1, 2026.
 
 ## Current status
 
-Nabsun's SignPath Foundation application was not approved. Existing public
-Windows releases are unsigned. Version 1.0.6 is being prepared with a Microsoft
-Artifact Signing Public Trust profile. The public v1.0.6 Mac archive is unsigned
-and not notarized. New production versions are blocked unless the protected
-macOS workflow produces a Developer ID-signed, Apple-notarized archive and the
-release job receives its verification marker. A configured workflow, cloud
-account, draft release, or version number is not evidence that a download was
-signed.
+Nabsun v1.0.7 is the first public release produced by the protected production
+signing workflows. Its Windows setup, portable executable, application and
+packaged executable code are Authenticode signed and timestamped through
+Microsoft Artifact Signing. Its macOS DMG and ZIP contain a Developer ID-signed,
+Apple-notarized application, and the DMG carries a stapled notarization ticket.
 
 Only a release explicitly identifying its verified signing status should be
 treated as signed. Verify the downloaded file's signature and checksums. Windows
@@ -31,29 +28,30 @@ logs, artifacts or contributor pull-request environments.
 
 ## Windows signing scope
 
-The Microsoft Artifact Signing candidate builds and signs the application,
+The Microsoft Artifact Signing production job builds and signs the application,
 generated setup and portable executables, and packaged DLLs through
 electron-builder. The Azure signer receives only digests; its certificate and
 private key are not exported to the build runner. Upstream signatures must be
 preserved and must not be represented as Nabsun's own code.
 
-Signed candidates must pass regression checks, packaged-resource checks, exact
-publisher and timestamp verification, and Authenticode checks for the expected
-application and installer files. Checksums are calculated after signing. The
-signed output is kept separate from unsigned builds. Candidate workflows cannot
-publish a production release automatically.
+Signed builds must pass regression checks, packaged-resource checks, exact
+certificate-subject and timestamp verification, and Authenticode checks for the
+expected application and installer files. Checksums are calculated after signing.
+Production releases consume those verified artifacts and cannot rebuild unsigned
+replacements.
 
-Clean-machine install, upgrade, portable launch and uninstall testing remain
-prerequisites for a production signing claim.
+The macOS production job verifies the Developer ID identity and team, hardened
+runtime, notarization acceptance, stapled tickets, Gatekeeper assessment,
+packaged payload and application startup before upload.
 
 ## Signing identity
 
 The Windows workflow uses a dedicated Microsoft Entra application with a GitHub
 OIDC federated credential restricted to the repository's protected
 `windows-signing` environment. Its Azure role is limited to **Artifact Signing
-Certificate Profile Signer** on the intended profile or account. The exact
-certificate subject is checked in CI and will be listed in the release notes
-only after a real candidate passes.
+Certificate Profile Signer** on the intended profile or account. CI checks the
+exact certificate subject; Windows identifies the publisher as **A2 Techify
+LLC**.
 
 ## Privacy and reporting
 
