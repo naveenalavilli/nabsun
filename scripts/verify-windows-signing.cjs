@@ -128,17 +128,19 @@ function run(directory, scenario) {
     ${scenario === 'real' ? '' : `
       function Get-AuthenticodeSignature {
         param([string]$LiteralPath)
-        $certificate = [PSCustomObject]@{ Name = 'Example Publisher' }
+        $certificate = [PSCustomObject]@{ Name = 'Example Publisher'; Subject = 'CN=Example Publisher, O=Example Publisher, C=US' }
         $certificate | Add-Member ScriptMethod GetNameInfo { param($kind, $issuer) return $this.Name }
         $status = 'Valid'
         $timestamp = [PSCustomObject]@{ Subject = 'Test timestamp' }
         if (${quote(scenario)} -eq 'wrong-publisher') { $certificate.Name = 'Someone Else' }
+        if (${quote(scenario)} -eq 'publisher-case') { $certificate.Name = 'EXAMPLE PUBLISHER' }
         if (${quote(scenario)} -eq 'no-timestamp') { $timestamp = $null }
         if (${quote(scenario)} -eq 'tampered-nested' -and $LiteralPath.EndsWith('ggml.dll')) { $status = 'HashMismatch' }
         return [PSCustomObject]@{ Status = $status; SignerCertificate = $certificate; TimeStamperCertificate = $timestamp }
       }
     `}
-    Test-NabsunWindowsRelease ${quote(directory)} 'Example Publisher'
+    $expectedPublisher = if (${quote(scenario)} -eq 'publisher-dn') { 'CN=Example Publisher, O=Example Publisher, C=US' } else { 'Example Publisher' }
+    Test-NabsunWindowsRelease ${quote(directory)} $expectedPublisher
   `;
   const shell = process.env.NABSUN_TEST_PWSH || (process.env.CI ? 'pwsh' : 'powershell.exe');
   return spawnSync(shell, ['-NoProfile', '-NonInteractive', '-EncodedCommand',
@@ -168,4 +170,16 @@ test('signature gate rejects missing portable package and hashes final bytes onl
   assert.equal(valid.status, 0, valid.stderr || String(valid.error));
   const sums = fs.readFileSync(path.join(directory, 'SHA256SUMS.txt'), 'ascii');
   for (const name of names) assert(sums.includes(`${createHash('sha256').update(fs.readFileSync(path.join(directory, name))).digest('hex')}  ${name}`));
+});
+
+test('signature gate accepts certificate publisher casing normalized by Azure', { skip: !windows }, t => {
+  const directory = fixture(t);
+  const result = run(directory, 'publisher-case');
+  assert.equal(result.status, 0, result.stderr || String(result.error));
+});
+
+test('signature gate verifies Azure certificate distinguished names when configured', { skip: !windows }, t => {
+  const directory = fixture(t);
+  const result = run(directory, 'publisher-dn');
+  assert.equal(result.status, 0, result.stderr || String(result.error));
 });
