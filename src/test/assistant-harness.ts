@@ -523,6 +523,7 @@ async function main() {
 
 
     const folderScope=fs.readdirSync(path.join(tmp,'sessions')).find(name=>name.endsWith('.json'))!.slice(0,-5);
+    await until(()=>win.assistant.webContents.executeJavaScript('!!document.querySelector("#choose-local-folder") && !document.querySelector("#choose-local-folder").disabled'));
     await win.assistant.webContents.executeJavaScript('document.querySelector("#choose-local-folder").click()');
     await until(()=>localStore.list(folderScope).length===1);
     await until(()=>win.assistant.webContents.executeJavaScript('document.querySelector("#local-folder-access").textContent.includes("Read only")'));
