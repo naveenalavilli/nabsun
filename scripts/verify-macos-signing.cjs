@@ -57,6 +57,9 @@ test('production releases and manual candidates use the protected signed macOS j
   assert.match(job.steps[build].run,/--mac dmg zip --arm64/);
   assert.match(job.steps[verify].run,/ditto -x -k/);
   assert.match(job.steps[verify].run,/hdiutil attach -readonly -nobrowse/);
+  assert.match(job.steps[verify].run,/notarytool submit "\$archive".*--wait/);
+  assert.match(job.steps[verify].run,/notarytool submit "\$installer".*--wait/);
+  assert.match(job.steps[verify].run,/stapler staple "\$installer"/);
   assert.match(job.steps[verify].run,/stapler validate "\$installer"/);
   assert.match(job.steps[verify].run,/Nabsun-\$version-arm64\.dmg/);
   assert.match(job.steps[verify].run,/shasum -a 256.*\.dmg.*\.zip/);

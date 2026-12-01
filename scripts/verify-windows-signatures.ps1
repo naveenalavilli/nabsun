@@ -12,9 +12,15 @@ function Assert-NabsunSignedFile {
   $signature = Get-AuthenticodeSignature -LiteralPath $FilePath
   if ($signature.Status -ne 'Valid') { throw "Invalid Authenticode signature ($($signature.Status)): $FilePath" }
   if ($null -eq $signature.SignerCertificate) { throw "Signing certificate missing: $FilePath" }
-  $actual = $signature.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
-  if (-not [string]::Equals($actual, $ExpectedPublisher, [System.StringComparison]::Ordinal)) {
-    throw "Publisher mismatch: $FilePath"
+  $actual = if ($ExpectedPublisher.Contains('=')) {
+    $signature.SignerCertificate.Subject
+  } else {
+    $signature.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
+  }
+  # X.509 display names are case-insensitive on Windows; Azure Trusted Signing
+  # may normalize the verified organization name's casing in issued certificates.
+  if (-not [string]::Equals($actual.Trim(), $ExpectedPublisher.Trim(), [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw "Publisher mismatch: expected '$ExpectedPublisher', received '$actual': $FilePath"
   }
   if ($null -eq $signature.TimeStamperCertificate) { throw "Trusted timestamp missing: $FilePath" }
 }
