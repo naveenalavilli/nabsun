@@ -681,6 +681,45 @@ app.whenReady().then(async () => {
     ]);
     check('Stop releases a pending question instead of leaving the turn stuck', released);
 
+    let stalled = false;
+    const stall = () => {
+      stalled = true;
+      return new Promise<never>(() => {});
+    };
+    const stalledProvider = new class extends SingleToolProvider {
+      override async *stream(): AsyncGenerator<StreamEvent> {
+        await stall();
+      }
+    }('browser_snapshot');
+    const cancellationAgent = new Agent({
+      providers: new Map([['anthropic', stalledProvider]]),
+      settings, sessions, tabs, history, approvals,
+      userDataPath: tmp,
+      getTools: () => browserTools(),
+      emit: () => {},
+    });
+    const checkStalledTurn = async (label: string, attachPage: boolean) => {
+      stalled = false;
+      const chat = sessions.create();
+      const turn = cancellationAgent.send(chat.id, 'Read the page.', { attachPage });
+      await waitFor(() => stalled, 5_000);
+      check(label + ' reached the stalled operation', stalled);
+      cancellationAgent.stop();
+      const ended = await Promise.race([
+        turn.then(() => true),
+        new Promise<false>(resolve => setTimeout(() => resolve(false), 1_000)),
+      ]);
+      check(label, ended && !cancellationAgent.isRunning(chat.id));
+    };
+    const originalCallBridge = tabs.callBridge;
+    try {
+      tabs.callBridge = stall;
+      await checkStalledTurn('Stop releases a stalled page attachment', true);
+    } finally {
+      tabs.callBridge = originalCallBridge;
+    }
+    await checkStalledTurn('Stop releases a stalled provider stream', false);
+
     // --- Stop must win a race it is inside of -------------------------------
     // Checking cancellation only before the handler is entered is not enough:
     // handlers await (highlighting, settling), and a Stop landing during that
@@ -723,6 +762,26 @@ app.whenReady().then(async () => {
       !sideEffects.includes('slow-write'),
       `side effects: ${JSON.stringify(sideEffects)} · reported: ${slowError ?? '(resolved)'}`,
     );
+
+    // A closed renderer or third-party integration can fail to settle at all.
+    // Stop must release the host turn without waiting for that broken promise.
+    const stuckTool: Tool = {
+      name: 'test_never_settles',
+      description: 'Models a browser callback lost when its tab is destroyed.',
+      inputSchema: { type: 'object', properties: {} },
+      risk: 'safe',
+      source: 'tabs',
+      handler: async () => new Promise<string>(() => {}),
+    };
+    extraTools.push(stuckTool);
+    const stuck = agent.runToolForExternalAgent('test_never_settles', {}, 'client-stuck');
+    await new Promise(resolve => setTimeout(resolve, 10));
+    agent.stop();
+    const stuckReleased = await Promise.race([
+      stuck.then(() => false, () => true),
+      new Promise<false>(resolve => setTimeout(() => resolve(false), 1_000)),
+    ]);
+    check('Stop releases a tool whose destroyed target never settles', stuckReleased);
 
     // The same guarantee in the *real* handlers, which the synthetic tool above
     // cannot prove. A handler awaits before acting, so a Stop landing during

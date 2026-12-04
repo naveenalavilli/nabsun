@@ -16,7 +16,7 @@ import type {
 import { isOnDevice } from '../../shared/types';
 import type { HistoryStore } from '../history';
 import type { SettingsStore } from '../store';
-import type { TabManager } from '../tabs';
+import type { Tab, TabManager } from '../tabs';
 import { ApprovalManager,type ApprovalMode } from './approvals';
 import {FileAuditSink,type AuditSink,type AuditEvent} from './audit';
 import {PolicyDeniedError} from './policy';
@@ -174,6 +174,25 @@ interface Run {
 interface TargetBinding {
   tabId: string | null;
   url: string | null;
+}
+
+/**
+ * Releases the agent as soon as Stop is pressed, even if an integration or a
+ * destroyed renderer never settles the promise it returned. The underlying
+ * work still receives the same signal and remains responsible for checking it
+ * before side effects; attaching both handlers here also prevents a late
+ * rejection from becoming unhandled after the caller has stopped waiting.
+ */
+async function stopWaiting<T>(signal: AbortSignal, start: () => Promise<T>): Promise<T> {
+  signal.throwIfAborted();
+  return new Promise<T>((resolve, reject) => {
+    const stopped = () => reject(signal.reason);
+    signal.addEventListener('abort', stopped, { once: true });
+    void Promise.resolve().then(() => {
+      signal.throwIfAborted();
+      return start();
+    }).then(resolve, reject).finally(() => signal.removeEventListener('abort', stopped));
+  });
 }
 
 export class Agent {
@@ -416,8 +435,8 @@ export class Agent {
     const fileName=typeof input.fileId==='string'?this.deps.files?.describe(this.fileOwner(run),input.fileId).name:undefined;
     let target: {role:string;name:string;origin:string;value?:string;credential?:boolean;submits?:boolean;formAction?:string}|undefined;
     if(tab&&typeof input.ref==='string'){
-      target=await this.deps.tabs.callBridge(tab,`window.__nabsunAgent.describeTarget(${JSON.stringify(input.ref)})`,run.controller.signal);
-      await this.deps.tabs.callBridge(tab,`window.__nabsunAgent.highlight([${JSON.stringify(input.ref)}])`,run.controller.signal);
+      target=await this.readPage(tab,`window.__nabsunAgent.describeTarget(${JSON.stringify(input.ref)})`,run.controller.signal);
+      await this.readPage(tab,`window.__nabsunAgent.highlight([${JSON.stringify(input.ref)}])`,run.controller.signal);
     }
     let crossOriginSubmit=false;
     if(target&&(target.submits||input.submit)&&target.formAction){try{crossOriginSubmit=new URL(target.formAction).origin!==target.origin}catch{crossOriginSubmit=true}}
@@ -480,17 +499,23 @@ export class Agent {
     const beforeUrl=tab?.url??'';
     let descriptor:(TargetDescriptor&{value?:string;checked?:boolean})|undefined;
     if(run.kind==='chat'&&tool.risk!=='safe'&&tool.name.startsWith('browser_')&&typeof input.ref==='string'&&tab){
-      descriptor=await this.deps.tabs.callBridge(tab,`window.__nabsunAgent.describeTarget(${JSON.stringify(input.ref)})`,run.controller.signal);
+      descriptor=await this.readPage(tab,`window.__nabsunAgent.describeTarget(${JSON.stringify(input.ref)})`,run.controller.signal);
     }
     if(run.actionLimit!==undefined&&run.actionCount>=run.actionLimit)throw Error('Task action budget exhausted. This action was not run.');
     run.actionCount++;
-    const raw=await tool.handler(input, this.toolContext(run, binding));
+    // Do not let a dead tab, renderer, plugin, or MCP callback hold the whole
+    // turn open after Stop. This is intentionally enforced at the host
+    // boundary instead of relying on every tool to implement cancellation.
+    const raw=await stopWaiting(
+      run.controller.signal,
+      () => tool.handler(input, this.toolContext(run, binding)),
+    );
     if(run.kind==='chat'&&tool.risk!=='safe'&&tool.source==='local-files')run.recordingIssue='Tasks that change local files cannot yet be saved as browser-only workflows.';
     if(run.kind==='chat'&&tool.risk!=='safe'&&tool.source!=='local-files'){
       const record:RecordedAction={tool:tool.name,input:structuredClone(input),target:descriptor?{role:descriptor.role,name:descriptor.name,origin:descriptor.origin,placeholder:descriptor.placeholder,cssHint:descriptor.cssHint}:undefined,beforeUrl,afterUrl:tab?.url??beforeUrl};
       try{
         if(tab&&typeof input.ref==='string'&&['browser_type','browser_select','browser_set_checked'].includes(tool.name)){
-          const after=await this.deps.tabs.callBridge<{value?:string;checked?:boolean}>(tab,`window.__nabsunAgent.describeTarget(${JSON.stringify(input.ref)})`,run.controller.signal);
+          const after=await this.readPage<{value?:string;checked?:boolean}>(tab,`window.__nabsunAgent.describeTarget(${JSON.stringify(input.ref)})`,run.controller.signal);
           record.afterValue=after.value;record.afterChecked=after.checked;
         }
         run.trace.push(record);
@@ -705,7 +730,10 @@ export class Agent {
     // "Attach page" pulls the current page's outline in up front, so simple
     // questions about what the user is looking at need no tool round-trip.
     if (opts.attachPage) {
-      const attached = await this.attachCurrentPage(opts.tabId).catch((err: Error) => `(could not read the page: ${err.message})`);
+      const attached = await this.attachCurrentPage(signal, opts.tabId).catch((err: Error) => {
+        signal.throwIfAborted();
+        return `(could not read the page: ${err.message})`;
+      });
       userBlocks.push({ type: 'text', text: `<attached_page>\n${attached}\n</attached_page>` });
     }
 
@@ -840,8 +868,13 @@ export class Agent {
         conversationKey: sessionId,
       });
 
+      let streamDone = false;
       try {
-        for await (const event of stream) {
+        while (!streamDone) {
+          const next = await stopWaiting(signal, () => stream.next());
+          streamDone = !!next.done;
+          if (next.done) break;
+          const event = next.value;
           signal.throwIfAborted();
           switch (event.type) {
             case 'text':
@@ -867,6 +900,8 @@ export class Agent {
 
       } finally {
         streamActive=false;delegation?.revoke();
+        // A provider can leave return() queued behind a stalled next().
+        if (!streamDone) void Promise.resolve().then(() => stream.return()).catch(() => {});
         // A CLI that exits with an action still pending cannot leave a live
         // browser task behind. Drain its cancelled calls before final history.
         if(delegatedPending){run.controller.abort(new TaskInterruption('provider_ended','The connected assistant ended while a browser action was still pending. Pending actions were cancelled. Review completed actions before continuing.'));await delegatedQueue}
@@ -934,12 +969,17 @@ export class Agent {
     emit({ type: 'turn_end', sessionId, messageId, stopReason, ...(stopMessage?{message:stopMessage}:{}) });
   }
 
-  private async attachCurrentPage(tabId?:string): Promise<string> {
+  private readPage<T>(tab: Tab, expression: string, signal: AbortSignal): Promise<T> {
+    return stopWaiting(signal, () => this.deps.tabs.callBridge<T>(tab, expression, signal));
+  }
+
+  private async attachCurrentPage(signal: AbortSignal, tabId?:string): Promise<string> {
     const tab = tabId?this.deps.tabs.byId(tabId):this.deps.tabs.active;
     if (!tab) return '(no page is open)';
-    const snap = await this.deps.tabs.callBridge<{ url: string; title: string; text: string }>(
+    const snap = await this.readPage<{ url: string; title: string; text: string }>(
       tab,
       'window.__nabsunAgent.snapshot({})',
+      signal,
     );
     return `URL: ${snap.url}\nTitle: ${snap.title}\n\n${snap.text}`;
   }
