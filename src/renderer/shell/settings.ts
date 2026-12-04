@@ -135,7 +135,7 @@ export class SettingsView {
       ['overview', 'Getting started', 'A good place to begin', 'start welcome setup'],
       ['model', 'Assistant choice', 'Choose an assistant, account, and model', 'provider account connection api key local ollama codex claude token engine'],
       ['appearance', 'Appearance', 'Make Nabsun feel like home', 'theme color light dark style'],
-      ['assistant', 'Assistant & permissions', 'Decide how your assistant works', 'approval autopilot privacy memory soul reasoning steps screenshots'],
+      ['assistant', 'Assistant & permissions', 'Decide how your assistant works', 'approval access folders revoke autopilot privacy memory soul reasoning steps screenshots'],
       ['browsing', 'Browsing & data', 'Your everyday browser preferences', 'homepage search downloads passwords clear history cookies cache'],
       ['integrations', 'Advanced connections', 'Optional tools for experienced users', 'mcp plugins bridge external agents'],
       ['updates', 'App updates', 'Keep your browser current', 'version release download'],
@@ -149,7 +149,7 @@ export class SettingsView {
       el('p', { className: 'settings-lead', textContent: 'Choose your assistant and how much it can do. Everything saves automatically.' }));
     const welcome = el('button', { className: 'setup-banner', textContent: 'Take the 3-step tour \u2192' });
     welcome.addEventListener('click', () => window.dispatchEvent(new CustomEvent('nabsun:welcome', { detail: { guide: true } })));
-    overview.append(welcome);
+    overview.append(this.readiness(s, () => select('model', true)), welcome);
     const cards = el('div', { className: 'settings-cards' });
     const select = (id: string, focus = false) => {
       this.activeCategory = id;
@@ -201,7 +201,7 @@ export class SettingsView {
     mount('updates', updatesSection());
     mount('appearance', appearanceSelector(s, next => { this.settings = next; this.onChanged(next); }));
     mount('model', this.modelSection(s));
-    mount('assistant', this.behaviourSection(s));
+    mount('assistant', el('div', {}, [this.chatAccess(), this.behaviourSection(s)]));
     mount('browsing', this.browsingSection(s));
     layout.append(rail, content); this.root.append(layout);
     // Expose category selection for commands such as Clear browsing data.
@@ -221,6 +221,102 @@ export class SettingsView {
   }
 
   /* ---------------------------------------------------------------- model */
+
+  private readiness(settings: Settings, openSetup: () => void): HTMLElement {
+    const heading = el('strong', { textContent: 'Assistant readiness' });
+    const status = el('p', { textContent: 'Checking setup…' });
+    status.setAttribute('role', 'status');
+    const setup = el('button', { type: 'button', className: 'ghost', textContent: 'Open assistant settings', hidden: true });
+    setup.addEventListener('click', openSetup);
+    const show = (label: string, message: string, action = true) => {
+      status.textContent = `${label} · ${message}`;
+      setup.hidden = !action;
+    };
+    const current = this.credentials.find(item => item.id === settings.provider);
+    if (current?.kind === 'local') {
+      if (current.hasCredentials || this.localModelStatus?.state === 'ready') show('Ready', 'Local setup is complete.', false);
+      else show('Setup needed', 'Finish installing the local model or choose another connection.');
+    } else if (!current?.hasCredentials) {
+      show('Setup needed', current?.kind === 'cli' ? 'Install and connect an account.' : 'Set up an assistant connection.');
+    } else if (current.kind === 'cli') {
+      void window.nabsun.accounts.status(settings.provider).then(account => {
+        if (account.connected) show('Ready', 'An account is connected.', false);
+        else if (account.supported) show('Setup needed', 'Finish signing in.');
+        else show('Connection issue', 'Account status could not be checked. Review the connection settings.');
+      }).catch(() => show('Connection issue', 'Could not check account status. Review the connection settings.'));
+    } else if (current.models.length) {
+      show('Ready', 'The connection responded.', false);
+    } else {
+      show('Connection issue', 'Could not verify the connection. Check its settings.');
+    }
+    return el('fieldset', {}, [heading, status, setup]);
+  }
+
+  private chatAccess(): HTMLElement {
+    const details = el('details', { className: 'settings-advanced' });
+    const picker = el('select', { disabled: true });
+    const rows = el('div');
+    const status = el('p', { className: 'hint' });
+    status.setAttribute('role', 'status');
+    let generation = 0;
+    const refresh = async () => {
+      const ticket = ++generation;
+      const scope = picker.value;
+      rows.replaceChildren();
+      status.textContent = scope ? 'Loading chat access…' : 'Choose a chat.';
+      if (!scope) return;
+      try {
+        const [folders, grants] = await Promise.all([
+          window.nabsun.localFolders.list(scope),
+          window.nabsun.agent.sessionGrants(scope),
+        ]);
+        if (ticket !== generation) return;
+        status.textContent = folders.length || grants.length ? '' : 'This chat has no shared folders or remembered tool approvals.';
+        const row = (label: string, detail: string, action: string, revoke: () => Promise<void>) => {
+          const button = el('button', { type: 'button', className: 'ghost', textContent: action });
+          button.addEventListener('click', async () => {
+            button.disabled = true;
+            try {
+              await revoke();
+              if (scope === picker.value) await refresh();
+            } catch {
+              button.disabled = false;
+              if (scope === picker.value) status.textContent = 'Could not revoke access. Try again.';
+            }
+          });
+          rows.append(el('div', { className: 'local-folder-row' }, [
+            el('div', {}, [el('strong', { textContent: label }), el('span', { className: 'local-folder-mode', textContent: detail })]),
+            button,
+          ]));
+        };
+        for (const folder of folders) row(folder.name, `${folder.mode === 'read' ? 'Read only' : 'Read and change files'} · ${folder.path ?? folder.name}`, 'Disconnect', () => window.nabsun.localFolders.revoke(scope, folder.id));
+        for (const grant of grants) row(grant.toolName.replace(/_/g, ' '), grant.source ? `Auto-allowed tool · ${grant.source}` : 'Auto-allowed tool', 'Ask again', () => window.nabsun.agent.revokeSessionTool(scope, grant.toolName, grant.source));
+      } catch {
+        if (ticket === generation) status.textContent = 'Could not load chat access. Close and reopen this section to retry.';
+      }
+    };
+    picker.addEventListener('change', () => void refresh());
+    details.addEventListener('toggle', async () => {
+      if (!details.open) return;
+      const previous = picker.value;
+      try {
+        const chats = await window.nabsun.sessions.list();
+        picker.replaceChildren(new Option('Choose a chat', ''), ...chats.map(chat => new Option(chat.title, chat.id)));
+        picker.disabled = !chats.length;
+        if (chats.some(chat => chat.id === previous)) picker.value = previous;
+        if (chats.length) await refresh();
+        else status.textContent = 'No chats yet.';
+      } catch {
+        status.textContent = 'Could not load chats. Close and reopen this section to retry.';
+      }
+    });
+    details.append(
+      el('summary', { textContent: 'What can the assistant access?' }),
+      field('Chat', picker, 'Review shared folders and tool approvals remembered for the selected chat. Disconnecting a folder also stops work in that chat.'),
+      status, rows,
+    );
+    return details;
+  }
 
   private mountAssistantConnections() {
     const root = this.assistantsRoot;
@@ -761,7 +857,7 @@ export class SettingsView {
     const boxes: Record<string, HTMLInputElement> = {};
 
     for (const [key, label] of [
-      ['history', 'Browsing history'],
+      ['history', 'Browsing history and new-tab previews'],
       ['cookies', 'Cookies and site data'],
       ['cache', 'Cached files'],
       ['passwords', 'Saved passwords'],
@@ -772,9 +868,21 @@ export class SettingsView {
       wrap.append(el('label', { className: 'check' }, [input, el('span', { textContent: label })]));
     }
 
-    const status = el('div', { className: 'hint' });
+    const status = el('div', { className: 'hint', role: 'status' });
     const button = el('button', { className: 'ghost', textContent: 'Clear now' });
-    let armed = false;
+    let confirmation: ReturnType<typeof setTimeout> | undefined;
+    const resetConfirmation = () => {
+      clearTimeout(confirmation);
+      confirmation = undefined;
+      button.textContent = 'Clear now';
+      button.className = 'ghost';
+    };
+    for (const input of Object.values(boxes)) {
+      input.addEventListener('change', () => {
+        resetConfirmation();
+        status.textContent = '';
+      });
+    }
 
     button.addEventListener('click', async () => {
       const request = {
@@ -789,28 +897,32 @@ export class SettingsView {
         return;
       }
       // Two-step: this is not undoable.
-      if (!armed) {
-        armed = true;
+      if (!confirmation) {
+        status.textContent = '';
         button.textContent = 'Click again to confirm';
         button.className = 'danger';
-        setTimeout(() => {
-          armed = false;
-          button.textContent = 'Clear now';
-          button.className = 'ghost';
-        }, 4000);
+        confirmation = setTimeout(resetConfirmation, 4000);
         return;
       }
-      await window.nabsun.data.clear(request);
-      status.textContent = 'Cleared.';
-      armed = false;
-      button.textContent = 'Clear now';
-      button.className = 'ghost';
+      resetConfirmation();
+      button.disabled = true;
+      for (const input of Object.values(boxes)) input.disabled = true;
+      status.textContent = 'Clearing selected data…';
+      try {
+        await window.nabsun.data.clear(request);
+        status.textContent = 'Cleared.';
+      } catch {
+        status.textContent = 'Could not finish clearing the selected data. Some items may have been cleared. Try again.';
+      } finally {
+        button.disabled = false;
+        for (const input of Object.values(boxes)) input.disabled = false;
+      }
     });
 
     return field(
       'Clear browsing data',
       el('div', {}, [wrap, el('div', { className: 'inline' }, [button]), status]),
-      'Signing out of sites and losing saved passwords cannot be undone.',
+      'Clearing cookies can sign you out of sites. Deleted history, passwords, and bookmarks cannot be recovered.',
     );
   }
 
@@ -874,26 +986,80 @@ export class SettingsView {
       if(m.approved){const revoke=el('button',{className:'ghost',textContent:'Revoke approval'});revoke.addEventListener('click',()=>{revoke.disabled=true;void window.nabsun.integrations.mcpRevoke(m.name).then(()=>this.render()).catch(()=>{revoke.disabled=false;revoke.textContent='Could not revoke. Try again.'})});line.append(revoke)}
     }
 
+    const name = el('input', { type: 'text', placeholder: 'e.g. notes', maxLength: 64 });
+    const command = el('input', { type: 'text', placeholder: 'e.g. node or an executable path' });
+    const args = el('textarea', { rows: 3, placeholder: 'e.g. C:\\tools\\server.js' });
+    const add = el('button', { type: 'button', className: 'ghost', textContent: 'Add server' });
+    const addStatus = el('p', { className: 'hint' });
+    addStatus.setAttribute('role', 'status');
+    const saveServers = async (servers: Settings['mcpServers']) => {
+      this.settings = await window.nabsun.settings.set({ mcpServers: servers });
+      this.onChanged(this.settings);
+      await this.render();
+    };
+    add.addEventListener('click', async () => {
+      const key = name.value.trim();
+      if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(key) || !command.value.trim()) {
+        addStatus.textContent = 'Enter an executable and a name using letters, numbers, hyphens, or underscores.';
+        return;
+      }
+      add.disabled = true;
+      try {
+        const current = (await window.nabsun.settings.get()).mcpServers;
+        if (Object.hasOwn(current, key)) {
+          addStatus.textContent = 'That server name is already in use. Choose another name or edit its advanced configuration.';
+          return;
+        }
+        await saveServers({ ...current, [key]: {
+          command: command.value.trim(),
+          args: args.value.split(/\r?\n/).filter(line => line.trim()),
+          enabled: true,
+        } });
+      } catch {
+        addStatus.textContent = 'Could not save the server. Review its configuration and try again.';
+      } finally { add.disabled = false; }
+    });
+    const simpleMcp = el('details', { className: 'settings-advanced' }, [
+      el('summary', { textContent: 'Add an MCP server' }),
+      field('Server name', name),
+      field('Executable', command, 'Use a locally installed command or its full path.'),
+      field('Arguments', args, 'Optional. Enter one argument per line.'),
+      add, addStatus,
+    ]);
     const mcpJson = el('textarea', { value: JSON.stringify(s.mcpServers, null, 2) });
+    mcpJson.setAttribute('aria-label', 'MCP server configuration JSON');
     const saveMcp = el('button', { className: 'ghost', textContent: 'Save and reconnect' });
     const mcpError = el('div', { className: 'hint' });
+    mcpError.setAttribute('role', 'status');
     saveMcp.addEventListener('click', async () => {
+      saveMcp.disabled = true;
       try {
         const parsed = JSON.parse(mcpJson.value || '{}') as Settings['mcpServers'];
-        mcpError.textContent = 'Reconnecting…';
-        await this.patch({ mcpServers: parsed });
-        await window.nabsun.integrations.mcpReload();
-        await this.render();
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) ||
+          Object.values(parsed).some(server => !server || typeof server.command !== 'string' ||
+            !server.command.trim() ||
+            (server.args !== undefined && (!Array.isArray(server.args) || server.args.some(arg => typeof arg !== 'string'))) ||
+            (server.enabled !== undefined && typeof server.enabled !== 'boolean'))) {
+          throw Error('Each server needs a command. Arguments must be a list of strings and enabled must be true or false.');
+        }
+        mcpError.textContent = 'Saving connections…';
+        await saveServers(Object.fromEntries(Object.entries(parsed).map(([key, server]) => [key, {
+          ...server, args: server.args ?? [], enabled: server.enabled ?? true,
+        }])));
       } catch (err) {
-        mcpError.textContent = `Could not parse: ${err instanceof Error ? err.message : String(err)}`;
-      }
+        mcpError.textContent = `Could not save configuration. ${err instanceof Error ? err.message : String(err)}`;
+      } finally { saveMcp.disabled = false; }
     });
+    const advancedMcp = el('details', { className: 'settings-advanced' }, [
+      el('summary', { textContent: 'Advanced JSON configuration' }),
+      mcpJson, el('div', { className: 'inline' }, [saveMcp]), mcpError,
+    ]);
 
     set.append(
       field(
         'MCP servers',
-        el('div', {}, [mcpList, mcpJson, el('div', { className: 'inline' }, [saveMcp]), mcpError]),
-        'Choose a locally installed server: {"tools":{"command":"node","args":["/absolute/path/to/server.js"],"enabled":true}}. Approve its source after saving. Dynamic package runners such as npx are not loaded.',
+        el('div', {}, [mcpList, simpleMcp, advancedMcp]),
+        'Approve a server’s source after saving. Dynamic package runners such as npx are not loaded.',
       ),
     );
 

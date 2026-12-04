@@ -49,6 +49,7 @@ async function main() {
       key('Escape'); check('Escape dismisses editor', closed === 1);
       open({ kind:'omnibox',payload:{query:'nabsun://home'},theme:'dark' });
       check('new tab starts empty without a fake URL', input.value === '' && !document.querySelector('#list').textContent);
+      check('new tab puts the caret in the empty address field', document.activeElement === input && input.selectionStart === 0);
       open({kind:'palette',payload:{},theme:'dark'});
       check('command palette retains separate styling and commands', document.querySelector('#backdrop').classList.contains('palette') && document.querySelector('#list').textContent.includes('New tab'));
       return results;

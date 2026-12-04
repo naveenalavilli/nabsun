@@ -137,7 +137,11 @@ app.whenReady().then(async () => {
     // THEME is what the shipped app substitutes; without it the attribute
     // would keep its literal placeholder and the theme check below would be
     // testing a state no user ever sees.
-    () => ({ HISTORY_JSON: historyFixture, TOP_SITES_JSON: '[]', THEME: 'light' }),
+    () => ({
+      HISTORY_JSON: historyFixture,
+      TOP_SITES_JSON: JSON.stringify([{ url: origin, title: 'Fixture favourite' }]),
+      THEME: 'light',
+    }),
     path.join(__dirname, '..', 'pages'),
   );
   downloads.attach(ses);
@@ -661,6 +665,14 @@ app.whenReady().then(async () => {
       // A policy that blocked everything would also produce no violations, so
       // prove the page's own code actually ran.
       const text = String(await cspTab.wc.executeJavaScript('document.body.innerText'));
+      if (page === 'home') {
+        check('new tab search leaves focus to the browser', await cspTab.wc.executeJavaScript(
+          'document.activeElement.id !== "q" && !document.getElementById("q").autofocus',
+        ));
+        check('a favourite without a thumbnail displays a site tile', await cspTab.wc.executeJavaScript(
+          '!!document.querySelector(".tile .preview .glyph") && document.querySelector(".tile .name").textContent === "Fixture favourite"',
+        ));
+      }
       check(
         `nabsun://${page} still renders under it`,
         text.includes(ranMarker[page]),

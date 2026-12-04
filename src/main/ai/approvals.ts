@@ -89,7 +89,9 @@ export class ApprovalManager {
       id: randomUUID(),
       toolName: tool.name,
       risk: tool.risk,
-      title: tool.source==='local-files' ? describe(tool,input)+(metadata.folderLabel?' in '+metadata.folderLabel.replace(/[\x00-\x1f\x7f]/g,' '):'') : tool.name==='browser_upload'?`Upload ${JSON.stringify(metadata.fileName??'attached file')} to ${metadata.origin??'the page'}`:metadata.target?`${describe(tool,input)}: ${metadata.target.role} ${JSON.stringify(metadata.target.name)} on ${origin??'this page'}`:describe(tool, input),
+      title: tool.source==='local-files' ? (tool.name === 'local_save_attachment'
+        ? `Save attachment ${JSON.stringify(metadata.fileName ?? 'attached file')}${input.path ? ` as ${JSON.stringify(input.path)}` : ''}`
+        : describe(tool,input))+(metadata.folderLabel?' in '+metadata.folderLabel.replace(/[\x00-\x1f\x7f]/g,' '):'') : tool.name==='browser_upload'?`Upload ${JSON.stringify(metadata.fileName??'attached file')} to ${metadata.origin??'the page'}`:metadata.target?`${describe(tool,input)}: ${metadata.target.role} ${JSON.stringify(metadata.target.name)} on ${origin??'this page'}`:describe(tool, input),
       detail: metadata.target?`${metadata.target.credential?'Credential field: the assistant cannot type here.':metadata.target.value!==undefined?'Current value: '+metadata.target.value.slice(0,500):''}\n${metadata.crossOriginSubmit?'This form sends data to another origin.\n':''}${summarizeInput(input)}`:summarizeInput(input),
       input,
       origin,

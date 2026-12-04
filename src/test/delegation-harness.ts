@@ -180,6 +180,12 @@ async function main() {
     });
     await agent.send(chat.id, 'Try an action needing approval.');
     assert.equal(effects, 2);
+    // The host can finish before the fixture receives the HTTP error from
+    // its cancelled call. Verify that response separately from turn cleanup.
+    const responseDeadline = Date.now() + 2000;
+    while (!results.length && Date.now() < responseDeadline) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
     assert.equal(results[0]?.isError, true);
     assert.equal(
       (

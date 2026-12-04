@@ -42,6 +42,9 @@ export class ChatView {
 
   private sessionId: string | null = null;
   private localFolders?:LocalFoldersView;
+  private fileCount = 0;
+  private folderCount = 0;
+  private fileRefresh = 0;
   private live: LiveTurn | null = null;
   private runningSessionId: string | null = null;
   private queues = new Map<string, PromptQueueState>();
@@ -61,7 +64,18 @@ export class ChatView {
     if (!enabled) return;
     this.wireComposer();
     this.wireFiles();
-    this.localFolders=new LocalFoldersView(()=>this.sessionId);
+    const attachments = $<HTMLDetailsElement>('#chat-attachments');
+    attachments.addEventListener('toggle', () => {
+      if (!attachments.open) return;
+      if (!this.fileCount) $<HTMLInputElement>('#attachment-tab-folders').checked = true;
+      else if (!this.folderCount) $<HTMLInputElement>('#attachment-tab-files').checked = true;
+      attachments.querySelector('.attachment-scroll')?.scrollTo(0, 0);
+    });
+    attachments.addEventListener('change', () => attachments.querySelector('.attachment-scroll')?.scrollTo(0, 0));
+    this.localFolders = new LocalFoldersView(() => this.sessionId, count => {
+      this.folderCount = count;
+      this.updateAttachments();
+    });
     window.nabsun.workflows?.onChanged(batch => {
       if (batch.scope === this.sessionId) this.renderBatch(batch);
     });
@@ -88,6 +102,14 @@ export class ChatView {
     this.flushText();
     this.live = null;
     this.sessionId = session.id;
+    $<HTMLDetailsElement>('#chat-attachments').open = false;
+    $<HTMLInputElement>('#attachment-tab-files').checked = true;
+    $('#attached-files').replaceChildren();
+    $('#attached-files').hidden = true;
+    $('#attachment-status').textContent = '';
+    this.fileCount = 0;
+    this.folderCount = 0;
+    this.updateAttachments();
     this.transcript.textContent = '';
     $('#view-chat').classList.toggle('is-empty', !session.messages.length);
     if (!session.messages.length) this.renderEmptyState();
@@ -148,10 +170,23 @@ export class ChatView {
     }
   }
 
+  private updateAttachments() {
+    const panel = $<HTMLDetailsElement>('#chat-attachments');
+    const total = this.fileCount + this.folderCount;
+    panel.hidden = total === 0;
+    if (!total) panel.open = false;
+    $('#chat-attachments-summary').textContent = `Attachments (${total})`;
+    $('#attachment-files-label').textContent = `Files (${this.fileCount})`;
+    $('#attachment-folders-label').textContent = `Folders (${this.folderCount})`;
+  }
+
   private async refreshFiles(){
     const sessionId=this.sessionId;if(!sessionId)return;
+    const generation = ++this.fileRefresh;
     const files=await window.nabsun.files?.list(sessionId)??[];
-    if(this.sessionId!==sessionId)return;
+    if(this.sessionId!==sessionId || generation !== this.fileRefresh)return;
+    this.fileCount = files.length;
+    this.updateAttachments();
     const list=$('#attached-files');list.replaceChildren();list.hidden=!files.length;
     for(const file of files){
       const item=document.createElement('span');item.className='attached-file';

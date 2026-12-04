@@ -131,11 +131,14 @@ function fallbackIcon(tab: TabState): HTMLElement {
 /* --------------------------------------------------------------- toolbar -- */
 
 const omnibox = $('#omnibox');
+const newTabAddress = $<HTMLInputElement>('#new-tab-address');
+let addressTabId: string | null = null;
 const omniboxText = $('#omnibox-text');
 const omniboxScheme = $('#omnibox-scheme');
 const bookmarkBtn = $('#bookmark');
 
 function renderToolbar(next: WindowState) {
+  if (addressTabId && addressTabId !== next.activeTabId) closeNewTabAddress();
   const active = next.tabs.find((t) => t.id === next.activeTabId);
   $<HTMLButtonElement>('#nav-back').disabled = !active?.canGoBack;
   $<HTMLButtonElement>('#nav-forward').disabled = !active?.canGoForward;
@@ -169,6 +172,12 @@ function activeTabId(): string | null {
   return state?.activeTabId ?? null;
 }
 
+function closeNewTabAddress() {
+  addressTabId = null;
+  newTabAddress.hidden = true;
+  omnibox.hidden = false;
+}
+
 function wireToolbar() {
   $('#nav-back').addEventListener('click', () => {
     const id = activeTabId();
@@ -188,6 +197,15 @@ function wireToolbar() {
   $('#new-tab').addEventListener('click', () => void window.nabsun.tabs.create());
 
   omnibox.addEventListener('click', () => openOmnibox());
+  newTabAddress.addEventListener('blur', closeNewTabAddress);
+  newTabAddress.addEventListener('keydown', event => {
+    if (event.isComposing) return;
+    if (event.key === 'Escape') closeNewTabAddress();
+    if (event.key !== 'Enter' || !addressTabId || !newTabAddress.value.trim()) return;
+    event.preventDefault();
+    window.nabsun.tabs.navigate(addressTabId, newTabAddress.value.trim());
+    closeNewTabAddress();
+  });
 
   bookmarkBtn.addEventListener('click', async () => {
     const tab = state?.tabs.find((t) => t.id === state?.activeTabId);
@@ -821,6 +839,15 @@ function applyVerbose(verbose: boolean): void {
 
 window.nabsun.onCommand((command, arg) => {
   switch (command) {
+    case 'focus-new-tab-address':
+      if (assistantWindow || typeof arg !== 'string') break;
+      if (newTabAddress.dataset.tabId !== arg) newTabAddress.value = '';
+      newTabAddress.dataset.tabId = arg;
+      addressTabId = arg;
+      omnibox.hidden = true;
+      newTabAddress.hidden = false;
+      newTabAddress.focus();
+      break;
     case 'workspace':
       if (assistantWindow) break;
       if (settings && needsUsageAgreement(settings) && arg !== 'onboarding') { showView('onboarding'); break; }
@@ -838,7 +865,7 @@ window.nabsun.onCommand((command, arg) => {
       if (arg === 'workflows') void workflowsView?.render();
       if (arg === 'activity') void activityView?.render();
       $('#workspace-close').hidden = !!settings && needsUsageAgreement(settings);
-      if (!$('#workspace-close').hidden) $('#workspace-close').focus();
+      if (arg !== null && !$('#workspace-close').hidden) $('#workspace-close').focus();
       break;
     case 'prefill-prompt':
       showView('chat');

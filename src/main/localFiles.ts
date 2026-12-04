@@ -199,33 +199,39 @@ export class LocalFolderStore {
     return backup;
   }
   write(scope:string,id:string,relative:string,text:string,expectedHash:string|undefined,signal?:AbortSignal) {
-    return this.save(scope,id,relative,Buffer.from(text,'utf8'),expectedHash,signal,false);
+    return this.save(scope,id,relative,Buffer.from(text,'utf8'),expectedHash,signal,'text');
   }
   saveOffice(scope:string,id:string,relative:string,bytes:Buffer,expectedHash:string|undefined,signal?:AbortSignal) {
     if(!/\.(docx|xlsx)$/i.test(relative)||bytes[0]!==0x50||bytes[1]!==0x4b)throw Error('Use the Office editor to save a valid .docx or .xlsx document.');
-    return this.save(scope,id,relative,bytes,expectedHash,signal,true);
+    return this.save(scope,id,relative,bytes,expectedHash,signal,'office');
   }
-  private async save(scope: string, id: string, relative: string, payload:Buffer, expectedHash: string | undefined, signal:AbortSignal|undefined,office:boolean) {
+  saveAttachment(scope: string, id: string, relative: string, bytes: Buffer, signal?: AbortSignal) {
+    return this.save(scope, id, relative, bytes, undefined, signal, 'attachment');
+  }
+  private async save(scope: string, id: string, relative: string, payload:Buffer, expectedHash: string | undefined, signal:AbortSignal|undefined,format:'text'|'office'|'attachment') {
     return this.serial(scope, id, signal, async grant => {
+      const text = format === 'text';
       const extension = path.extname(relative).toLowerCase();
-      if (!office && /^\.(pdf|xlsx?|xlsm|docx?|pptx?|od[ts]|png|jpe?g|gif|webp|bmp|ico|avif|heic|zip|7z|rar|tar|gz|bz2|mp[34]|mov|avi|wav|flac|ogg|exe|dll|so|dylib|bin|wasm|sqlite3?|db|ttf|woff2?|otf)$/.test(extension))
+      if (text && /^\.(pdf|xlsx?|xlsm|docx?|pptx?|od[ts]|png|jpe?g|gif|webp|bmp|ico|avif|heic|zip|7z|rar|tar|gz|bz2|mp[34]|mov|avi|wav|flac|ogg|exe|dll|so|dylib|bin|wasm|sqlite3?|db|ttf|woff2?|otf)$/.test(extension))
         throw Error('Save changes as a text, CSV or code file. Binary documents cannot be overwritten by this tool.');
       let bytes = payload;
-      const maximum=office?MAX_READ:MAX_WRITE;
-      if(bytes.length>maximum)throw Error(office?'Office files are limited to 20 MB.':'Text changes are limited to 2 MB per file.');
-      if(!office)localText(bytes);
+      const maximum = text ? MAX_WRITE : MAX_READ;
+      const limitMessage = text ? 'Text changes are limited to 2 MB per file.' : 'Files are limited to 20 MB.';
+      if (bytes.length > maximum) throw Error(limitMessage);
+      if (text) localText(bytes);
       const target = this.target(grant, relative, false, true);
       let original: Awaited<ReturnType<LocalFolderStore['readGrant']>> | undefined;
       let backup: string | undefined;
       if (target.stat) {
+        if (format === 'attachment') throw Error('The destination already exists. Choose another name.');
         if (!expectedHash || !/^[a-f0-9]{64}$/.test(expectedHash)) throw Error('Read this file first and supply its current hash before changing it.');
         original = await this.readGrant(grant, relative, signal);
-        if(!office)localText(original.bytes);
+        if(text)localText(original.bytes);
         if (original.hash !== expectedHash) throw Error('This file has changed. Read it again before saving.');
-        if (!office && original.bytes.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf])) && !bytes.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf])))
+        if (text && original.bytes.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf])) && !bytes.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf])))
           bytes = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), bytes]);
       } else if (expectedHash) throw Error('The original file is missing. Review it before saving.');
-      if(bytes.length>maximum)throw Error(office?'Office files are limited to 20 MB.':'Text changes are limited to 2 MB per file.');
+      if (bytes.length > maximum) throw Error(limitMessage);
       if (original) backup=await this.backup(grant,relative,original.bytes,signal);
       this.check(scope, id, signal, true);
       this.target(grant, relative, false, true);

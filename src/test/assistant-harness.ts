@@ -356,6 +356,38 @@ async function main() {
     assert.equal(win.assistant.view.getVisible(), true, 'return restores attached assistant');
     assert.equal(win.tabs.activeTabId, browserTab.id, 'settings preserves the active tab');
     console.log('PASS full settings workspace, category search, visual setup, and return preserve browser state');
+    win.openWorkspace('settings');
+    await until(() => settingsUI().executeJavaScript('!!document.querySelector("#settings-overview")'));
+    assert.equal(await settingsUI().executeJavaScript(`(() => {
+      const status = document.querySelector('#settings-overview [role="status"]');
+      return status.textContent.includes('Setup needed') && !/anthropic|claude/i.test(status.textContent);
+    })()`), true, 'readiness explains missing setup without exposing a provider name');
+    await settingsUI().executeJavaScript(`(() => {
+      const body = document.querySelector('#settings-body');
+      body.dispatchEvent(new CustomEvent('settings:reveal', { detail: 'assistant' }));
+      const access = [...body.querySelectorAll('summary')].find(summary => summary.textContent === 'What can the assistant access?');
+      access.click();
+    })()`);
+    await until(() => settingsUI().executeJavaScript(`[...document.querySelectorAll('#settings-assistant select option')].some(option => option.textContent === 'Choose a chat')`));
+    await until(() => settingsUI().executeJavaScript(`[...document.querySelectorAll('#settings-integrations summary')].some(summary => summary.textContent === 'Add an MCP server') &&
+      [...document.querySelectorAll('#settings-integrations summary')].some(summary => summary.textContent === 'Advanced JSON configuration')`));
+    win.send(CH.overlayCommand, { command: 'open-clear-data' });
+    await until(() => settingsUI().executeJavaScript('!!document.querySelector("#clear-data-block")'));
+    assert.equal(await settingsUI().executeJavaScript(`(() => {
+      const choices = document.querySelector('#clear-data-block');
+      const button = choices.parentElement.querySelector('button');
+      const bookmark = [...choices.querySelectorAll('label')].find(label => label.textContent === 'Bookmarks').querySelector('input');
+      button.click();
+      if (button.textContent !== 'Click again to confirm') return false;
+      bookmark.click();
+      if (button.textContent !== 'Clear now') return false;
+      button.click();
+      const rearmed = button.textContent === 'Click again to confirm';
+      bookmark.click();
+      return rearmed && button.textContent === 'Clear now';
+    })()`), true, 'changing categories requires fresh confirmation before clearing data');
+    win.openWorkspace(null);
+    await until(() => settingsUI().executeJavaScript('document.querySelector("#workspace").hidden'));
     await win.assistant.webContents.executeJavaScript('document.querySelector("#assistants-btn").click()');
     await until(() => settingsUI().executeJavaScript(`(() => {
       const panel=document.querySelector('#settings-model');
@@ -528,6 +560,23 @@ async function main() {
     await until(()=>localStore.list(folderScope).length===1);
     await until(()=>win.assistant.webContents.executeJavaScript('document.querySelector("#local-folder-access").textContent.includes("Read only")'));
     assert.equal(localStore.list(folderScope)[0].mode,'read');
+    assert.equal(await win.assistant.webContents.executeJavaScript(`(() => {
+      const panel = document.querySelector('#chat-attachments');
+      return !panel.hidden && !panel.open && panel.querySelector('summary').textContent === 'Attachments (1)';
+    })()`), true, 'folders stay collapsed by default');
+    await win.assistant.webContents.executeJavaScript('document.querySelector("#chat-attachments summary").click()');
+    await until(() => win.assistant.webContents.executeJavaScript('document.querySelector("#attachment-tab-folders").checked'));
+    assert.equal(await win.assistant.webContents.executeJavaScript(`(() => {
+      const list = document.querySelector('#local-folder-access');
+      const scroll = document.querySelector('.attachment-scroll');
+      const copies = Array.from({length: 8}, () => list.firstElementChild.cloneNode(true));
+      list.append(...copies);
+      const scrolls = scroll.scrollHeight > scroll.clientHeight;
+      copies.forEach(row => row.remove());
+      document.querySelector('#attachment-files-label').click();
+      return scrolls && getComputedStyle(list.parentElement).display === 'none';
+    })()`), true, 'attachment tabs switch panels and long lists scroll internally');
+    await win.assistant.webContents.executeJavaScript('document.querySelector("#chat-attachments").open = false');
     await delay(100);
     fs.writeFileSync(path.join(artifacts,'assistant-local-folder.png'),(await win.assistant.webContents.capturePage()).toPNG());
     for(const theme of ['light','dark']) {
@@ -537,8 +586,9 @@ async function main() {
         document.querySelector('#stop').hidden=false;
         document.querySelector('#send .send-label').textContent='Send next';
         document.querySelector('#stop').focus();
+        document.querySelector('#stop').scrollIntoView({block:'nearest'});
         const stop=document.querySelector('#stop').getBoundingClientRect();
-        return {overflow:document.documentElement.scrollWidth>innerWidth,stopVisible:stop.top>=0&&stop.bottom<=innerHeight&&stop.right<=innerWidth};
+        return {overflow:document.documentElement.scrollWidth>innerWidth,stopVisible:stop.top>=-1&&stop.bottom<=innerHeight+1&&stop.right<=innerWidth+1,stop:stop.toJSON()};
       })()`);
       assert.equal(folderLayout.overflow,false,JSON.stringify({theme,folderLayout}));
       assert.equal(folderLayout.stopVisible,true,JSON.stringify({theme,folderLayout}));

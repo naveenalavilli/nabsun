@@ -115,7 +115,12 @@ export function registerIpc(deps: IpcDeps): void {
 
   ipcMain.handle(CH.tabNew, (_e, url?: string, opts?: { background?: boolean }) => {
     if (!opts?.background && _e.sender === win.shell.webContents) win.openWorkspace(null);
-    return win.tabs.create(url, { background: opts?.background }).id;
+    const focusAddress = !url && !opts?.background && _e.sender === win.shell.webContents;
+    const tab = win.tabs.create(url, { background: opts?.background, focus: !focusAddress });
+    if (focusAddress) {
+      win.focusNewTabAddress(tab.id);
+    }
+    return tab.id;
   });
   ipcMain.on(CH.tabClose, (_e, id: string) => win.tabs.close(id));
   ipcMain.on(CH.tabActivate, (_e, id: string) => {
@@ -703,6 +708,9 @@ export function registerIpc(deps: IpcDeps): void {
   /* ------------------------------------------------------- browsing data */
 
   ipcMain.handle(CH.dataClear, async (_e, request: ClearDataRequest) => {
+    if (request.history || request.cookies || request.cache || request.bookmarks) {
+      win.tabs.clearPreviews();
+    }
     history.clearData({ history: request.history, bookmarks: request.bookmarks });
     if (request.passwords) passwords.clearAll();
 
@@ -718,7 +726,10 @@ export function registerIpc(deps: IpcDeps): void {
   /* ----------------------------------------------------------------- data */
 
   ipcMain.handle(CH.historySearch, (_e, q: string, limit?: number) => history.search(q ?? '', limit ?? 50));
-  ipcMain.handle(CH.historyClear, () => history.clear());
+  ipcMain.handle(CH.historyClear, () => {
+    win.tabs.clearPreviews();
+    history.clear();
+  });
   ipcMain.handle(CH.bookmarkList, () => history.bookmarks());
   ipcMain.handle(CH.bookmarkAdd, (_e, url: string, title: string) => {
     const bm = history.addBookmark(url, title);
@@ -985,7 +996,8 @@ export function handleCommand(deps: IpcDeps, command: string, arg?: unknown): vo
       win.send(CH.overlayCommand, { command: 'ask-ai', arg });
       break;
     case 'new-tab':
-      win.tabs.create();
+      win.openWorkspace(null);
+      win.focusNewTabAddress(win.tabs.create(undefined, { focus: false }).id);
       break;
     case 'close-tab':
       if (active) win.tabs.close(active);
