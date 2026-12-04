@@ -256,7 +256,7 @@ export interface Settings {
   browserNetwork?:{mode:'system'|'direct'|'pac'|'manual';pacUrl:string;proxy:string;integratedDomains:string};
   searchEngine: 'google' | 'duckduckgo' | 'bing';
   theme: 'dark' | 'light' | 'system';
-  appearance: 'classic' | 'playful' | 'blossom' | 'ocean';
+  appearance: 'classic' | 'playful' | 'blossom' | 'ocean' | 'forest' | 'ember' | 'slate' | 'dune' | 'orchid' | 'graphite';
   assistantZoom: number;
   assistantDetached: boolean;
   sidebarWidth: number;

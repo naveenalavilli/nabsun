@@ -32,7 +32,71 @@
   --theme-chrome-raised: #234c5a;
   --theme-chrome-dim: #b3d5df;
 }
-:root[data-appearance]:is([data-appearance='playful'], [data-appearance='blossom'], [data-appearance='ocean']) {
+:root[data-appearance='forest'] {
+  --theme-accent: #306344;
+  --theme-accent-text: light-dark(#306344, #aee4bc);
+  --theme-paper: light-dark(#eff7ed, #19271e);
+  --theme-surface: light-dark(#f8fcf7, #223529);
+  --theme-border: light-dark(#c2dac5, #3e5c48);
+  --theme-chrome: #233d2c;
+  --theme-chrome-raised: #345540;
+  --theme-chrome-dim: #bfdbc5;
+}
+:root[data-appearance='ember'] {
+  --theme-accent: #a34421;
+  --theme-accent-text: light-dark(#a34421, #ffc09b);
+  --theme-paper: light-dark(#fff1e7, #2c201a);
+  --theme-surface: light-dark(#fffbf7, #392a22);
+  --theme-border: light-dark(#ebccba, #694838);
+  --theme-chrome: #492c21;
+  --theme-chrome-raised: #643e2e;
+  --theme-chrome-dim: #edc8b4;
+}
+:root[data-appearance='slate'] {
+  --theme-accent: #465f83;
+  --theme-accent-text: light-dark(#465f83, #b9d4ff);
+  --theme-paper: light-dark(#eff3f8, #1b2330);
+  --theme-surface: light-dark(#f9fbff, #253141);
+  --theme-border: light-dark(#c8d4e2, #465970);
+  --theme-chrome: #2b384c;
+  --theme-chrome-raised: #3c4e68;
+  --theme-chrome-dim: #c6d5eb;
+}
+:root[data-appearance='dune'] {
+  --theme-accent: #806018;
+  --theme-accent-text: light-dark(#806018, #f0d18b);
+  --theme-paper: light-dark(#faf3df, #292419);
+  --theme-surface: light-dark(#fffaf0, #363022);
+  --theme-border: light-dark(#ded0a4, #605337);
+  --theme-chrome: #40351e;
+  --theme-chrome-raised: #59492a;
+  --theme-chrome-dim: #ead8a7;
+}
+:root[data-appearance='orchid'] {
+  --theme-accent: #803b82;
+  --theme-accent-text: light-dark(#803b82, #f1b9ed);
+  --theme-paper: light-dark(#fbf0fa, #291c2d);
+  --theme-surface: light-dark(#fff9ff, #36243a);
+  --theme-border: light-dark(#e3c7e2, #654568);
+  --theme-chrome: #432749;
+  --theme-chrome-raised: #5b3563;
+  --theme-chrome-dim: #e8c4e9;
+}
+:root[data-appearance='graphite'] {
+  --theme-accent: #53565c;
+  --theme-accent-text: light-dark(#53565c, #d5d8dc);
+  --theme-paper: light-dark(#f2f3f4, #202123);
+  --theme-surface: light-dark(#fafafa, #2b2d30);
+  --theme-border: light-dark(#d3d6da, #4f5157);
+  --theme-chrome: #303236;
+  --theme-chrome-raised: #43464b;
+  --theme-chrome-dim: #d4d6d9;
+}
+:root[data-appearance]:is(
+  [data-appearance='playful'], [data-appearance='blossom'], [data-appearance='ocean'],
+  [data-appearance='forest'], [data-appearance='ember'], [data-appearance='slate'],
+  [data-appearance='dune'], [data-appearance='orchid'], [data-appearance='graphite']
+) {
   --bg: var(--theme-paper);
   --bg-raised: var(--theme-surface);
   --bg-input: var(--theme-surface);

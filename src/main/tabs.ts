@@ -162,6 +162,9 @@ export declare interface TabManager {
 export class TabManager extends EventEmitter {
   private tabs: Tab[] = [];
   private activeId: string | null = null;
+  private previews = new Map<string, string>();
+  private previewGeneration = 0;
+  private capturingPreview = false;
   private contentVisible = true;
   private bounds = { x: 0, y: 0, width: 800, height: 600 };
   private opts: TabManagerOptions;
@@ -183,6 +186,36 @@ export class TabManager extends EventEmitter {
     return this.activeId;
   }
 
+  previewFor(url: string): string | undefined {
+    return this.previews.get(url);
+  }
+
+  clearPreviews(): void {
+    this.previewGeneration++;
+    this.previews.clear();
+  }
+
+  private async capturePreview(tab: Tab): Promise<void> {
+    const wc = tab.liveWc;
+    const url = wc?.getURL();
+    if (!wc || !url || !/^https?:\/\//i.test(url) || wc.isLoading() || tab.error || this.capturingPreview) return;
+    const generation = this.previewGeneration;
+    this.capturingPreview = true;
+    try {
+      const image = await wc.capturePage();
+      if (generation !== this.previewGeneration || wc.isDestroyed() || wc.getURL() !== url || image.isEmpty()) return;
+      const bytes = image.resize({ width: 240 }).toJPEG(65);
+      if (bytes.length > 40_000) return;
+      this.previews.delete(url);
+      this.previews.set(url, 'data:image/jpeg;base64,' + bytes.toString('base64'));
+      if (this.previews.size > 32) this.previews.delete(this.previews.keys().next().value!);
+    } catch {
+      // Closing or navigating a page can interrupt capture.
+    } finally {
+      this.capturingPreview = false;
+    }
+  }
+
   get states(): TabState[] {
     return this.tabs.map((t) => t.state);
   }
@@ -198,11 +231,11 @@ export class TabManager extends EventEmitter {
     return tab;
   }
 
-  create(url?: string, opts: { background?: boolean; byAgent?: boolean } = {}): Tab {
+  create(url?: string, opts: { background?: boolean; byAgent?: boolean; focus?: boolean } = {}): Tab {
     return this.createTab(url, opts);
   }
 
-  private createTab(url: string | undefined, opts: { background?: boolean; byAgent?: boolean }, popupOptions?: WebContentsViewConstructorOptions): Tab {
+  private createTab(url: string | undefined, opts: { background?: boolean; byAgent?: boolean; focus?: boolean }, popupOptions?: WebContentsViewConstructorOptions): Tab {
     const tab = new Tab(this.opts.preloadPath, this.opts.partition, popupOptions);
     tab.createdByAgent = Boolean(opts.byAgent);
     this.wire(tab);
@@ -215,7 +248,7 @@ export class TabManager extends EventEmitter {
     // Loading the URL ourselves would discard that context and break OAuth.
     if (!popupOptions) void this.loadUrl(tab, url || this.opts.homepage);
 
-    if (!opts.background || this.tabs.length === 1) this.activate(tab.id);
+    if (!opts.background || this.tabs.length === 1) this.activate(tab.id, opts.focus);
     else this.emitUpdate();
     return tab;
   }
@@ -264,7 +297,7 @@ export class TabManager extends EventEmitter {
     this.emitUpdate();
   }
 
-  activate(id: string) {
+  activate(id: string, focus = true) {
     const tab = this.byId(id);
     if (!tab) return;
     for (const t of this.tabs) t.view.setVisible(this.contentVisible && t.id === id);
@@ -272,7 +305,7 @@ export class TabManager extends EventEmitter {
     // Re-adding raises the view above the shell so it is not painted over.
     this.opts.window.contentView.addChildView(tab.view);
     this.layoutActive();
-    if (this.contentVisible) tab.liveWc?.focus();
+    if (focus && this.contentVisible) tab.liveWc?.focus();
     this.emitUpdate();
   }
 
@@ -403,7 +436,10 @@ export class TabManager extends EventEmitter {
       update();
     });
     wc.on('did-start-loading', update);
-    wc.on('did-stop-loading', update);
+    wc.on('did-stop-loading', () => {
+      update();
+      if (this.contentVisible && this.activeId === tab.id) void this.capturePreview(tab);
+    });
     wc.on('did-start-navigation', (details) => {
       if (!details.isMainFrame) return;
       // A failed load produces extra navigations of its own — Chromium's error

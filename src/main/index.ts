@@ -379,7 +379,10 @@ async function boot() {
       SOUL_FILE: soulPath(userDataPath),
       // `</` is escaped so a page title can never close the script element.
       HISTORY_JSON: JSON.stringify(history.search('', 500)).replace(/<\//g, '<\\/'),
-      TOP_SITES_JSON: JSON.stringify(favourites(history)).replace(/<\//g, '<\\/'),
+      TOP_SITES_JSON: JSON.stringify(favourites(history).map(site => ({
+        ...site,
+        preview: win.tabs.previewFor(site.url),
+      }))),
     };
   });
 

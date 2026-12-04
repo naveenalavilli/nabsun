@@ -31,6 +31,7 @@
             <span id="omnibox-text">Search or enter address</span>
           </button>
 
+          <input id="new-tab-address" type="text" aria-label="Search or enter address" placeholder="Search or enter address" autocomplete="off" spellcheck="false" hidden />
           <button id="bookmark" class="icon-btn" title="Bookmark this page" aria-label="Bookmark"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m10 2 2.5 5.1 5.6.8-4.1 4 .9 5.6-4.9-2.6-4.9 2.6.9-5.6-4.1-4 5.6-.8Z"/></svg></button>
           <button id="downloads-btn" class="icon-btn" title="Downloads (Ctrl+J)" aria-label="Downloads" data-state="idle">
             <svg class="download-icon download-icon-idle" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg>
@@ -111,11 +112,28 @@
             <section id="view-chat" class="view active">
               <div id="transcript" aria-live="polite"></div>
               <div id="composer">
-                <div id="local-folder-access" aria-label="Connected local folders" hidden></div>
+                <details id="chat-attachments" hidden>
+                  <summary id="chat-attachments-summary">Attachments</summary>
+                  <fieldset class="attachment-tabs" aria-label="Attachment type">
+                    <input type="radio" id="attachment-tab-files" name="attachment-tab" checked />
+                    <label for="attachment-tab-files" id="attachment-files-label">Files (0)</label>
+                    <input type="radio" id="attachment-tab-folders" name="attachment-tab" />
+                    <label for="attachment-tab-folders" id="attachment-folders-label">Folders (0)</label>
+                    <div class="attachment-scroll">
+                      <div class="attachment-files-panel">
+                        <div id="attached-files" aria-label="Attached files" aria-live="polite" hidden></div>
+                        <p class="attachment-empty">No files attached.</p>
+                      </div>
+                      <div class="attachment-folders-panel">
+                        <div id="local-folder-access" aria-label="Connected local folders" hidden></div>
+                        <p class="attachment-empty">No folders shared.</p>
+                      </div>
+                    </div>
+                  </fieldset>
+                </details>
                 <p id="local-folder-status" class="hint" role="status" aria-live="polite"></p>
                 <div id="session-tool-grants" aria-label="Session tool permissions" hidden></div>
                 <div id="batch-progress" aria-label="Batch progress" aria-live="polite" hidden></div>
-                <div id="attached-files" aria-label="Attached files" aria-live="polite" hidden></div>
                 <p id="attachment-status" class="hint" role="status"></p>
                 <div id="voice-controls" hidden>
                   <button id="voice-close" type="button" class="icon-btn" title="Close dictation (Escape)" aria-label="Close dictation"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg></button>

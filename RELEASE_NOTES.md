@@ -1,6 +1,6 @@
 # Nabsun release notes
 
-This is the maintained release history. New changes go into the unreleased
+This is the maintained release history. New changes go into the upcoming
 version below; the matching entry can be copied into a GitHub release when it
 is published. Installation instructions live in the [README](README.md#install).
 
@@ -9,9 +9,39 @@ history. **Published** dates use America/Chicago. A tag, a draft release or a
 package-version change is not treated as proof of publication. Earlier versions
 are marked accordingly, and their behavior may differ from the current product.
 
-## Unreleased
+## 1.0.8 - Prepared for release on December 4, 2026
 
-No additional changes yet.
+### Assistant and files
+
+- Stop returns control to the chat when a browser tool, page read, or assistant
+  response stalls. Stopping a delegated task also revokes its browser access.
+- Ask the assistant to save a chat attachment directly to a shared folder with
+  write access. PDFs, CSVs, and other files are copied byte for byte with their
+  original filenames by default. Existing files are never overwritten.
+- Attached files and shared folders sit in a collapsed Attachments panel above
+  the message box. File and folder tabs show counts, and long lists scroll
+  within the panel. The count replaces the folder-connected success message.
+
+### Browsing
+
+- New tabs opened with **+** or **Ctrl/Cmd+T** put the caret in the address bar
+  so you can start typing immediately.
+- Favourites tiles show a page thumbnail when one is available from the current
+  session. Other tiles show a letter icon and the site's domain. Clearing
+  browsing history also clears cached thumbnails.
+
+### Settings
+
+- Getting started shows assistant readiness and a next step when setup needs
+  attention, without displaying the assistant or model name.
+- Assistant & permissions lets you review a chat's shared folders and remembered
+  tool approvals and revoke them from one place.
+- Advanced connections includes a form for adding local MCP servers. The JSON
+  editor remains available, and servers still require source approval.
+- Clear Browsing Data asks for fresh confirmation if the selection changes and
+  reports progress or failure while clearing.
+- Appearance adds Forest, Ember, Slate, Dune, Orchid, and Graphite. All six work
+  with Light, Dark, and Follow device.
 
 ## 1.0.7 - Prepared for release
 

@@ -47,6 +47,12 @@ export function appearanceSelector(settings: Settings, changed: (next: Settings)
     ['playful', 'Playful', 'Bright and imaginative'],
     ['blossom', 'Blossom', 'Soft rose tones'],
     ['ocean', 'Ocean', 'Cool and calm'],
+    ['forest', 'Forest', 'Moss and sage'],
+    ['ember', 'Ember', 'Copper and clay'],
+    ['slate', 'Slate', 'Steel blue and graphite'],
+    ['dune', 'Dune', 'Sand and ochre'],
+    ['orchid', 'Orchid', 'Plum and lavender'],
+    ['graphite', 'Graphite', 'Charcoal and silver'],
   ] as const) {
     const button = document.createElement('button');
     button.type = 'button';

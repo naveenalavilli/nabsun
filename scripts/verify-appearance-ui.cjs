@@ -35,7 +35,11 @@ async function main() {
         return channels[0]*.2126 + channels[1]*.7152 + channels[2]*.0722;
       };
       const sample = document.createElement('div'); sample.style.cssText = 'color:var(--text);background:var(--bg)'; document.body.append(sample);
-      for (const theme of ['light','dark']) for (const appearance of ['classic','playful','blossom','ocean']) {
+      for (const appearance of ['forest','ember','slate','dune','orchid','graphite']) {
+        main.querySelector('[data-appearance=' + appearance + ']').click(); await tick();
+        check(appearance + ' saves and applies', settings.appearance === appearance && document.documentElement.dataset.appearance === appearance);
+      }
+      for (const theme of ['light','dark']) for (const appearance of ['classic','playful','blossom','ocean','forest','ember','slate','dune','orchid','graphite']) {
         apply({theme,appearance});
         const style = getComputedStyle(sample), a = luminance(style.color), b = luminance(style.backgroundColor);
         check(appearance + ' ' + theme + ' body text has accessible contrast', (Math.max(a,b)+.05)/(Math.min(a,b)+.05) >= 4.5);

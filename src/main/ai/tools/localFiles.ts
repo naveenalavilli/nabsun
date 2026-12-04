@@ -103,6 +103,19 @@ export function localFileTools(): Tool[] {
       const { store, scope } = access(ctx);
       return JSON.stringify(await store.write(scope, str(input.folderId), str(input.path), str(input.text), input.expectedHash === undefined ? undefined : str(input.expectedHash), ctx.signal));
     }),
+    tool('local_save_attachment', 'Save an original attachment from this chat to a shared read-and-change folder, byte for byte. Use this for copying PDFs, CSVs, images, and other attachments without reading or converting them. Omit path to keep the original filename in the folder root. Existing files are never replaced.', 'write', {
+      ...rootProperties,
+      fileId: { type: 'string', description: 'The attachment ID from this chat.' },
+    }, ['folderId', 'fileId'], async (input, ctx) => {
+      const { store, scope } = access(ctx);
+      if (!ctx.files) throw Error('Attachments are unavailable.');
+      const folderId = str(input.folderId);
+      const fileId = str(input.fileId);
+      store.check(scope, folderId, ctx.signal, true);
+      const file = ctx.files.describe(scope, fileId);
+      const relative = input.path === undefined ? file.name : str(input.path);
+      return JSON.stringify(await store.saveAttachment(scope, folderId, relative, ctx.files.bytes(scope, fileId), ctx.signal));
+    }),
     tool('local_edit', 'Replace one exact, unique piece of text in an approved UTF-8 text/code file, preserving the rest. Requires the latest file hash. Saves an original backup. Does not execute code or edit binary documents.', 'write', { ...rootProperties, oldText: { type: 'string' }, newText: { type: 'string' }, expectedHash: { type: 'string' } }, ['folderId', 'path', 'oldText', 'newText', 'expectedHash'], async (input, ctx) => {
       const { store, scope } = access(ctx);
       return JSON.stringify(await store.edit(scope, str(input.folderId), str(input.path), str(input.oldText), str(input.newText), str(input.expectedHash), ctx.signal));

@@ -63,6 +63,7 @@ export class AppWindow {
    */
   pendingLogin: { origin: string; username: string; password: string } | null = null;
   private overlayVisible = false;
+  private readonly overlayLoaded: Promise<void>;
 
   constructor(
     private readonly settings: SettingsStore,
@@ -157,7 +158,7 @@ export class AppWindow {
     });
     this.overlay.setBackgroundColor('#00000000');
     lockUiNavigation(this.overlay.webContents);
-    void this.overlay.webContents.loadFile(
+    this.overlayLoaded = this.overlay.webContents.loadFile(
       path.join(__dirname, '..', 'renderer', 'overlay', 'index.html'),
     );
 
@@ -436,6 +437,31 @@ export class AppWindow {
    */
   private overlayRequest = 0;
 
+  focusNewTabAddress(tabId: string) {
+    const focus = () => {
+      if (this.disposed || this.tabs.activeTabId !== tabId || this.workspaceOpen || this.overlayVisible) return;
+      this.window.focus();
+      this.shell.webContents.focus();
+      this.shell.webContents.send(CH.overlayCommand, { command: 'focus-new-tab-address', arg: tabId });
+    };
+    focus();
+    // Chromium may move focus back to the page when its first navigation commits.
+    const contents = this.tabs.byId(tabId)?.liveWc;
+    if (!contents?.isLoading()) return;
+    const cancel = () => contents.removeListener('did-stop-loading', restore);
+    const restore = () => {
+      contents.removeListener('before-mouse-event', onMouse);
+      if (this.window.isFocused()) focus();
+    };
+    const onMouse = (_event: Electron.Event, input: Electron.MouseInputEvent) => {
+      if (input.type !== 'mouseDown') return;
+      cancel();
+      contents.removeListener('before-mouse-event', onMouse);
+    };
+    contents.on('before-mouse-event', onMouse);
+    contents.once('did-stop-loading', restore);
+  }
+
   showOverlay(kind: 'omnibox' | 'palette', payload: unknown) {
     if (this.disposed || this.window.isDestroyed()) return;
     const request = ++this.overlayRequest;
@@ -444,18 +470,21 @@ export class AppWindow {
       void this.shell.webContents.executeJavaScript(`(() => {
         const r = document.getElementById('omnibox').getBoundingClientRect();
         return { x: r.x, y: r.y, width: r.width, height: r.height, viewportWidth: innerWidth };
-      })()`).then(anchor => {
+      })()`).then(async anchor => {
+        await this.overlayLoaded;
         if (request === this.overlayRequest) this.presentOverlay(kind, { ...(payload as object), anchor });
       }).catch(err => console.error('[omnibox] Could not measure address bar', err));
       return;
     }
-    this.presentOverlay(kind, payload);
+    void this.overlayLoaded.then(() => {
+      if (request === this.overlayRequest) this.presentOverlay(kind, payload);
+    }).catch(err => console.error('[overlay] Could not open command palette', err));
   }
 
   private presentOverlay(kind: 'omnibox' | 'palette', payload: unknown) {
     if (this.disposed || this.window.isDestroyed()) return;
+    this.window.contentView.addChildView(this.overlay);
     if (!this.overlayVisible) {
-      this.window.contentView.addChildView(this.overlay);
       this.overlayVisible = true;
       this.layout();
     }
@@ -463,13 +492,13 @@ export class AppWindow {
     // screen in response to this message — so the theme rides along with it
     // rather than the overlay guessing from the OS and mismatching the shell.
     const theme = this.settings.get().theme;
+    this.overlay.webContents.focus();
     this.sendOverlay(CH.overlayOpen, {
       kind,
       payload,
       theme: theme === 'system' ? null : theme,
       appearance: this.settings.get().appearance,
     });
-    this.overlay.webContents.focus();
   }
 
   hideOverlay() {

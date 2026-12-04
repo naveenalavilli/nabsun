@@ -231,7 +231,7 @@ For Anthropic, OpenAI, Ollama, or a different local model, choose a provider in
 
 ## Features and controls
 
-- **Settings → Appearance:** Classic, Playful, Blossom, or Ocean, with light, dark,
+- **Settings → Appearance:** Classic, Playful, Blossom, Ocean, Forest, Ember, Slate, Dune, Orchid, or Graphite, with light, dark,
   or device color mode. Themes change the look, not content or safety settings.
 - Tabs, bookmarks, history, downloads, session restore, and encrypted saved passwords.
 - Page reading, research, form filling, and browser actions in your existing tabs.
