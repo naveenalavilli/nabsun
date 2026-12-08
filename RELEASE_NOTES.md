@@ -9,6 +9,11 @@ history. **Published** dates use America/Chicago. A tag, a draft release or a
 package-version change is not treated as proof of publication. Earlier versions
 are marked accordingly, and their behavior may differ from the current product.
 
+## 1.0.9-rc.1 - Release candidate
+
+- Codex can continue text-only chats when its browser controls fail to start.
+- Nabsun shows a repair notice with a shortcut to Assistants when it detects the browser startup failure.
+
 ## 1.0.8 - Prepared for release on December 4, 2026
 
 ### Assistant and files
