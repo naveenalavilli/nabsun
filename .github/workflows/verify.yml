@@ -93,18 +93,30 @@ jobs:
             node scripts/electron-run.mjs scripts/verify-voice-ui.cjs
           }
       - run: node dist/test/integration-trust-harness.js
+      - name: Install window manager for Ubuntu input tests
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends openbox x11-utils
       - name: Input, frames, files, approvals, and durable workflows
+        env:
+          NABSUN_START_TEST_DESKTOP: |
+            set -eu
+            openbox &
+            trap 'kill "$wm_pid" 2>/dev/null || true' EXIT
+            wm_pid=$!
+            for attempt in {1..50}; do
+              if xprop -root _NET_SUPPORTING_WM_CHECK | grep -q 'window id #'; then
+                node scripts/electron-run.mjs "$1" --no-sandbox
+                exit
+              fi
+              sleep 0.1
+            done
+            echo 'Openbox did not register with the X server.' >&2
+            exit 1
         run: |
           foreach ($harness in @('input', 'frame', 'file', 'local-files-agent', 'delegation', 'approval', 'site-permission', 'network-auth', 'network-config', 'plugin-isolation', 'workflow')) {
-            # xvfb-run has no window manager, so Chromium drops trusted keyboard
-            # events for an inactive native window. Exercise this native-input
-            # harness on the supported Windows/macOS platforms instead.
-            if ($IsLinux -and $harness -eq 'input') {
-              Write-Host 'Skipping native trusted-input harness on headless Linux.'
-              continue
-            }
+            Write-Host "Running $harness harness"
             if ($IsLinux) {
-              xvfb-run -a node scripts/electron-run.mjs "dist/test/$harness-harness.js" --no-sandbox
+              xvfb-run -a bash -c $env:NABSUN_START_TEST_DESKTOP nabsun "dist/test/$harness-harness.js"
             } else {
               node scripts/electron-run.mjs "dist/test/$harness-harness.js"
             }
