@@ -9,6 +9,11 @@ history. **Published** dates use America/Chicago. A tag, a draft release or a
 package-version change is not treated as proof of publication. Earlier versions
 are marked accordingly, and their behavior may differ from the current product.
 
+## 1.0.9-rc.2 - Release candidate
+
+- Send feedback from the Help menu, with an optional reply email and basic diagnostics.
+- Opt in to automatic renderer crash reporting from the Help menu. Reports include the app version, platform, and crash reason.
+
 ## 1.0.9-rc.1 - Release candidate
 
 - Codex can continue text-only chats when its browser controls fail to start.
