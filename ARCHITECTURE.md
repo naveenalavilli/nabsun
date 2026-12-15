@@ -167,6 +167,18 @@ Prompts travel over stdin. Launcher resolution supports native binaries, npm
 shims, and Unix symlinks without passing user prompts through a shell.
 Codex turns replay bounded conversation context; CLI tool calls still enter
 Nabsun's approval path.
+
+The Codex browser MCP server is optional at CLI startup. If Codex reports
+that the Nabsun server failed to start but the turn succeeds, the provider
+emits a notice with a shortcut to Assistants. Text-only chat can continue
+while browser controls are unavailable. A failed CLI turn still surfaces an
+error.
+
+In-app Codex turns use a dedicated `nabsun_internal` MCP server name. The
+child CLI invocation disables the external `nabsun` entry so its saved
+configuration cannot override the active chat's bridge credentials. This
+does not edit the user's saved Codex configuration.
+
 Each hosted CLI stream gets an opaque browser capability bound to the real chat
 run, instead of selecting a run using a client-supplied id. Delegated browser
 actions share approval, auditing and per-action transcript persistence. Completion,
@@ -299,6 +311,28 @@ profile. API keys use Electron `safeStorage`; without secure storage they stay
 in memory. Password saving requires secure storage and autofill matches the
 complete origin. Optional `soul.md` context is restricted to local providers
 by default. See [Security](SECURITY.md) for details.
+
+## Feedback and crash reporting
+
+**Help → Send feedback** opens the Nabsun website form. The app passes its
+version and platform in a URL fragment so the form can preview those fields.
+The form sends the category, message, optional reply email, and diagnostics
+only if selected, to `https://nabsun.com/api/feedback`.
+
+**Help → Automatic crash reports** stores an explicit opt-in in the local
+profile. With consent enabled, the Electron main process sends the app
+version, platform, and reason when a renderer crashes, runs out of memory, or
+exits abnormally. It attempts at most one submission per minute, with a
+five-second timeout and no retry queue. Reports omit memory dumps, URLs, files,
+and chat content. This hook does not cover main-process crashes. Turning off
+consent stops future submissions.
+
+The HTTPS function in the website repository validates submissions and writes
+accepted reports to the private Firestore `desktopFeedback` collection.
+Feedback and crash reports have separate daily quotas. Records are eligible
+for automatic deletion after 90 days. The desktop app and web form do not
+have direct database access. See the [privacy notice](PRIVACY.md) for what
+users share.
 
 ## Source map
 
