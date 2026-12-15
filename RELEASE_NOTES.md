@@ -9,6 +9,13 @@ history. **Published** dates use America/Chicago. A tag, a draft release or a
 package-version change is not treated as proof of publication. Earlier versions
 are marked accordingly, and their behavior may differ from the current product.
 
+## 1.0.10 - Prepared for release
+
+- Fix a Codex browser connection failure caused by a saved external Nabsun MCP entry overriding the active chat's connection.
+- Keep text-only Codex chat available when browser controls cannot start, with a repair shortcut to Assistants.
+- Send feedback from Help, with an optional reply email and basic diagnostics.
+- Opt in to automatic renderer crash reporting from Help. Reports include the app version, platform, and crash reason.
+
 ## 1.0.9 - Prepared for release
 
 - Codex can continue text-only chats when its browser controls fail to start.
