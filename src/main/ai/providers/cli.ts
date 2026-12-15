@@ -946,6 +946,8 @@ export interface CodexArgOptions {
  *
  * Values after `-c` are TOML, not JSON, whatever older help text claimed.
  */
+const CODEX_BROWSER_SERVER = 'nabsun_internal';
+
 export function buildCodexArgs(opts: CodexArgOptions): string[] {
   const env: Record<string, string> = {
     NABSUN_BRIDGE_URL: opts.bridge.url,
@@ -965,16 +967,17 @@ export function buildCodexArgs(opts: CodexArgOptions): string[] {
     '--approve-for-me',
     '-c',
     `sandbox_mode=${tomlString('read-only')}`,
-    '-c',
-    `mcp_servers.nabsun.command=${tomlString(opts.mcpCommand)}`,
-    '-c',
-    `mcp_servers.nabsun.args=[${tomlString(opts.bridge.serverScript)}]`,
-    '-c', 'mcp_servers.nabsun.enabled=true',
+    // Do not merge the per-turn bridge with the external setup users can
+    // paste into Codex. Its static env can override inherited credentials.
+    '-c', 'mcp_servers.nabsun.enabled=false',
+    '-c', `mcp_servers.${CODEX_BROWSER_SERVER}.command=${tomlString(opts.mcpCommand)}`,
+    '-c', `mcp_servers.${CODEX_BROWSER_SERVER}.args=[${tomlString(opts.bridge.serverScript)}]`,
+    '-c', `mcp_servers.${CODEX_BROWSER_SERVER}.enabled=true`,
     // A browser outage should not prevent text-only chats from starting.
-    '-c', 'mcp_servers.nabsun.required=false',
+    '-c', `mcp_servers.${CODEX_BROWSER_SERVER}.required=false`,
     // Forward names, not secret values: process arguments are visible to
     // other local processes. Codex reads these from its inherited environment.
-    '-c',`mcp_servers.nabsun.env_vars=[${Object.keys(env).map(tomlString).join(',')}]`,
+    '-c', `mcp_servers.${CODEX_BROWSER_SERVER}.env_vars=[${Object.keys(env).map(tomlString).join(',')}]`,
   ];
 
   const model = opts.model.trim();
@@ -1058,7 +1061,7 @@ export function parseCodexLine(line: string): CodexLine {
 }
 
 export function codexBrowserStartupFailure(diagnostics: string): string | null {
-  const browserServer = /\bnabsun\b/i;
+  const browserServer = /\bnabsun_internal\b/i;
   const startupProblem = /failed to start|startup failed|startup incomplete|failed to list tools|failed to initialize|handshake|timed out/i;
   if (browserServer.test(diagnostics) && startupProblem.test(diagnostics)) {
     return 'Browser controls couldn’t start. Open Assistants to repair the connection, then try again.';

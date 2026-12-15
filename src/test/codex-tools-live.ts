@@ -47,13 +47,18 @@ async function main() {
 
   const calls: { name: string; args: Record<string, unknown> }[] = [];
   const bridge = new BrowserBridgeServer({
+    listTools: () => [],
+    callTool: async () => { throw new Error('Expected a task-scoped browser call'); },
+  });
+  await bridge.start();
+  const capability = bridge.issue({
+    signal: new AbortController().signal,
     listTools: () => TOOLS,
     callTool: async (name, args) => {
       calls.push({ name, args });
       return `Opened ${String(args.url)} in a new tab (id: tab-1).`;
     },
   });
-  await bridge.start();
 
   // Whatever the app would pass, plus any flag being trialled.
   const extra = process.argv.slice(2);
@@ -61,14 +66,21 @@ async function main() {
     ...launcher.args,
     ...buildCodexArgs({
       model: '',
-      bridge: { url: bridge.url, token: bridge.token, serverScript: serverScriptPath() },
+      bridge: { url: bridge.url, token: capability.token, serverScript: serverScriptPath() },
       mcpCommand: process.execPath,
     }),
   ];
 
   // Insert trial flags right after `exec` so they attach to the subcommand.
   const execAt = args.indexOf('exec');
-  args.splice(execAt + 1, 0, ...extra);
+  args.splice(execAt + 1, 0,
+    // Simulate a saved external entry with stale static credentials. These
+    // settings must never be merged into the app's per-turn connection.
+    '-c', 'mcp_servers.nabsun.enabled=true',
+    '-c', `mcp_servers.nabsun.command=${JSON.stringify(process.execPath)}`,
+    '-c', `mcp_servers.nabsun.args=[${JSON.stringify(serverScriptPath())}]`,
+    '-c', 'mcp_servers.nabsun.env={ NABSUN_BRIDGE_URL = "http://127.0.0.1:1", NABSUN_BRIDGE_TOKEN = "expired-test-token" }',
+    ...extra);
 
   console.log(`flags under test: ${extra.length ? extra.join(' ') : '(none)'}`);
 
@@ -77,7 +89,7 @@ async function main() {
     env: {
       ...process.env,
       NABSUN_BRIDGE_URL:bridge.url,
-      NABSUN_BRIDGE_TOKEN:bridge.token,
+      NABSUN_BRIDGE_TOKEN:capability.token,
       ELECTRON_RUN_AS_NODE:'1',
       ELECTRON_NO_ATTACH_CONSOLE:'1',
       NO_COLOR: '1',
@@ -86,7 +98,7 @@ async function main() {
     windowsHide: true,
   });
 
-  child.stdin.end('Use the nabsun tab_open tool to open https://example.com. Then reply DONE.');
+  child.stdin.end('Use the tab_open tool to open https://example.com. Then reply DONE.');
 
   let out = '';
   child.stdout.on('data', (b: Buffer) => (out += b.toString('utf8')));
@@ -100,7 +112,8 @@ async function main() {
     });
   });
 
-  bridge.stop();
+  capability.revoke();
+  await bridge.stop();
 
   // Any text the model produced, for the transcript.
   const said = [...out.matchAll(/"type":"agent_message","text":"((?:[^"\\]|\\.)*)"/g)]
@@ -112,7 +125,8 @@ async function main() {
   console.log(`assistant said: ${said.slice(0, 300) || '(nothing)'}`);
 
   const blocked = /approval|blocked|not permitted|policy/i.test(out);
-  console.log(`\n${calls.length ? 'PASS' : 'FAIL'}  Codex actually invoked the browser tool`);
+  const passed = code === 0 && calls.some(call => call.name === 'tab_open' && call.args.url === 'https://example.com');
+  console.log(`\n${passed ? 'PASS' : 'FAIL'}  Codex used the task-scoped browser tool despite stale external credentials`);
   if (!calls.length && blocked) {
     console.log('      (output mentions approval/policy — the tool was refused, not missing)');
   }
@@ -121,7 +135,7 @@ async function main() {
     const raw = out.split('\n').filter((l) => !l.startsWith('{')).join('\n').trim();
     if (raw) console.log(`\n--- non-JSON output ---\n${raw.slice(0, 600)}`);
   }
-  process.exit(calls.length ? 0 : 1);
+  process.exitCode = passed ? 0 : 1;
 }
 
 function serverScriptPath(): string {

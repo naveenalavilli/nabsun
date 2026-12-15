@@ -180,11 +180,11 @@ function checkCodexParsing() {
 
   check(
     'codex: a multiline browser startup failure produces a repair notice',
-    codexBrowserStartupFailure('MCP startup incomplete\n  failed servers: nabsun')?.startsWith('Browser controls couldn’t start.') === true,
+    codexBrowserStartupFailure('MCP startup incomplete\n  failed servers: nabsun_internal')?.startsWith('Browser controls couldn’t start.') === true,
   );
   check(
     'codex: another MCP server failing does not blame browser controls',
-    codexBrowserStartupFailure('MCP startup incomplete\n  failed servers: unrelated') === null,
+    codexBrowserStartupFailure('MCP startup incomplete\n  failed servers: nabsun, unrelated') === null,
   );
 }
 
@@ -210,7 +210,9 @@ function checkCodexArgs() {
   const base = { model: '', bridge, mcpCommand: 'C:\\Program Files\\nodejs\\node.exe' };
 
   const args = buildCodexArgs(base);
-  check('codex: a browser connection failure does not prevent startup', args.includes('mcp_servers.nabsun.required=false'));
+  check('codex: a browser connection failure does not prevent startup', args.includes('mcp_servers.nabsun_internal.required=false'));
+  check('codex: a shared external config cannot replace the per-turn bridge', args.includes('mcp_servers.nabsun.enabled=false') &&
+    args.includes('mcp_servers.nabsun_internal.enabled=true') && !args.some(a => a.startsWith('mcp_servers.nabsun.command=')));
 
   check('codex args: every turn is a plain `exec`, never `resume`', args[0] === 'exec' && !args.includes('resume'), args.join(' '));
   check(
@@ -231,17 +233,17 @@ function checkCodexArgs() {
   check('codex args: the prompt is read from stdin', args.at(-1) === '-');
   check(
     'codex args: the MCP server is configured',
-    args.some((a) => a.startsWith('mcp_servers.nabsun.command=')),
+    args.some((a) => a.startsWith('mcp_servers.nabsun_internal.command=')),
   );
   check(
     'codex args: Windows paths are TOML literals, so backslashes survive',
-    args.includes(`mcp_servers.nabsun.args=['${bridge.serverScript}']`),
-    args.find((a) => a.startsWith('mcp_servers.nabsun.args=')) ?? '(absent)',
+    args.includes(`mcp_servers.nabsun_internal.args=['${bridge.serverScript}']`),
+    args.find((a) => a.startsWith('mcp_servers.nabsun_internal.args=')) ?? '(absent)',
   );
   check(
     'codex args: credentials are forwarded by environment name and never appear in process arguments',
-    args.some(arg=>arg.startsWith('mcp_servers.nabsun.env_vars=')&&arg.includes('NABSUN_BRIDGE_TOKEN'))&&!args.some(arg=>arg.includes(bridge.token)),
-    args.find((a) => a.startsWith('mcp_servers.nabsun.env_vars')) ?? '(absent)',
+    args.some(arg=>arg.startsWith('mcp_servers.nabsun_internal.env_vars=')&&arg.includes('NABSUN_BRIDGE_TOKEN'))&&!args.some(arg=>arg.includes(bridge.token)),
+    args.find((a) => a.startsWith('mcp_servers.nabsun_internal.env_vars')) ?? '(absent)',
   );
 
   const withModel = buildCodexArgs({ ...base, model: 'gpt-5.1' });
