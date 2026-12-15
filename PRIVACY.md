@@ -14,8 +14,17 @@ protection; the profile and chat files are not a separately encrypted vault.
 Private browsing does not make online requests anonymous to websites or services.
 
 The optional local model performs inference on your computer once installed. The desktop browser
-has no product analytics or automatic crash-report upload. This does not mean
-the whole browser is offline or that every configured integration runs locally.
+has no product analytics. The browser and optional integrations may still connect to the internet.
+
+## Feedback and crash reports
+
+Use Help → Send feedback to send a category, message, optional reply email,
+and, if selected, the app version and operating system. Automatic crash
+reporting is off by default. If you turn it on in Help, Nabsun sends the
+app version, operating system, and reason for qualifying renderer crashes.
+These reports omit memory dumps, URLs, files, and chat content. You can
+turn off future reports from the same menu.
+Reports are stored in a restricted Firestore collection and expire after 90 days.
 
 ## Websites and routine connections
 
