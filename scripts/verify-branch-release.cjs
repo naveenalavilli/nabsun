@@ -3,12 +3,13 @@ const fs = require('node:fs');
 const { test } = require('node:test');
 const yaml = require('js-yaml');
 const { prepareBranchRelease } = require('./prepare-branch-release.cjs');
-const spec = { event:'workflow_dispatch', ref:'refs/heads/fix/session-tool-approvals', optIn:'true', version:'1.0.1-rc.1', notes:'## 1.0.1-rc.1 - Branch preview\n\n- New chat screen.\n\n## 1.0.0 - Prior release\n\nOlder changes.' };
+const spec = { event:'workflow_dispatch', ref:'refs/heads/pre-release', optIn:'true', version:'1.0.1-rc.1', notes:'## 1.0.1-rc.1 - Branch preview\n\n- New chat screen.\n\n## 1.0.0 - Prior release\n\nOlder changes.' };
 
 test('branch publication requires explicit opt-in and cannot run from main, a tag, or a PR', () => {
   for (const patch of [{event:'push'}, {event:'pull_request'}, {optIn:'false'}, {ref:'refs/heads/main'}, {ref:'refs/heads/master'}, {ref:'refs/tags/v1.0.1-rc.1'}])
     assert.throws(() => prepareBranchRelease({...spec,...patch}), /explicit manual/);
   assert.throws(() => prepareBranchRelease({...spec,version:'1.0.1'}), /prerelease version/);
+  assert.throws(() => prepareBranchRelease({...spec,ref:'refs/heads/feature'}), /requires the pre-release branch/);
 });
 test('notes and filenames match the exact prerelease and omit older version entries', () => {
   const release = prepareBranchRelease(spec);
@@ -26,6 +27,7 @@ test('the actual workflow publishes only the verified commit and keeps prereleas
   const gate=steps.find(step=>step.id==='branch_release');
   assert.match(gate.if,/inputs.branch_prerelease/);
   assert.match(gate.if,/workflow_dispatch/);
+  assert.match(gate.if,/github.ref == 'refs\/heads\/pre-release'/);
   assert.match(gate.run,/git ls-remote --tags/);
   const publish=steps.find(step=>step.name==='Publish branch prerelease');
   assert.equal(publish.with.prerelease,true);
@@ -36,7 +38,7 @@ test('the actual workflow publishes only the verified commit and keeps prereleas
 });
 
 test('Windows-only test release has one installer plus checksum and does not claim Mac assets',()=>{
-  const release=prepareBranchRelease({...spec,windowsOnly:true});
+  const release=prepareBranchRelease({...spec,ref:'refs/heads/feature',windowsOnly:true});
   assert.deepEqual(release.files,['Nabsun-1.0.1-rc.1-x64-setup.exe','SHA256SUMS.txt']);
   assert.match(release.body,/Windows-only test preview/);
   assert.doesNotMatch(release.body,/-portable\.exe|-arm64\.zip/);

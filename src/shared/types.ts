@@ -128,6 +128,7 @@ export type AgentEvent =
   | { type: 'usage'; messageId: string; usage: TokenUsage }
   | { type: 'turn_end'; sessionId: string; messageId: string; stopReason: string; message?: string }
   | { type: 'error'; sessionId: string; message: string }
+  | { type: 'notice'; sessionId: string; message: string }
   | { type: 'aborted'; sessionId: string; message?: string };
 
 export interface QueuedPrompt {

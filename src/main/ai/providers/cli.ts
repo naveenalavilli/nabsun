@@ -618,6 +618,10 @@ export abstract class CliProvider implements Provider {
     return null;
   }
 
+  protected startupFailure(_stderr: string): string | null {
+    return null;
+  }
+
   protected forkForStream():CliProvider{return this}
   protected cleanup(){}
   async *stream(req:StreamRequest):AsyncGenerator<StreamEvent>{
@@ -757,9 +761,11 @@ export abstract class CliProvider implements Provider {
         }
       }
       if (!req.signal.aborted) push(this.finalize());
+      const startupFailure = this.startupFailure(stderrTail + errDecoder.end());
+      if (code === 0 && startupFailure) push([{ type: 'notice', message: startupFailure }]);
       if (code !== 0 && !req.signal.aborted && !failure) {
         failure = new Error(
-          this.failureHint() ??
+          startupFailure ?? this.failureHint() ??
             `${this.label} exited with code ${code}.${stderrTail ? `\n${stderrTail.trim()}` : ''}`,
         );
       }
@@ -963,6 +969,9 @@ export function buildCodexArgs(opts: CodexArgOptions): string[] {
     `mcp_servers.nabsun.command=${tomlString(opts.mcpCommand)}`,
     '-c',
     `mcp_servers.nabsun.args=[${tomlString(opts.bridge.serverScript)}]`,
+    '-c', 'mcp_servers.nabsun.enabled=true',
+    // A browser outage should not prevent text-only chats from starting.
+    '-c', 'mcp_servers.nabsun.required=false',
     // Forward names, not secret values: process arguments are visible to
     // other local processes. Codex reads these from its inherited environment.
     '-c',`mcp_servers.nabsun.env_vars=[${Object.keys(env).map(tomlString).join(',')}]`,
@@ -1048,7 +1057,20 @@ export function parseCodexLine(line: string): CodexLine {
   return out;
 }
 
+export function codexBrowserStartupFailure(diagnostics: string): string | null {
+  const browserServer = /\bnabsun\b/i;
+  const startupProblem = /failed to start|startup failed|startup incomplete|failed to list tools|failed to initialize|handshake|timed out/i;
+  if (browserServer.test(diagnostics) && startupProblem.test(diagnostics)) {
+    return 'Browser controls couldn’t start. Open Assistants to repair the connection, then try again.';
+  }
+  return null;
+}
+
 export class CodexProvider extends CliProvider {
+  protected override startupFailure(stderr: string): string | null {
+    return codexBrowserStartupFailure([stderr, this.lastError ?? ''].join('\n'));
+  }
+
   protected override forkForStream(){return new CodexProvider(this.bridge,this.overridePath)}
   readonly id: ProviderId = 'codex-cli';
   readonly label = 'Codex (CLI)';

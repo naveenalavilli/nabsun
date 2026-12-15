@@ -88,8 +88,18 @@ is the published Mac target; Intel remains unverified. Windows builds are unsign
 Mac builds are ad-hoc signed and need Developer ID signing and notarization for
 signed public distribution. Linux release packaging is not supported.
 
-Local packages do not publish a release. CI creates a draft release when a new
-package version lands on `main`; see the CI guide for the exact conditions.
+Local packages do not publish a release. For a preview, set a unique version
+such as `1.0.9-rc.1` in the package manifest and lockfile, add its release
+notes, and push `pre-release`. Pushes run CI. To publish, manually run
+**verify** on `pre-release` with **Publish a verified prerelease from pre-release**
+enabled.
+Share the resulting GitHub prerelease link with testers. Stable update checks
+skip prereleases.
+
+To promote an accepted candidate, bump the manifest and lockfile to the stable
+version, add the matching release notes, and merge to `main`. CI rebuilds and
+verifies signed packages for a stable draft. Review and publish that draft on
+GitHub when it is ready.
 
 Maintain user-facing changes in [RELEASE_NOTES.md](RELEASE_NOTES.md). A version
 bump should include its matching entry. Before publishing a GitHub draft, copy

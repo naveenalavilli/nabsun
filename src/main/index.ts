@@ -8,6 +8,7 @@ import {LocalFolderStore,FolderAccessController} from './localFiles';
 import {localFileTools} from './ai/tools/localFiles';
 import {fileTools} from './ai/tools/files';
 import { BLOCKED_HOSTS } from './blockedHosts';
+import { installCrashReporting, toggleCrashReporting } from './crashReports';
 import path from 'node:path';
 import fs from 'node:fs';
 import { Menu, app, dialog, ipcMain, protocol, session, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
@@ -96,6 +97,7 @@ app.on('before-quit', () => { quitting = true; });
 migrateProfile(app.getPath('appData'), app.getPath('userData'));
 
 async function boot() {
+  installCrashReporting();
   const userDataPath = app.getPath('userData');
 
   const settings = new SettingsStore();
@@ -807,6 +809,12 @@ function buildMenu(deps: IpcDeps) {
       label: 'Help',
       submenu: [
         { label: 'About Nabsun', click: () => deps.win.tabs.create('nabsun://about') },
+        { label: 'Send feedback', click: () => {
+          const url = new URL('https://nabsun.com/feedback');
+          url.hash = new URLSearchParams({ version: app.getVersion(), platform: process.platform }).toString();
+          deps.win.tabs.create(url.toString());
+        } },
+        { label: 'Automatic crash reports…', click: () => void toggleCrashReporting() },
         { type: 'separator' },
         { label: 'Plugins Folder', click: () => void shell.openPath(deps.plugins.directory) },
         { label: 'Profile Folder', click: () => void shell.openPath(app.getPath('userData')) },

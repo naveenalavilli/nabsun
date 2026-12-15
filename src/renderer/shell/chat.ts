@@ -407,6 +407,11 @@ export class ChatView {
         this.setBusy(false);
         break;
 
+      case 'notice':
+        this.flushText();
+        this.appendNotice(event.message, 'muted');
+        break;
+
       case 'error':
         this.flushText();
         this.clearActivity();
@@ -806,6 +811,14 @@ export class ChatView {
     const el = document.createElement('div');
     el.className = kind === 'error' ? 'error-box' : 'muted';
     el.textContent = text;
+    if (text.startsWith('Browser controls couldn’t start.')) {
+      const repair = document.createElement('button');
+      repair.type = 'button';
+      repair.className = 'ghost';
+      repair.textContent = 'Open Assistants';
+      repair.addEventListener('click', () => window.nabsun.window.openWorkspace('settings', 'assistant-choice'));
+      el.append(document.createElement('br'), repair);
+    }
     this.transcript.appendChild(el);
     this.scrollToEnd();
   }

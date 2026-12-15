@@ -19,6 +19,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   buildCodexArgs,
+  codexBrowserStartupFailure,
   clearBinCache,
   conversationPrompt,
   parseCodexLine,
@@ -176,6 +177,15 @@ function checkCodexParsing() {
   );
   check('codex: reasoning is separated from the reply', parseCodexLine('{"type":"item.completed","item":{"type":"reasoning","text":"thinking"}}').reasoning === 'thinking');
   check('codex: a non-JSON line is ignored', Object.keys(parseCodexLine('not json')).length === 0);
+
+  check(
+    'codex: a multiline browser startup failure produces a repair notice',
+    codexBrowserStartupFailure('MCP startup incomplete\n  failed servers: nabsun')?.startsWith('Browser controls couldn’t start.') === true,
+  );
+  check(
+    'codex: another MCP server failing does not blame browser controls',
+    codexBrowserStartupFailure('MCP startup incomplete\n  failed servers: unrelated') === null,
+  );
 }
 
 /**
@@ -200,6 +210,7 @@ function checkCodexArgs() {
   const base = { model: '', bridge, mcpCommand: 'C:\\Program Files\\nodejs\\node.exe' };
 
   const args = buildCodexArgs(base);
+  check('codex: a browser connection failure does not prevent startup', args.includes('mcp_servers.nabsun.required=false'));
 
   check('codex args: every turn is a plain `exec`, never `resume`', args[0] === 'exec' && !args.includes('resume'), args.join(' '));
   check(

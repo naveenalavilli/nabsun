@@ -886,6 +886,9 @@ export class Agent {
               stepThinking += event.delta;
               emit({ type: 'thinking_delta', messageId, delta: event.delta });
               break;
+            case 'notice':
+              emit({ type: 'notice', sessionId, message: event.message });
+              break;
             case 'tool_use':
               pendingCalls.push({ id: event.id, name: event.name, input: event.input });
               break;
