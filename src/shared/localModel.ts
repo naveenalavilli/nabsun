@@ -15,4 +15,5 @@ export interface LocalModelStatus {
   totalBytes: number;
   displayName: string;
   error?: string;
+  failure?: { stage: 'download' | 'verification'; code: string };
 }

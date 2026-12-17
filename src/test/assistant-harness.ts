@@ -666,6 +666,19 @@ async function main() {
     console.log('PASS folder button opens chat-bound access, shows read-only mode and location, cancellation adds nothing, and Disconnect revokes it');
 
     const permissionSession=fs.readdirSync(path.join(tmp,'sessions')).find(name=>name.endsWith('.json'))!.slice(0,-5);
+    for (const [raw, expected] of [
+      ['Ollama request failed (404). Is the server running at http://127.0.0.1:11434? {"error":"model llama3.1 not found"}', 'isn’t installed on your Ollama server'],
+      ['Codex (CLI) exited with code 1.\nError: Not logged in. Run codex login or set CODEX_API_KEY.', 'Sign in to your ChatGPT account again'],
+    ]) {
+      win.send(CH.agentEvent, { type: 'error', sessionId: permissionSession, message: raw });
+      await until(() => win.assistant.webContents.executeJavaScript(
+        `document.querySelector('#transcript').textContent.includes(${JSON.stringify(expected)})`,
+      ));
+    }
+    assert.equal(await win.assistant.webContents.executeJavaScript(
+      `[...document.querySelectorAll('#transcript button')].filter(button => button.textContent === 'Open Assistant choice').length`,
+    ), 2);
+    console.log('PASS provider errors explain what to do and link to Assistant choice');
     const evaluate=defineTool({name:'browser_evaluate',description:'permission fixture',risk:'dangerous',properties:{}},async()=> 'ok');
     approvals.setEmitter(req=>win.send(CH.agentApprovalRequest,req));
     const requestPermission=()=>approvals.request(evaluate,{script:'document.title'},new AbortController().signal,{sessionId:permissionSession,origin:'https://fixture.example'});

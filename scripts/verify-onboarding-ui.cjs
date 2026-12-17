@@ -115,9 +115,16 @@ async function main() {
       check('local download shows calm progress without completing onboarding', downloadCalls === 1 && main.querySelector('progress').value === 24 && !finished);
       main.querySelector('[data-model-action=cancel]').click();
       check('model download can be cancelled without changing settings', cancelCalls === 1 && !settings.onboardingCompleted);
-      modelStatus = { state:'failed', downloadedBytes:320000000, totalBytes:1282439264, displayName:'Qwen3 1.7B', error:'The local AI model could not be downloaded. Check your connection and try again.' };
+      const sentReports = [];
+      window.nabsun.config = { submitFeedback: async report => { sentReports.push(report); } };
+      modelStatus = { state:'failed', downloadedBytes:320000000, totalBytes:1282439264, displayName:'Qwen3 1.7B', error:'The local AI model could not be downloaded. Check your connection and try again.', failure:{stage:'download',code:'stalled'} };
       modelChanged(structuredClone(modelStatus));
       check('failed model download is retryable and preserves its partial progress', main.textContent.includes('Try download again') && main.textContent.includes('could not be downloaded'));
+      check('a download failure does not submit a report automatically', sentReports.length === 0);
+      main.querySelector('[data-download-report]').click(); await tick();
+      check('an explicit download report sends only the failure classification and basic diagnostics',
+        sentReports.length === 1 && sentReports[0].message === 'Local AI download failed. Stage: download. Error code: stalled.' &&
+        sentReports[0].diagnostics && !sentReports[0].email && main.textContent.includes('Download report sent.'));
       modelStatus = { state:'ready', source:'managed', downloadedBytes:1282439264, totalBytes:1282439264, displayName:'Qwen3 1.7B' };
       modelChanged(structuredClone(modelStatus));
       check('verified managed model becomes the existing start flow', main.textContent.includes('Start with local AI') && main.textContent.includes('downloaded and ready'));

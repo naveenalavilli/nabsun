@@ -12,6 +12,7 @@ import type {
   QueuedPrompt,
 } from '../../shared/types';
 import { renderMarkdown } from './markdown';
+import { assistantRecoveryMessage, errorMessage } from './errorMessage';
 import {LocalFoldersView} from './localFolders';
 import type { Batch } from '../../shared/workflows';
 
@@ -208,7 +209,7 @@ export class ChatView {
       if(!this.sessionId)return;
       button.disabled=true;$('#attachment-status').textContent='';
       try{const files=await window.nabsun.files.attach(this.sessionId);await this.refreshFiles();if(files.some(file=>/\.(png|jpe?g|webp|gif)$/i.test(file.name)))$('#attachment-status').textContent='Images are attached. To discuss their contents, choose a vision-capable model with image support enabled in Settings.'}
-      catch(error){$('#attachment-status').textContent=error instanceof Error?error.message:'Could not attach files.'}
+      catch(error){$('#attachment-status').textContent=errorMessage(error,'Could not attach these files. Check that they are available and try again.')}
       finally{button.disabled=false}
     });
   }
@@ -757,7 +758,7 @@ export class ChatView {
     for (const block of msg.blocks) this.appendBlock(body, block);
 
     root.append(who, body);
-    if (msg.stopMessage) root.appendChild(this.createNotice(msg.stopMessage, 'muted'));
+    if (msg.stopMessage) root.appendChild(this.createNotice(msg.stopMessage, msg.stopReason === 'error' ? 'error' : 'muted'));
     if (msg.usage) this.renderUsage(root, msg.usage);
     return root;
   }
@@ -816,15 +817,16 @@ export class ChatView {
     const el = document.createElement('div');
     const needsLocalSetup = text.startsWith('The local inference engine is missing') ||
       text.startsWith('The local model file is missing');
-    el.className = needsLocalSetup ? 'notice muted' : kind === 'error' ? 'error-box' : 'notice muted';
-    el.textContent = needsLocalSetup
+    const recovery = assistantRecoveryMessage(text, kind);
+    el.className = needsLocalSetup || recovery ? 'notice muted' : kind === 'error' ? 'error-box' : 'notice muted';
+    el.textContent = recovery ?? (needsLocalSetup
       ? 'Set up an assistant to send messages. Connect your ChatGPT or Claude account, or explore the AI options for this computer.'
-      : text;
-    if (needsLocalSetup || text.startsWith('Browser controls couldn’t start.')) {
+      : kind === 'error' ? errorMessage(new Error(text), 'The assistant could not finish this request. Review any completed actions before trying again.') : text);
+    if (recovery || needsLocalSetup || text.startsWith('Browser controls couldn’t start.')) {
       const repair = document.createElement('button');
       repair.type = 'button';
       repair.className = 'ghost';
-      repair.textContent = needsLocalSetup ? 'Set up assistant' : 'Open Assistants';
+      repair.textContent = recovery ? 'Open Assistant choice' : needsLocalSetup ? 'Set up assistant' : 'Open Assistants';
       repair.addEventListener('click', () => window.nabsun.window.openWorkspace('settings', 'assistant-choice'));
       el.append(document.createElement('br'), repair);
     }

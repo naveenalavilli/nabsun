@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { Readable } = require('node:stream');
 const { app, session } = require('electron');
 const { build } = require('esbuild');
 const modelPin = require('../src/shared/localModel.json');
@@ -63,15 +64,17 @@ async function main() {
 
   const requests = [];
   const stalledRoot = path.join(root, 'stalled-transfer');
-  const stalled = new LocalModelDownload(stalledRoot, {
-    async fetch(_url, options) {
-      requests.push(options.headers);
-      if (requests.length > 1) return new Response(null, { status: 403 });
-      return new Response(new ReadableStream({
-        start(controller) { controller.enqueue(new Uint8Array([1, 2, 3])); },
-      }));
-    },
-  }, () => null, 250);
+  const stalled = new LocalModelDownload(stalledRoot, session.defaultSession, () => null, 250, async (_session, headers) => {
+    requests.push(headers);
+    const body = requests.length > 1 ? Readable.from([]) : new Readable({
+      read() {
+        if (this.started) return;
+        this.started = true;
+        this.push(Buffer.from([1, 2, 3]));
+      },
+    });
+    return Object.assign(body, { statusCode: requests.length > 1 ? 403 : 200, headers: {} });
+  });
   const timedOut = await stalled.download();
   assert.equal(timedOut.state, 'failed');
   assert.match(timedOut.error, /stopped receiving data/);
@@ -83,6 +86,20 @@ async function main() {
   assert.equal(blocked.downloadedBytes, 3);
   await stalled.remove();
   console.log('PASS stalled transfer returns a retryable error, preserves partial bytes, and resumes at the correct offset');
+
+  const fullDownload = process.argv.includes('--live-model-full');
+  if (fullDownload || process.argv.includes('--live-model')) {
+    const live = new LocalModelDownload(path.join(root, 'live-model'), session.defaultSession, () => null);
+    if (!fullDownload) live.on('status', status => { if (status.downloadedBytes > 0) live.cancel(); });
+    try {
+      const result = await live.download();
+      assert.notEqual(result.state, 'failed', `${result.error} Received ${result.downloadedBytes} bytes.`);
+      assert.ok(result.downloadedBytes > 0, 'received model bytes through the real redirect');
+      if (fullDownload) assert.equal(result.state, 'ready', 'real model passed size and checksum verification');
+      console.log(fullDownload ? 'PASS setup downloader installs and verifies the complete Hugging Face model'
+        : 'PASS setup downloader follows the real Hugging Face redirect and receives model bytes');
+    } finally { await live.remove(); }
+  }
 
   console.log('PASS optional model status, compatibility priority, verified receipt, safe fallback, removal and redirect allowlist');
   for (const file of [manager.modelPath, `${manager.modelPath}.verified.json`, custom, modulePath]) {
