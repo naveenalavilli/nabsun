@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Practice a browser task | Nabsun</title>
+<style>
+  :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
+  body { max-width: 600px; margin: 3rem auto; padding: 0 1.25rem; }
+  section { border: 1px solid GrayText; border-radius: 12px; padding: 1rem 1.25rem; }
+  label { display: block; margin-top: 1rem; }
+  input { display: block; font: inherit; box-sizing: border-box; margin-top: .25rem; width: 100%; padding: .45rem; }
+</style>
+<main>
+  <h1>Practice filling out a form</h1>
+  <p>Send the draft in the assistant panel and watch Nabsun fill in the fields. Use the sample details below. This page does not submit a return.</p>
+  <section aria-label="Sample order">
+    <h2>Sample order</h2>
+    <p>Name: Alex Rivera<br>Order number: DEMO-1234<br>Reason for return: Ordered the wrong size</p>
+  </section>
+  <h2>Return details</h2>
+  <label>Full name <input autocomplete="off"></label>
+  <label>Order number <input autocomplete="off"></label>
+  <label>Reason for return <input autocomplete="off"></label>
+</main>

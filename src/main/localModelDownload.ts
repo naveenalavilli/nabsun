@@ -62,6 +62,7 @@ export class LocalModelDownload extends EventEmitter {
     userDataPath: string,
     private readonly browserSession: Session,
     private readonly existingModel: () => ExistingModel,
+    private readonly idleTimeoutMs = 60_000,
   ) {
     super();
     this.directory = path.join(userDataPath, 'models');
@@ -179,7 +180,20 @@ export class LocalModelDownload extends EventEmitter {
     // A process can exit after the final byte is flushed but before checksum
     // verification. Resume that state locally instead of issuing an invalid
     // `Range: bytes=<length>-` request and discarding a complete download.
-    if (start < LOCAL_MODEL.bytes) await this.transfer(start, signal);
+    if (start < LOCAL_MODEL.bytes) {
+      const stalled = new AbortController();
+      const watchdog = setTimeout(() => stalled.abort(), this.idleTimeoutMs);
+      try {
+        await this.transfer(start, AbortSignal.any([signal, stalled.signal]), () => watchdog.refresh());
+      } catch (error) {
+        if (stalled.signal.aborted && !signal.aborted) {
+          throw new Error('Model transfer stalled');
+        }
+        throw error;
+      } finally {
+        clearTimeout(watchdog);
+      }
+    }
     if (signal.aborted) throw new Error('Download cancelled');
     const size = (await fs.promises.stat(this.partialPath)).size;
     if (size !== LOCAL_MODEL.bytes) throw new Error(`Model download has the wrong size (${size})`);
@@ -204,7 +218,7 @@ export class LocalModelDownload extends EventEmitter {
     return this.status();
   }
 
-  private async transfer(start: number, signal: AbortSignal): Promise<void> {
+  private async transfer(start: number, signal: AbortSignal, progress: () => void): Promise<void> {
     const headers: Record<string, string> = { Accept: 'application/octet-stream', 'Accept-Encoding': 'identity' };
     if (start) headers.Range = `bytes=${start}-`;
     let url: string = LOCAL_MODEL.url;
@@ -215,6 +229,7 @@ export class LocalModelDownload extends EventEmitter {
         method: 'GET', headers, signal, redirect: 'manual', credentials: 'omit',
         bypassCustomProtocolHandlers: true,
       });
+      progress();
       if (![301, 302, 303, 307, 308].includes(response.status)) break;
       const location = response.headers.get('location');
       if (!location || redirects === 5) throw new Error('Model download redirected too many times');
@@ -244,6 +259,7 @@ export class LocalModelDownload extends EventEmitter {
     const meter = new Transform({ transform: (chunk: Buffer, _encoding, callback) => {
       received += chunk.length;
       if (received > LOCAL_MODEL.bytes) { callback(new Error('Model download exceeded its expected size')); return; }
+      progress();
       this.changed(false);
       callback(null, chunk);
     } });
@@ -269,6 +285,10 @@ export class LocalModelDownload extends EventEmitter {
     const message = error instanceof Error ? error.message : '';
     if (/cancel/i.test(message)) return '';
     if (/ENOSPC|no space/i.test(message)) return 'There is not enough disk space for the local AI model.';
+    if (/transfer stalled/i.test(message)) return 'The model download stopped receiving data. Retry to resume from the bytes already saved.';
+    if (/service returned (401|403|407)\b/i.test(message)) {
+      return 'The model server or network proxy refused the download. Check that your network allows access to Hugging Face, then retry.';
+    }
     if (/checksum|wrong size|exceeded|invalid range|unapproved host|encoded bytes|unsafe/i.test(message)) {
       return 'The model download could not be verified. Please retry from the official source.';
     }

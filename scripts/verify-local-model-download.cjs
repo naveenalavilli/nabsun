@@ -60,6 +60,30 @@ async function main() {
   const unverified = new LocalModelDownload(root, session.defaultSession, () => null);
   assert.equal(unverified.status().state, 'available');
   assert.equal(unverified.providerModelPath().endsWith('.not-installed'), true);
+
+  const requests = [];
+  const stalledRoot = path.join(root, 'stalled-transfer');
+  const stalled = new LocalModelDownload(stalledRoot, {
+    async fetch(_url, options) {
+      requests.push(options.headers);
+      if (requests.length > 1) return new Response(null, { status: 403 });
+      return new Response(new ReadableStream({
+        start(controller) { controller.enqueue(new Uint8Array([1, 2, 3])); },
+      }));
+    },
+  }, () => null, 250);
+  const timedOut = await stalled.download();
+  assert.equal(timedOut.state, 'failed');
+  assert.match(timedOut.error, /stopped receiving data/);
+  assert.equal(timedOut.downloadedBytes, 3);
+  assert.ok(stalled.providerModelPath().endsWith('.not-installed'));
+  const blocked = await stalled.download();
+  assert.equal(requests[1].Range, 'bytes=3-');
+  assert.match(blocked.error, /network proxy refused/);
+  assert.equal(blocked.downloadedBytes, 3);
+  await stalled.remove();
+  console.log('PASS stalled transfer returns a retryable error, preserves partial bytes, and resumes at the correct offset');
+
   console.log('PASS optional model status, compatibility priority, verified receipt, safe fallback, removal and redirect allowlist');
   for (const file of [manager.modelPath, `${manager.modelPath}.verified.json`, custom, modulePath]) {
     fs.rmSync(file, { force: true });

@@ -61,12 +61,19 @@ async function main() {
       const beforeTour = JSON.stringify(settings);
       main.querySelector('[data-guide-next]').click();
       check('Next opens one task panel with matching accessible tab state', !main.querySelector('#guide-panel-1').hidden && main.querySelector('#guide-panel-0').hidden && main.querySelector('#guide-tab-1').getAttribute('aria-selected') === 'true');
+      check('before setup, examples can only be previewed', !!main.querySelector('[data-guide-setup]') && !main.querySelector('[data-action=example]'));
+      main.querySelector('[data-guide-setup]').click();
+      await tick();
+      check('Back to setup closes the preview without finishing setup', !main.querySelector('.guide-tour').open && !finished);
+      check('Back to setup restores the account and browsing choices', [...main.querySelectorAll('[data-model-action=codex-cli], [data-model-action=claude-cli], [data-model-action=skip]')].filter(button => button.getClientRects().length).length === 3);
+      welcome.openGuide(); main.querySelector('#guide-tab-1').click();
       for (const button of main.querySelectorAll('[data-guide-example]')) {
         button.click();
         check('example ' + button.textContent + ' updates its draft and walkthrough', main.querySelectorAll('[data-guide-example][aria-pressed=true]').length === 1 && main.querySelector('#guide-prompt').textContent.length > 30 && main.querySelectorAll('#guide-task-steps li').length === 3);
       }
       main.querySelector('#guide-tab-1').dispatchEvent(new KeyboardEvent('keydown', { key:'End', bubbles:true }));
       check('keyboard End opens controls and moves tab focus', !main.querySelector('#guide-panel-2').hidden && document.activeElement.id === 'guide-tab-2');
+      check('the final tour tab has no next button', main.querySelector('[data-guide-next]').hidden);
       main.querySelector('#guide-tab-2').dispatchEvent(new KeyboardEvent('keydown', { key:'ArrowRight', bubbles:true }));
       check('keyboard arrows wrap between guide sections', !main.querySelector('#guide-panel-0').hidden && document.activeElement.id === 'guide-tab-0');
       check('exploring the guide does not save settings or start a task', beforeTour === JSON.stringify(settings) && !finished);
@@ -74,11 +81,15 @@ async function main() {
       check('setup failure remains retryable', !finished && !main.querySelector('button').disabled && main.textContent.includes('Could not save'));
       fail = false; main.querySelector('[data-model-action=local]').click(); await tick();
       check('local setup completes and prefills without sending', settings.onboardingCompleted && settings.setupConfirmationVersion === 1 && settings.provider === 'local' && finished[1] === 'chat' && !!finished[2]);
-      welcome.render(); main.querySelector('[data-model-action=connect]').click(); await tick();
-      check('connect opens Assistant choice settings without changing provider', finished[1] === 'settings' && settings.provider === 'local');
+      welcome.render(); main.querySelector('[data-model-action=codex-cli]').click(); await tick();
+      check('ChatGPT sign-in opens account settings with the requested account', finished[1] === 'settings' && finished[3] === 'codex-cli' && settings.provider === 'local');
+      welcome.render(); main.querySelector('[data-model-action=claude-cli]').click(); await tick();
+      check('Claude sign-in opens account settings with the requested account', finished[1] === 'settings' && finished[3] === 'claude-cli');
+      welcome.render(); main.querySelector('[data-model-action=company-ai]').click(); await tick();
+      check('company AI opens connection guidance without switching providers or starting sign-in', finished[1] === 'company-ai' && finished[3] === undefined && settings.provider === 'local');
       settings.provider = 'claude-cli'; welcome.render(); main.querySelector('[data-model-action=skip]').click(); await tick();
       check('browse-only choice preserves the assistant choice without opening chat', finished[1] === 'browse' && settings.provider === 'claude-cli');
-      welcome.render(); welcome.openGuide(); main.querySelector('#guide-tab-1').click();
+      welcome.render(settings); welcome.openGuide(); main.querySelector('#guide-tab-1').click();
       main.querySelector('[data-guide-example="1"]').click();
       const examplePrompt = main.querySelector('#guide-prompt').textContent;
       main.querySelector('[data-action=example]').click(); await tick();
@@ -89,7 +100,7 @@ async function main() {
       settings = {...settings, provider:'codex-cli', onboardingCompleted:true, setupConfirmationVersion:0};
       modelStatus = { state:'available', downloadedBytes:0, totalBytes:1282439264, displayName:'Qwen3 1.7B' };
       modelChanged(structuredClone(modelStatus)); welcome.render(settings);
-      check('an existing profile gets a compact one-time confirmation instead of repeated onboarding', main.textContent.includes('ONE QUICK CONFIRMATION') && main.textContent.includes('currently using Codex') && !main.querySelector('.guide-tabs') && main.querySelector('[data-model-action=keep]').textContent === 'Keep current setup');
+      check('an existing profile gets a compact one-time confirmation instead of repeated onboarding', main.textContent.includes('ONE QUICK CONFIRMATION') && main.textContent.includes('currently using your ChatGPT account') && !main.querySelector('.guide-tabs') && main.querySelector('[data-model-action=keep]').textContent === 'Keep current setup');
       const beforeConfirmation = JSON.stringify({...settings, setupConfirmationVersion:undefined});
       main.querySelector('[data-model-action=keep]').click(); await tick();
       check('keeping the current setup records confirmation without changing the provider', settings.setupConfirmationVersion === 1 && settings.provider === 'codex-cli' && finished[1] === 'resume' && JSON.stringify({...settings, setupConfirmationVersion:undefined}) === beforeConfirmation);
@@ -99,7 +110,7 @@ async function main() {
       finished = undefined; settings.onboardingCompleted = false;
       modelStatus = { state:'available', downloadedBytes:0, totalBytes:1282439264, displayName:'Qwen3 1.7B' };
       modelChanged(structuredClone(modelStatus)); welcome.render(settings);
-      check('slim first run offers one clear optional local download', main.textContent.includes('A private assistant, when you want one') && main.querySelector('[data-model-action=download]').textContent === 'Download local AI' && !main.querySelector('.local-model-benefits'));
+      check('slim first run shows both sign-ins and the download size', main.querySelector('[data-model-action=codex-cli]').textContent === 'Sign in with ChatGPT' && main.querySelector('[data-model-action=claude-cli]').textContent === 'Sign in with Claude' && main.querySelector('[data-model-action=download]').textContent === 'Download AI for this computer (1.3 GB)');
       main.querySelector('[data-model-action=download]').click(); await tick();
       check('local download shows calm progress without completing onboarding', downloadCalls === 1 && main.querySelector('progress').value === 24 && !finished);
       main.querySelector('[data-model-action=cancel]').click();
@@ -136,21 +147,26 @@ async function main() {
       win.setContentSize(width, 700);
       for (const theme of ['light', 'dark']) {
         await win.webContents.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`);
-        const fits = await win.webContents.executeJavaScript(`(() => {
+        const fits = await win.webContents.executeJavaScript(`(async () => {
           document.querySelector('#guide-tab-0').click();
           const root = document.querySelector('main');
+          root.querySelector('.guide-tour').open = false;
+          await new Promise(resolve => setTimeout(resolve, 20));
           root.querySelector('[data-model-action=skip]').scrollIntoView({ block: 'center' });
           const skip = root.querySelector('[data-model-action=skip]').getBoundingClientRect();
           return root.scrollWidth <= root.clientWidth && skip.bottom <= innerHeight && skip.top >= 0;
         })()`);
         if (!fits) throw Error('Welcome layout overflow: ' + width + ' ' + theme);
         console.log('PASS welcome fits and skip is reachable: ' + width + ' ' + theme);
+        await win.webContents.executeJavaScript(`document.querySelector('.guide-tour').open = true; new Promise(resolve => setTimeout(resolve, 20))`);
         for (const step of [0,1,2]) {
           const fitsPanel = await win.webContents.executeJavaScript(`(() => {
             document.querySelector('[data-guide-step="${step}"]').click();
             const root = document.querySelector('main');
             const panels = [...document.querySelectorAll('.guide-panel')];
-            return root.scrollWidth <= root.clientWidth && panels.filter(panel => !panel.hidden).length === 1;
+            const needsVerticalScroll = root.scrollHeight > root.clientHeight + 1;
+            return root.scrollWidth <= root.clientWidth && panels.filter(panel => !panel.hidden).length === 1
+              && (innerWidth < 900 || !needsVerticalScroll);
           })()`);
           if (!fitsPanel) throw Error('Guide section overflow: ' + step + ' ' + width + ' ' + theme);
         }

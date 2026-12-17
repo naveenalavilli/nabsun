@@ -969,7 +969,8 @@ export function buildCodexArgs(opts: CodexArgOptions): string[] {
     `sandbox_mode=${tomlString('read-only')}`,
     // Do not merge the per-turn bridge with the external setup users can
     // paste into Codex. Its static env can override inherited credentials.
-    '-c', 'mcp_servers.nabsun.enabled=false',
+    // Supply a transport even on clean profiles. Codex validates disabled entries.
+    '-c', `mcp_servers.nabsun={enabled=false,command=${tomlString(opts.mcpCommand)}}`,
     '-c', `mcp_servers.${CODEX_BROWSER_SERVER}.command=${tomlString(opts.mcpCommand)}`,
     '-c', `mcp_servers.${CODEX_BROWSER_SERVER}.args=[${tomlString(opts.bridge.serverScript)}]`,
     '-c', `mcp_servers.${CODEX_BROWSER_SERVER}.enabled=true`,

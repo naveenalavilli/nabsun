@@ -5,11 +5,11 @@ const element = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '') => {
 };
 export class ActivityView {
   private generation = 0;
-  constructor(private root: HTMLElement) {}
+  constructor(private root: HTMLElement, private showHeading = true) {}
   async render(day?: string) {
     const generation = ++this.generation;
     this.root.replaceChildren(
-      element('h1', 'Assistant activity'),
+      ...(this.showHeading ? [element('h1', 'Assistant activity')] : []),
       element(
         'p',
         'Review what the assistant attempted and how it was approved. Typed data and page values are stored as fingerprints, so the journal does not contain their original text.',

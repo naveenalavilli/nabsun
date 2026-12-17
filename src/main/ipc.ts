@@ -180,7 +180,7 @@ export function registerIpc(deps: IpcDeps): void {
     voice.stop();
     if (name === null || name === 'settings' || name === 'onboarding' || name === 'workflows' || name === 'activity') {
       win.openWorkspace(name);
-      if (name === 'settings' && (target === 'approvals' || target === 'assistant-choice')) {
+      if (name === 'settings' && (target === 'approvals' || target === 'assistant-choice' || target === 'company-ai')) {
         win.send(CH.overlayCommand, { command: 'reveal-settings', arg: target });
       }
     }
@@ -477,6 +477,46 @@ export function registerIpc(deps: IpcDeps): void {
   });
 
   ipcMain.handle(CH.configPaths, () => configPaths());
+  ipcMain.handle(CH.feedbackSubmit, async (_event, input) => {
+    if (!input || !['bug', 'suggestion', 'other'].includes(input.category) ||
+        typeof input.message !== 'string' || !input.message.trim() || input.message.length > 2000 ||
+        typeof input.email !== 'string' || input.email.length > 254 ||
+        typeof input.diagnostics !== 'boolean') {
+      throw new Error('Invalid feedback.');
+    }
+    const response = await fetch('https://nabsun.com/api/feedback', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      redirect: 'error',
+      signal: AbortSignal.timeout(10_000),
+      body: JSON.stringify({
+        category: input.category,
+        message: input.message.trim(),
+        email: input.email.trim(),
+        ...(input.diagnostics ? { diagnostics: { version: app.getVersion(), platform: process.platform } } : {}),
+      }),
+    });
+    if (!response.ok || (await response.json()).ok !== true) throw new Error('Feedback delivery was not confirmed.');
+  });
+  ipcMain.handle(CH.configRuntime, () => {
+    const config = settings.get();
+    return {
+      engine: {
+        Chromium: process.versions.chrome,
+        Electron: process.versions.electron,
+        'Node.js': process.versions.node,
+        V8: process.versions.v8,
+        Platform: `${process.platform} (${process.arch})`,
+      },
+      assistant: {
+        Provider: config.provider,
+        Model: config.models[config.provider]?.trim() || 'Assistant default',
+        Tools: String(agent.toolSpecs().length),
+        Plugins: String(plugins.status().filter(plugin => plugin.loaded).length),
+        'Connected MCP servers': String(mcp.status(config.mcpServers).filter(server => server.connected).length),
+      },
+    };
+  });
   ipcMain.on(CH.configOpenFolder, () => void shell.openPath(app.getPath('userData')));
 
   // Opening soul.md writes the starter file first: the point of the button is

@@ -53,6 +53,11 @@ Settings and onboarding fill the browser content area. The assistant can be
 attached or hosted in a separate window; its text zoom is independent of page
 zoom. Queued follow-ups belong to the chat, survive view changes, and are
 memory-only. Stop clears that chat's queue as well as cancelling active work.
+The toolbar exposes a labeled Assistant button. The panel starts open for new
+profiles, stays available after skipping setup, and remembers when users hide
+it. Settings keeps assistant activity, feedback, and About within the same
+workspace. About loads runtime versions and local paths over privileged UI IPC
+when the user opens Technical details.
 
 Internal `nabsun://` pages are registered on the persistent tab session.
 Chrome extensions also load into that session and are restored from settings.
@@ -306,6 +311,13 @@ retryable. Existing-profile migration marks the new first-use screen as not
 required without claiming acceptance. The workspace prevents Escape/close from
 dismissing an unaccepted first-use screen; exiting the application is available.
 
+Onboarding offers ChatGPT, Claude, local AI, company-hosted AI, and browsing
+without setup. The company AI choice opens connection guidance under Assistant
+choice without changing the active provider. Company endpoints use the existing
+OpenAI-compatible API and Ollama adapters. The local model download is optional
+and verified before use. Its setup and Settings copy describe the performance
+tradeoff without treating a fixed hardware specification as a requirement.
+
 Settings, chats, history, bookmarks, and plugins live under the application
 profile. API keys use Electron `safeStorage`; without secure storage they stay
 in memory. Password saving requires secure storage and autofill matches the
@@ -314,10 +326,13 @@ by default. See [Security](SECURITY.md) for details.
 
 ## Feedback and crash reporting
 
-**Help → Send feedback** opens the Nabsun website form. The app passes its
-version and platform in a URL fragment so the form can preview those fields.
-The form sends the category, message, optional reply email, and diagnostics
-only if selected, to `https://nabsun.com/api/feedback`.
+**Help → Send feedback** and the link under **About Nabsun** open the feedback
+category inside Settings. The main process validates the category and field
+lengths and submits the message and optional reply email to
+`https://nabsun.com/api/feedback`. The desktop form starts with app version
+and operating system selected. The main process adds these fields only when
+the checkbox is selected at submission. The form keeps the draft if delivery
+cannot be confirmed. The website form uses the same endpoint.
 
 **Help → Automatic crash reports** stores an explicit opt-in in the local
 profile. With consent enabled, the Electron main process sends the app

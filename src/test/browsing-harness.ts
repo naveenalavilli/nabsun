@@ -758,6 +758,20 @@ app.whenReady().then(async () => {
     );
     tabs.close(aboutTab.id);
 
+    const practiceTab = tabs.create('nabsun://practice');
+    await until(() => !practiceTab.wc.isLoading() && practiceTab.wc.getTitle().includes('Practice'), 20_000);
+    const practice = await tabs.callBridge<{ elements: { name: string; ref: string }[] }>(
+      practiceTab, 'window.__nabsunAgent.snapshot({maxChars:8000})',
+    );
+    const nameField = practice.elements.find(element => element.name === 'Full name');
+    check('practice form fields are available to the assistant', Boolean(nameField));
+    if (nameField) {
+      await tabs.callBridge(practiceTab, `window.__nabsunAgent.fill(${JSON.stringify(nameField.ref)}, "Alex Rivera", false)`);
+      const filled = await practiceTab.wc.executeJavaScript('document.querySelector("input").value');
+      check('practice form can be filled without a submission', filled === 'Alex Rivera');
+    }
+    tabs.close(practiceTab.id);
+
     const histTab = tabs.create('nabsun://history');
     await until(() => !histTab.wc.isLoading() && histTab.wc.getTitle() === 'History', 20_000);
     check('nabsun://history loads', histTab.wc.getTitle() === 'History', histTab.wc.getTitle());

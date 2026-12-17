@@ -21,7 +21,7 @@ const CATALOG: Omit<AgentExtension, 'installed' | 'active' | 'detail'>[] = [
     publisher: 'OpenAI',
     kind: 'cli',
     summary:
-      'Connect your OpenAI account to use Codex in Nabsun. Setup is automatic; no terminal commands needed.',
+      'Use your existing ChatGPT login. Nabsun connects through Codex.',
     capabilities: [
       'Sign in with your ChatGPT account',
       'Read pages, click, type, and extract information',
@@ -35,7 +35,7 @@ const CATALOG: Omit<AgentExtension, 'installed' | 'active' | 'detail'>[] = [
     publisher: 'Anthropic',
     kind: 'cli',
     summary:
-      'Connect your Anthropic account to use Claude Code in Nabsun. Setup is automatic; no terminal commands needed.',
+      'Use your existing Claude login. Nabsun connects through Claude Code.',
     capabilities: [
       'Sign in with your Claude account',
       'Read pages, click, type, and extract information',

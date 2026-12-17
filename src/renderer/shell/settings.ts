@@ -4,8 +4,10 @@ import { modelPicker } from './model-picker';
 import { appearanceSelector } from './appearance';
 import { updatesSection } from './updates';
 import { AssistantsView } from './extensions';
-import { APPROVAL_MODES, approvalMode, approvalSettings, type AssistantApprovalMode } from '../../shared/assistantSettings';
+import { APPROVAL_MODES, ASSISTANT_ACCOUNT_NAMES, approvalMode, approvalSettings, type AssistantApprovalMode } from '../../shared/assistantSettings';
 import type { LocalModelStatus } from '../../shared/localModel';
+import { ActivityView } from './activity';
+import { version as appVersion } from '../../../package.json';
 
 const el = <K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -46,6 +48,7 @@ function checkbox(
 }
 
 export class SettingsView {
+  private feedbackMessage = '';
   private root = document.querySelector<HTMLElement>('#settings-body')!;
   private settings: Settings | null = null;
   private credentials: ProviderStatus[] = [];
@@ -74,7 +77,11 @@ export class SettingsView {
    */
   private saveOutcomes = new Map<string, { message: string; sessionOnly: boolean }>();
 
-  constructor(private readonly onChanged: (s: Settings) => void) {
+  constructor(
+    private readonly onChanged: (s: Settings) => void,
+    private readonly onConnectionFinished?: (provider: ProviderId) => void,
+    private readonly onPractice?: () => Promise<void>,
+  ) {
     window.nabsun.localModel.onStatus(status => {
       this.localModelStatus = status;
       if (this.settings) this.paint();
@@ -133,13 +140,16 @@ export class SettingsView {
     content.tabIndex = -1;
     const categories: [string, string, string, string][] = [
       ['overview', 'Getting started', 'A good place to begin', 'start welcome setup'],
-      ['model', 'Assistant choice', 'Choose an assistant, account, and model', 'provider account connection api key local ollama codex claude token engine'],
+      ['model', 'Assistant choice', 'Connect your account, use local AI, or bring your company’s AI', 'provider account connection api key local ollama codex claude token engine private enterprise work'],
       ['appearance', 'Appearance', 'Make Nabsun feel like home', 'theme color light dark style'],
       ['assistant', 'Assistant & permissions', 'Decide how your assistant works', 'approval access folders revoke autopilot privacy memory soul reasoning steps screenshots'],
       ['browsing', 'Browsing & data', 'Your everyday browser preferences', 'homepage search downloads passwords clear history cookies cache'],
-      ['integrations', 'Advanced connections', 'Optional tools for experienced users', 'mcp plugins bridge external agents'],
+      ['integrations', 'Advanced connections', 'MCP servers, plugins, and the browser bridge', 'mcp plugins bridge external agents'],
       ['updates', 'App updates', 'Keep your browser current', 'version release download'],
       ['advanced', 'Advanced settings', 'Files and advanced preferences', 'paths profile config reset'],
+      ['activity', 'Assistant activity', 'Review and export assistant actions', 'journal audit'],
+      ['feedback', 'Send feedback', 'Tell us what happened or suggest an improvement', 'email support'],
+      ['about', 'About Nabsun', 'Version, website, and technical details', 'about version support diagnostics'],
     ];
     const panels = new Map<string, HTMLElement>();
     const buttons = new Map<string, HTMLButtonElement>();
@@ -151,6 +161,16 @@ export class SettingsView {
     welcome.addEventListener('click', () => window.dispatchEvent(new CustomEvent('nabsun:welcome', { detail: { guide: true } })));
     overview.append(this.readiness(s, () => select('model', true)), welcome);
     const cards = el('div', { className: 'settings-cards' });
+    const activityBody = el('div', { className: 'data-page settings-activity' });
+    const activityView = new ActivityView(activityBody, false);
+    const activityBack = el('button', { type: 'button', className: 'ghost', textContent: 'Back to About Nabsun' });
+    let activityOrigin = 'about';
+    activityBack.addEventListener('click', () => select(activityOrigin, true));
+    const openActivity = (origin: 'about' | 'assistant') => {
+      activityOrigin = origin;
+      activityBack.textContent = origin === 'assistant' ? 'Back to Assistant & permissions' : 'Back to About Nabsun';
+      select('activity', true);
+    };
     const select = (id: string, focus = false) => {
       this.activeCategory = id;
       for (const [key, panel] of panels) panel.hidden = key !== id;
@@ -158,6 +178,7 @@ export class SettingsView {
       content.scrollTop = 0;
       if (focus) content.focus();
       if (id === 'model') this.mountAssistantConnections();
+      if (id === 'activity') void activityView.render();
     };
     const mount = (id: string, node: HTMLElement) => {
       const info = categories.find(c => c[0] === id)!;
@@ -201,8 +222,11 @@ export class SettingsView {
     mount('updates', updatesSection());
     mount('appearance', appearanceSelector(s, next => { this.settings = next; this.onChanged(next); }));
     mount('model', this.modelSection(s));
-    mount('assistant', el('div', {}, [this.chatAccess(), this.behaviourSection(s)]));
+    mount('assistant', this.behaviourSection(s, () => openActivity('assistant')));
     mount('browsing', this.browsingSection(s));
+    mount('about', this.aboutSection(() => select('updates', true), () => openActivity('about'), () => select('feedback', true)));
+    mount('activity', el('div', {}, [activityBack, activityBody]));
+    mount('feedback', this.feedbackSection(() => select('about', true)));
     layout.append(rail, content); this.root.append(layout);
     // Expose category selection for commands such as Clear browsing data.
     this.root.addEventListener('settings:reveal', event => select((event as CustomEvent<string>).detail, true), { signal: this.paintAbort.signal });
@@ -311,8 +335,8 @@ export class SettingsView {
       }
     });
     details.append(
-      el('summary', { textContent: 'What can the assistant access?' }),
-      field('Chat', picker, 'Review shared folders and tool approvals remembered for the selected chat. Disconnecting a folder also stops work in that chat.'),
+      el('summary', { textContent: 'Shared folders and chat permissions' }),
+      field('Chat', picker, 'Choose a chat to see its shared folders and saved approvals. Disconnecting a folder stops work in that chat.'),
       status, rows,
     );
     return details;
@@ -321,31 +345,49 @@ export class SettingsView {
   private mountAssistantConnections() {
     const root = this.assistantsRoot;
     if (!root) return;
-    this.assistantsView ??= new AssistantsView(() => void this.render());
-    void this.assistantsView.mount(root);
+    void this.getAssistantsView().mount(root);
+  }
+
+  startAssistantSignIn(account: ProviderId) {
+    this.getAssistantsView().startSignIn(account);
+  }
+
+  private getAssistantsView() {
+    return this.assistantsView ??= new AssistantsView(
+      () => void this.render(), undefined, this.onConnectionFinished, this.onPractice,
+    );
   }
 
   private modelSection(s: Settings): HTMLElement {
-    const section = el('div', { id: 'assistant-choice-settings' });
+    const section = el('div', { id: 'assistant-choice-settings', tabIndex: -1 });
     const set = el('fieldset');
     set.append(el('legend', { textContent: 'Current assistant' }));
-    section.append(set);
     const connections = el('div', { className: 'assistant-connections-settings' });
     this.assistantsRoot = connections;
-    const finish = () => {
-      section.append(connections);
-      return section;
-    };
+    const companyAi = el('fieldset', { id: 'company-ai-settings', tabIndex: -1 }, [
+      el('legend', { textContent: 'Use your company’s AI' }),
+      el('p', { textContent: 'Connect Nabsun to a private AI model hosted by your company.' }),
+      el('p', { className: 'hint', textContent: 'Ask IT for the server address and model name. For an OpenAI-compatible API, you’ll also need an API key. If the server is private, connect to your company network or VPN first.' }),
+    ]);
+    const chooseConnection = el('button', { type: 'button', className: 'ghost', textContent: 'Choose connection type' });
+    companyAi.append(chooseConnection);
+    section.append(connections, companyAi, set);
 
     const providerSelect = el('select', { id: 'assistant-provider' });
     for (const p of this.credentials) {
-      providerSelect.append(el('option', { value: p.id, textContent: p.label, selected: s.provider === p.id }));
+      const account = ASSISTANT_ACCOUNT_NAMES[p.id];
+      const label = p.id === 'openai' ? 'OpenAI or OpenAI-compatible API' : p.id === 'ollama' ? 'Ollama server' : p.label;
+      providerSelect.append(el('option', { value: p.id, textContent: account ? `${account} account` : label, selected: s.provider === p.id }));
     }
     providerSelect.addEventListener('change', async () => {
       await this.patch({ provider: providerSelect.value as ProviderId });
       this.paint();
     });
-    set.append(field('Active assistant', providerSelect, 'Used for your next message. Connected accounts and model settings are kept when you switch.'));
+    chooseConnection.addEventListener('click', () => {
+      providerSelect.scrollIntoView({ block: 'nearest' });
+      providerSelect.focus({ preventScroll: true });
+    });
+    set.append(field('Assistant', providerSelect, 'Choose which assistant answers your next message.'));
 
     const current = this.credentials.find((c) => c.id === s.provider);
 
@@ -380,7 +422,7 @@ export class SettingsView {
         field(
           'Status',
           status,
-          'Manage this assistant below. Nabsun handles setup and account sign-in for you.',
+          'Sign in or manage your account above.',
         ),
         field('Model', modelInput),
       );
@@ -398,7 +440,7 @@ export class SettingsView {
         ),
       );
       set.append(advanced);
-      return finish();
+      return section;
     }
     // Local AI needs no key and no model list; its optional weights can be
     // missing, while the advanced controls still affect RAM and startup.
@@ -406,8 +448,8 @@ export class SettingsView {
       const modelStatus = this.localModelStatus;
       const ready = modelStatus?.state === 'ready' || current.hasCredentials;
       const status = el('div', { className: 'status-line' }, [
-        el('span', { className: `dot ${ready ? 'on' : 'off'}` }),
-        el('span', { textContent: ready ? 'Ready' : modelStatus?.state === 'downloading' ? 'Downloading' : modelStatus?.state === 'verifying' ? 'Verifying' : 'Optional model not installed' }),
+        el('span', { className: `dot ${ready ? 'on' : modelStatus?.state === 'failed' ? 'off' : ''}` }),
+        el('span', { textContent: ready ? 'Ready' : modelStatus?.state === 'downloading' ? 'Downloading' : modelStatus?.state === 'verifying' ? 'Verifying' : 'Ready to download' }),
         el('span', { className: 'muted', textContent: ready
           ? modelStatus?.source === 'custom' ? 'Using your model file' : modelStatus?.source === 'bundled' ? 'Using the model included by an earlier build' : 'Downloaded local model'
           : modelStatus?.error ?? '' }),
@@ -483,9 +525,9 @@ export class SettingsView {
             // reach the network, and claiming otherwise here would be read as a
             // guarantee about the whole application.
             ? 'Answers are generated on your computer. Your questions and included page text are not sent to an online AI service. Browsing websites still uses the internet.'
-            : 'The local assistant is optional. Download the tested model here, choose a model file below, or use another assistant. Nabsun never switches to an online AI without your choice.',
+            : 'Download AI to use it on this computer, or choose an assistant above.',
         ),
-        field('Local model', modelControl, 'The native engine is included with Nabsun. Model weights are downloaded only when you ask and are verified before use.'),
+        field('AI download', modelControl, 'Local AI is best for short, simple tasks and may respond slowly on computers with less memory or a slower processor.'),
         field(
           'When to switch',
           el('div', {
@@ -520,7 +562,7 @@ export class SettingsView {
         ),
       );
       set.append(advanced);
-      return finish();
+      return section;
     }
 
     const modelInput = el('input', { type: 'text', value: s.models[s.provider] ?? '' });
@@ -627,7 +669,7 @@ export class SettingsView {
       ollamaUrl.addEventListener('change', () => {
         void this.patch({ baseUrls: { ...s.baseUrls, ollama: ollamaUrl.value.trim() } });
       });
-      set.append(field('Ollama endpoint', ollamaUrl, 'For running local models. No key needed.'));
+      set.append(field('Ollama endpoint', ollamaUrl, 'Enter the address of your local or company-hosted Ollama server.'));
     }
 
     if (s.provider === 'openai') {
@@ -636,85 +678,75 @@ export class SettingsView {
         void this.patch({ baseUrls: { ...s.baseUrls, openai: openaiUrl.value.trim() } });
       });
       set.append(
-        field('OpenAI-compatible endpoint', openaiUrl, 'Change this to point at any OpenAI-compatible API.'),
+        field('OpenAI-compatible endpoint', openaiUrl, 'For company-hosted AI, enter the endpoint from IT before saving the API key.'),
       );
     }
 
-    return finish();
+    return section;
   }
 
   /* ------------------------------------------------------------ behaviour */
 
-  private behaviourSection(s: Settings): HTMLElement {
-    const set = el('fieldset');
-    set.append(el('legend', { textContent: 'Assistant behaviour' }));
-    set.append(this.approvalChoices(s));
+  private behaviourSection(s: Settings, openActivity: () => void) {
+    const section = el('div');
+    const permissions = el('fieldset');
+    permissions.append(el('legend', { textContent: 'Action approvals' }), this.approvalChoices(s));
 
-    set.append(
-      checkbox(
-        'Show reasoning',
-        s.extendedThinking,
-        'Streams a summary of the model’s reasoning above its answer.',
-        (v) => void this.patch({ extendedThinking: v }),
-      ),
-      checkbox(
-        'Verbose mode',
-        s.verbose,
-        'Shows the reasoning trace and every tool call. Off by default: without it you get a progress line while the assistant works.',
-        (v) => void this.patch({ verbose: v }),
-      ),
-      checkbox(
-        'Show approval messages in chat',
-        s.showApprovalMessages === true,
-        'Show confirmations after you approve actions. Pending requests and declined actions stay visible. Activity is still recorded.',
-        (v) => void this.patch({ showApprovalMessages: v }),
-      ),
-      checkbox(
-        'Allow screenshots',
-        s.vision,
-        'Lets the assistant look at the page visually when layout matters.',
-        (v) => void this.patch({ vision: v }),
-      ),
+    const preferences = el('fieldset');
+    preferences.append(
+      el('legend', { textContent: 'Chat and privacy' }),
+      checkbox('Let the assistant see screenshots', s.vision,
+        'The assistant can use a screenshot of the page when it needs to see the layout.',
+        v => void this.patch({ vision: v })),
+      checkbox('Show approved actions in chat', s.showApprovalMessages === true,
+        'Show a confirmation in chat after you approve an action.',
+        v => void this.patch({ showApprovalMessages: v })),
+      checkbox('Use saved notes', s.memoryEnabled,
+        'Ask the assistant to remember something for later, or ask it to find or delete a saved note.',
+        v => void this.patch({ memoryEnabled: v })),
+      checkbox('Keep saved notes on this device', s.memoryLocalOnly,
+        'Only AI running on this computer can use saved notes. Turn this off to let your other assistants use them too.',
+        v => void this.patch({ memoryLocalOnly: v })),
     );
 
+    const activity = el('fieldset');
+    const review = el('button', { className: 'ghost', textContent: 'View activity' });
+    review.addEventListener('click', openActivity);
+    const retention = el('select');
+    for (const days of [7, 30, 90, 365]) {
+      retention.append(el('option', { value: String(days), textContent: `${days} days` }));
+    }
+    retention.value = String(s.auditRetentionDays ?? 30);
+    retention.addEventListener('change', () => void this.patch({ auditRetentionDays: Number(retention.value) }));
+    activity.append(
+      el('legend', { textContent: 'Assistant activity' }),
+      field('Activity history', review, 'See what the assistant did. The history is saved on this device.'),
+      field('Keep activity for', retention),
+    );
+
+    const advanced = el('details', { className: 'settings-advanced' });
     const steps = el('input', { type: 'number', value: String(s.maxAgentSteps), min: '1', max: '200' });
     steps.addEventListener('change', () => {
       void this.patch({ maxAgentSteps: Math.max(1, Number(steps.value) || 40) });
     });
-    set.append(
-      field('Maximum steps per task', steps, 'How many tool rounds one request may take before stopping to check in.'),
-    );
-
-    set.append(el('legend', { textContent: 'Task limits and memory' }));
     const inputBudget = el('input', { type: 'number', value: String(s.inputTokenBudget), min: '8000', max: '128000', step: '1000' });
     inputBudget.addEventListener('change', () => void this.patch({ inputTokenBudget: Math.max(8000, Math.min(128000, Number(inputBudget.value) || 24000)) }));
-    set.append(field('Input token budget per request', inputBudget, 'Estimated limit for hosted API requests. Stops oversized requests without silently forgetting your instructions. Native CLI agents manage their own context.'));
-    set.append(checkbox('Use saved agent notes', s.memoryEnabled,
-      'Retrieve short relevant notes from agent-notes.json in your profile. Ask the assistant to remember, find, or delete a note.',
-      v => void this.patch({ memoryEnabled: v })));
-    set.append(checkbox('Keep agent notes local', s.memoryLocalOnly,
-      'Only on-device models can read or change saved notes. Turn off to share relevant notes with cloud models and external agents. This is separate from soul.md sharing.',
-      v => void this.patch({ memoryLocalOnly: v })));
-    const memoryPath = el('div', { className: 'hint' });
-    set.append(memoryPath);
-    void window.nabsun.config.paths().then(paths => {
-      const separator = paths.userData.includes('\\') ? '\\' : '/';
-      memoryPath.textContent = `Saved notes: ${paths.userData}${separator}agent-notes.json`;
-    }).catch(() => { memoryPath.textContent = 'Saved notes are in agent-notes.json in your profile folder.'; });
-
-
-    set.append(this.soulField(s));
-    const activity=el('button',{className:'ghost',textContent:'Review assistant activity'});
-    activity.addEventListener('click',()=>window.nabsun.window.openWorkspace('activity'));
-    const retention=el('select');for(const days of [7,30,90,365])retention.append(el('option',{value:String(days),textContent:days+' days'}));retention.value=String(s.auditRetentionDays??30);
-    retention.addEventListener('change',()=>void this.patch({auditRetentionDays:Number(retention.value)}));
-    set.append(field('Activity journal',activity,'Actions are recorded locally. Typed values are hashed. If recording fails, further actions stop.'),field('Keep activity for',retention,'Older days are removed before the next action after the retention period. Export anything you need to keep.'));
+    advanced.append(
+      el('summary', { textContent: 'Advanced assistant settings' }),
+      checkbox('Show reasoning summary', s.extendedThinking, 'Show a short explanation of how the assistant arrived at its answer.',
+        v => void this.patch({ extendedThinking: v })),
+      checkbox('Show detailed progress', s.verbose, 'Show individual tool calls and reasoning details in chat.',
+        v => void this.patch({ verbose: v })),
+      field('Maximum steps per task', steps, 'How many rounds of actions a task can take before the assistant checks in.'),
+      field('Input token budget per request', inputBudget, 'Limits how much text Nabsun sends to an API-based model at once. Connected ChatGPT and Claude accounts manage their own limits.'),
+      this.soulField(s),
+    );
 
     if (s.approvalMigrationNotice) {
-      const notice=el('p',{className:'muted',textContent:'For your safety, old global always-allow permissions were removed. You can now allow an action once, for this task on this site, or on this site for 24 hours.'});
+      const notice=el('p',{className:'muted',textContent:'Your previous always-allow choices were cleared. You can allow an action once, for the current task on this site, or for 24 hours on this site.'});
       const dismiss=el('button',{className:'ghost',textContent:'Got it'});
       dismiss.addEventListener('click',()=>void this.patch({approvalMigrationNotice:false}));
-      set.append(notice,dismiss);
+      permissions.append(notice,dismiss);
     }
     if (s.siteToolGrants?.length) {
       const reset = el('button', {
@@ -722,19 +754,20 @@ export class SettingsView {
         textContent: `Revoke all ${s.siteToolGrants.length} site permissions`,
       });
       reset.addEventListener('click', () => void this.patch({ siteToolGrants: [] }));
-      set.append(
+      permissions.append(
         field('Site action permissions', reset, s.siteToolGrants.map(grant=>`${grant.tool} on ${grant.origin} until ${new Date(grant.expiresAt).toLocaleString()}`).join('; ')),
       );
     }
 
-    return set;
+    section.append(permissions, preferences, activity, this.chatAccess(), advanced);
+    return section;
   }
 
   private approvalChoices(s: Settings): HTMLElement {
     const group = el('div', { className: 'approval-modes', id: 'approval-mode-settings' });
     group.setAttribute('role', 'group');
-    group.setAttribute('aria-label', 'How should Nabsun actions be approved?');
-    group.append(el('h3', { textContent: 'How should Nabsun actions be approved?' }));
+    group.setAttribute('aria-label', 'When should the assistant ask you first?');
+    group.append(el('h3', { textContent: 'When should the assistant ask you first?' }));
     const options = el('div', { className: 'approval-mode-options' });
     const warning = el('div', { className: 'full-access-confirmation', hidden: true });
     const save = (mode: AssistantApprovalMode) => {
@@ -765,8 +798,8 @@ export class SettingsView {
     confirm.addEventListener('click', () => save('full'));
     const cancel = el('button', { type: 'button', className: 'ghost', textContent: 'Cancel' });
     cancel.addEventListener('click', () => { warning.hidden = true; options.querySelector<HTMLButtonElement>('[data-approval-mode="full"]')!.focus(); });
-    warning.append(el('strong', { textContent: 'Allow actions without asking?' }), el('p', { textContent: 'This includes page scripts, uploads, and file changes in folders you approve. Connected external agents also use this mode. Check the results carefully. Folder selection, credential protections, and integration approvals still apply.' }), confirm, cancel);
-    group.append(options, warning, el('p', { className: 'hint', textContent: 'Changing mode clears earlier task, site, and chat auto-allow choices. Folder limits apply to Nabsun file tools; native integrations keep their own access. You can change this at any time.' }));
+    warning.append(el('strong', { textContent: 'Let the assistant act without asking?' }), el('p', { textContent: 'The assistant can run scripts on pages, upload files, and change files in folders you share with Nabsun without asking each time. This also applies to connected assistants. Nabsun still protects credentials and asks before approving new integrations.' }), confirm, cancel);
+    group.append(options, warning, el('p', { className: 'hint', textContent: 'Switching options resets previous approvals. Connected apps keep their own file access settings.' }));
     return group;
   }
 
@@ -930,10 +963,22 @@ export class SettingsView {
 
   private async integrationsSection(): Promise<HTMLElement> {
     const s = this.settings!;
-    const set = el('fieldset');
-    set.append(el('legend', { textContent: 'Integrations' }));
-    const controls=s.integrationControls??{plugins:true,mcp:true,extensions:true};
-    set.append(checkbox('Enable approved plugins',controls.plugins,'Disabling stops plugin hosts and blocks their tools.',value=>this.setIntegrationControl('plugins',value)),checkbox('Enable approved external MCP servers',controls.mcp,'Disabling closes their processes and blocks their tools.',value=>this.setIntegrationControl('mcp',value)),checkbox('Enable unpacked browser extensions',controls.extensions,'Disabling unloads extensions. Reload websites to remove scripts they already injected.',value=>this.setIntegrationControl('extensions',value)));
+    const section = el('div', { className: 'advanced-connections' });
+    const mcp = el('fieldset', {}, [el('legend', { textContent: 'MCP servers for Nabsun' })]);
+    const pluginSection = el('fieldset', {}, [el('legend', { textContent: 'Plugins and extensions' })]);
+    const bridgeSection = el('fieldset', {}, [el('legend', { textContent: 'Nabsun browser bridge' })]);
+    const controls = s.integrationControls ?? { plugins: true, mcp: true, extensions: true };
+    mcp.append(
+      el('p', { className: 'hint', textContent: 'Run local MCP servers over stdio to give the Nabsun assistant additional tools.' }),
+      checkbox('Enable approved MCP servers', controls.mcp, 'Turning this off stops their processes and blocks their tools.',
+        value => this.setIntegrationControl('mcp', value)),
+    );
+    pluginSection.append(
+      checkbox('Enable approved plugins', controls.plugins, 'Turning this off stops plugin hosts and blocks their tools.',
+        value => this.setIntegrationControl('plugins', value)),
+      checkbox('Enable unpacked browser extensions', controls.extensions, 'Turning this off unloads extensions. Reload open pages to clear scripts they already injected.',
+        value => this.setIntegrationControl('extensions', value)),
+    );
 
     const plugins = await window.nabsun.integrations.pluginStatus();
     const pluginList = el('div');
@@ -963,9 +1008,9 @@ export class SettingsView {
     openFolder.addEventListener('click', () => window.nabsun.integrations.openPluginFolder());
     pluginButtons.append(reloadPlugins, openFolder);
 
-    set.append(
+    pluginSection.append(
       field(
-        'Plugins',
+        'Installed plugins',
         el('div', {}, [pluginList, pluginButtons]),
         'Plugins need approval for their exact source. They run in a separate host with restricted filesystem access and can use the network and their own storage. Browser helpers use the shared approval gate. Changed source must be reviewed again.',
       ),
@@ -973,6 +1018,7 @@ export class SettingsView {
 
     const mcpStatus = await window.nabsun.integrations.mcpStatus();
     const mcpList = el('div');
+    if (!mcpStatus.length) mcpList.append(el('p', { className: 'hint', textContent: 'No MCP servers configured.' }));
     for (const m of mcpStatus) {
       const line=el('div', { className: 'status-line' }, [
           el('span', { className: `dot ${m.connected ? 'on' : 'off'}` }),
@@ -1026,8 +1072,7 @@ export class SettingsView {
       field('Arguments', args, 'Optional. Enter one argument per line.'),
       add, addStatus,
     ]);
-    const mcpJson = el('textarea', { value: JSON.stringify(s.mcpServers, null, 2) });
-    mcpJson.setAttribute('aria-label', 'MCP server configuration JSON');
+    const mcpJson = el('textarea', { rows: 9, spellcheck: false, value: JSON.stringify(s.mcpServers, null, 2) });
     const saveMcp = el('button', { className: 'ghost', textContent: 'Save and reconnect' });
     const mcpError = el('div', { className: 'hint' });
     mcpError.setAttribute('role', 'status');
@@ -1052,12 +1097,13 @@ export class SettingsView {
     });
     const advancedMcp = el('details', { className: 'settings-advanced' }, [
       el('summary', { textContent: 'Advanced JSON configuration' }),
-      mcpJson, el('div', { className: 'inline' }, [saveMcp]), mcpError,
+      field('MCP server configuration JSON', mcpJson, 'Enter the server map directly, with each server name as a top-level key.'),
+      saveMcp, mcpError,
     ]);
 
-    set.append(
+    mcp.append(
       field(
-        'MCP servers',
+        'Configured servers',
         el('div', {}, [mcpList, simpleMcp, advancedMcp]),
         'Approve a server’s source after saving. Dynamic package runners such as npx are not loaded.',
       ),
@@ -1070,23 +1116,42 @@ export class SettingsView {
       el('span', { textContent: bridge.running ? `Listening on ${bridge.url}` : 'Not running' }),
     ]);
 
-    const snippet = el('textarea', { value: bridge.configJson, readOnly: true });
-    const copyBtn = el('button', { className: 'ghost', textContent: 'Copy config' });
-    const copied = el('span', { className: 'hint' });
+    const snippet = el('textarea', { rows: 10, value: bridge.configJson, readOnly: true, spellcheck: false });
+    const copyBtn = el('button', { type: 'button', className: 'ghost', textContent: 'Copy MCP configuration' });
+    const copied = el('p', { className: 'hint', role: 'status' });
     copyBtn.addEventListener('click', async () => {
-      await navigator.clipboard.writeText(bridge.configJson);
-      copied.textContent = 'Copied. Paste it into your MCP client config.';
+      try {
+        await navigator.clipboard.writeText(bridge.configJson);
+        copied.textContent = 'Copied. Paste the Nabsun entry into your MCP client configuration.';
+      } catch {
+        copied.textContent = 'Could not copy automatically. Open the configuration preview to copy it manually.';
+      }
     });
-
-    set.append(
-      field(
-        'Connect an external agent',
-        el('div', {}, [bridgeStatus, snippet, el('div', { className: 'inline' }, [copyBtn]), copied]),
-        'Point Claude Code, Codex or any MCP client at this to let it drive your browser — including the extensions in VS Code. The token changes each time Nabsun starts, and every call still asks you for approval.',
-      ),
+    bridgeSection.append(
+      el('p', { className: 'hint', textContent: 'Connect an external MCP client to Nabsun?s browser tools. The client launches the Nabsun MCP wrapper, which connects to the local bridge.' }),
+      bridgeStatus,
     );
+    if (bridge.running) {
+      bridgeSection.append(
+        el('p', { className: 'hint', textContent: 'The configuration contains a private token that changes each time Nabsun starts. Your approval settings apply to browser actions.' }),
+        copyBtn,
+        el('details', { className: 'settings-advanced' }, [
+          el('summary', { textContent: 'Preview client configuration' }),
+          field('Client configuration JSON', snippet),
+        ]),
+        copied,
+      );
+    }
 
-    return set;
+    const endpoints = el('button', { type: 'button', className: 'ghost', textContent: 'Open Assistant choice' });
+    endpoints.addEventListener('click', () => window.nabsun.window.openWorkspace('settings', 'assistant-choice'));
+    const endpointSection = el('fieldset', {}, [
+      el('legend', { textContent: 'AI endpoints' }),
+      el('p', { className: 'hint', textContent: 'Configure Ollama or an OpenAI-compatible API by selecting it in Assistant choice.' }),
+      endpoints,
+    ]);
+    section.append(mcp, bridgeSection, pluginSection, endpointSection);
+    return section;
   }
 
   /* --------------------------------------------------------- personal context */
@@ -1240,10 +1305,129 @@ export class SettingsView {
 
     set.append(field('Where things live', el('div', {}, [pathList, el('div', { className: 'inline' }, [openBtn])])));
 
-    const aboutBtn = el('button', { className: 'ghost', textContent: 'About Nabsun' });
-    aboutBtn.addEventListener('click', () => void window.nabsun.tabs.create('nabsun://about'));
-    set.append(field('About', aboutBtn, 'Version, engine details and where your data is stored.'));
-
     return set;
+  }
+
+  private aboutSection(openUpdates: () => void, openActivity: () => void, openFeedback: () => void): HTMLElement {
+    const iconSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><path fill="#ff5b2c" d="M11 31a13 13 0 0 1 26 0Z"/><path d="M7 36h34M5 26h5m28 0h5M11 15l4 4m18 0 4-4M24 8v6" fill="none" stroke="#ff5b2c" stroke-width="3" stroke-linecap="round"/></svg>';
+    const icon = el('img', { className: 'about-icon', alt: '', src: `data:image/svg+xml,${encodeURIComponent(iconSvg)}` });
+    const website = el('button', { type: 'button', className: 'primary', textContent: 'Visit nabsun.com' });
+    website.addEventListener('click', () => void window.nabsun.tabs.create('https://nabsun.com'));
+    const updates = el('button', { type: 'button', className: 'ghost', textContent: 'App updates' });
+    updates.addEventListener('click', openUpdates);
+    const activity = el('button', { type: 'button', className: 'ghost', textContent: 'View assistant activity' });
+    activity.addEventListener('click', openActivity);
+    const feedback = el('button', { type: 'button', className: 'ghost', textContent: 'Send feedback' });
+    feedback.addEventListener('click', openFeedback);
+    return el('div', {}, [
+      el('fieldset', {}, [
+        el('legend', { textContent: 'Nabsun' }),
+        el('div', { className: 'about-header' }, [icon, el('div', {}, [
+          el('p', { className: 'about-version', textContent: `Version ${appVersion}` }),
+          el('p', { textContent: 'Browse with an AI assistant that can fill in forms, work with files you share, and help you get things done on the web.' }),
+        ])]),
+        el('div', { className: 'about-actions' }, [website, updates]),
+      ]),
+      el('fieldset', {}, [
+        el('legend', { textContent: 'Help & debugging' }),
+        el('p', { className: 'hint', textContent: 'See what the assistant did, report a problem, or check your setup below.' }),
+        el('div', { className: 'about-actions' }, [activity, feedback]),
+        this.technicalDetails(),
+      ]),
+    ]);
+  }
+
+  private technicalDetails(): HTMLElement {
+    const body = el('div', { className: 'about-diagnostics' });
+    const details = el('details', { className: 'settings-advanced' }, [
+      el('summary', { textContent: 'Technical details' }), body,
+    ]);
+    const group = (heading: string, rows: Record<string, string>) => {
+      const list = el('dl');
+      for (const [label, value] of Object.entries(rows)) {
+        list.append(el('dt', { textContent: label }), el('dd', { textContent: value }));
+      }
+      return el('div', {}, [el('h3', { textContent: heading }), list]);
+    };
+    let loading = false;
+    details.addEventListener('toggle', async () => {
+      if (!details.open || loading) return;
+      loading = true;
+      body.textContent = 'Loading technical details…';
+      try {
+        const [runtime, paths] = await Promise.all([window.nabsun.config.runtime(), window.nabsun.config.paths()]);
+        body.replaceChildren(
+          group('Browser engine', runtime.engine),
+          group('Assistant configuration', runtime.assistant),
+          group('Local files and folders', {
+            'Profile folder': paths.userData,
+            'Settings file': paths.configFile,
+            'Plugins folder': paths.pluginsDir,
+            'Personal context file': paths.soulFile,
+          }),
+        );
+      } catch {
+        body.textContent = 'Could not load technical details. Close and reopen this section to try again.';
+      } finally { loading = false; }
+    });
+    return details;
+  }
+
+  private feedbackSection(goBack: () => void): HTMLElement {
+    const back = el('button', { type: 'button', className: 'ghost', textContent: 'Back to About Nabsun' });
+    back.addEventListener('click', goBack);
+    const category = el('select', {}, [
+      el('option', { value: 'bug', textContent: 'Report a problem' }),
+      el('option', { value: 'suggestion', textContent: 'Suggest an improvement' }),
+      el('option', { value: 'other', textContent: 'Other' }),
+    ]);
+    const message = el('textarea', {
+      rows: 6, maxLength: 2000, required: true, value: this.feedbackMessage,
+      placeholder: 'What worked well? What could be better?',
+    });
+    const email = el('input', { type: 'email', maxLength: 254, autocomplete: 'email' });
+    const diagnostics = checkbox('Include app version and operating system', true,
+      `Shares Nabsun ${appVersion} and your operating system.`, () => {});
+    const diagnosticsInput = diagnostics.querySelector('input')!;
+    diagnosticsInput.defaultChecked = true;
+    const send = el('button', { type: 'submit', className: 'primary', textContent: 'Send feedback', disabled: !message.value.trim() });
+    const status = el('p', { className: 'hint', role: 'status' });
+    const form = el('form', { className: 'feedback-form' });
+    message.addEventListener('input', () => {
+      this.feedbackMessage = message.value;
+      send.disabled = !message.value.trim();
+      status.textContent = '';
+    });
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (!message.value.trim() || send.disabled) return;
+      send.disabled = true;
+      status.textContent = 'Sending…';
+      const fields = form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input, textarea, select');
+      for (const field of fields) field.disabled = true;
+      try {
+        await window.nabsun.config.submitFeedback({
+          category: category.value, message: message.value, email: email.value, diagnostics: diagnosticsInput.checked,
+        });
+        form.reset();
+        message.value = '';
+        this.feedbackMessage = '';
+        status.textContent = 'Thanks. Your feedback was sent.';
+      } catch {
+        status.textContent = 'We couldn’t confirm delivery. Your feedback is still here. Please try again.';
+      } finally {
+        for (const field of fields) field.disabled = false;
+        send.disabled = !message.value.trim();
+      }
+    });
+    form.append(el('fieldset', {}, [
+      el('legend', { textContent: 'Your feedback' }),
+      field('Category', category),
+      field('Message', message),
+      field('Reply email (optional)', email, 'Include an address if you’d like us to reply.'),
+      diagnostics,
+      send, status,
+    ]));
+    return el('div', { className: 'settings-feedback' }, [back, form]);
   }
 }
