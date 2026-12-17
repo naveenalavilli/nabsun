@@ -153,6 +153,8 @@ export const CH = {
   configImport: 'config:import',
   configReset: 'config:reset',
   configPaths: 'config:paths',
+  configRuntime: 'config:runtime',
+  feedbackSubmit: 'feedback:submit',
   configOpenFolder: 'config:open-folder',
   soulOpen: 'soul:open',
 
@@ -288,7 +290,7 @@ export interface ShellApi {
     toggleSidebar(open?: boolean): void;
     resizeSidebar(width: number): void;
     prefillAssistant(prompt: string): void;
-    openWorkspace(name: 'settings' | 'onboarding' | 'workflows' | 'activity' | null, target?: 'approvals' | 'assistant-choice'): void;
+    openWorkspace(name: 'settings' | 'onboarding' | 'workflows' | 'activity' | null, target?: 'approvals' | 'assistant-choice' | 'company-ai'): void;
     openAssistantView(name: string): void;
     zoomAssistant(delta: number | null): void;
     detachAssistant(detached: boolean): void;
@@ -392,6 +394,8 @@ export interface ShellApi {
     import(): Promise<ConfigActionResult>;
     reset(): Promise<Settings>;
     paths(): Promise<ConfigPaths>;
+    runtime(): Promise<{ engine: Record<string, string>; assistant: Record<string, string> }>;
+    submitFeedback(input: { category: string; message: string; email: string; diagnostics: boolean }): Promise<void>;
     openFolder(): void;
     /** Opens soul.md in the user's editor, creating it first if absent. */
     openSoul(): void;

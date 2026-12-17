@@ -12,7 +12,7 @@ MIT license. Optional online AI services may require an account and charge fees.
 
 [Website](https://nabsun.com) · [Downloads](https://github.com/naveenalavilli/nabsun/releases/latest) · [Release notes](RELEASE_NOTES.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
-[![Watch the Nabsun demo on YouTube](https://i.ytimg.com/vi/mCyKPYy7OHw/hqdefault.jpg)](https://www.youtube.com/watch?v=mCyKPYy7OHw)
+[![Watch the Nabsun demo on YouTube](https://i.ytimg.com/vi/1ndklqMNMK0/hqdefault.jpg)](https://www.youtube.com/watch?v=1ndklqMNMK0)
 
 ## Install
 
@@ -49,12 +49,17 @@ as an ordinary publisher warning. See the [illustrated installation steps](https
 
 ### Local AI and download checks
 
-Nabsun includes the local inference engine, then calmly offers the optional
+Nabsun includes the local inference engine and offers the optional
 Qwen3 1.7B model on first launch. The one-time model download is about 1.3 GB,
 can be cancelled or resumed, and is checked against its pinned SHA-256 before
 use. Existing bundled and custom model files continue to work. After the model
 is installed, local inference works offline; downloading it, accessing websites,
 and using cloud assistants require internet access.
+
+Local AI works best for short, simple tasks. Responses may take longer on
+computers with less memory or a slower processor. You can start with your
+ChatGPT or Claude account, use a model hosted by your company, or just browse
+and choose an assistant later.
 
 Windows v1.0.6 builds are unsigned, and its Mac build uses ad-hoc signing without
 notarization. New production Mac versions are blocked unless signing and notarization pass.
@@ -70,10 +75,11 @@ identity or guarantee safety.
 
 ## Use the assistant
 
-1. Review the first-use acknowledgement, then download or choose Local AI in
-   the getting-started guide. No account or API key is needed. You can also
-   connect another assistant or browse without downloading a model.
-2. Open a website, then open the assistant. Choose **Use this page** when you
+1. Review the first-use acknowledgement, then choose how to use the assistant.
+   Sign in with ChatGPT or Claude, use your company's AI, download Local AI,
+   or choose **Just browse** to skip assistant setup.
+2. Open a website. The assistant opens by default, even if you skip setup.
+   Use the **Assistant** toolbar button to show or hide it. Choose **Use this page** when you
    want to include page context.
 3. Type a task or choose an editable example, review it, and press **Send**.
    Approve requested actions and check the result.
@@ -86,9 +92,8 @@ Nabsun checks for new releases at startup and every 24 hours. Click **Update
 available** in the toolbar to download one, or use **Settings > App updates** to
 check manually. Updates require downloading and running the new installer.
 
-The first-run guide lets you download Local AI, use an existing local model,
-connect Codex or Claude, or start browsing without choosing an assistant.
-Reopen it from **Settings → Getting started**.
+Reopen the setup tour from **Settings → Getting started**. It explains the
+toolbar, gives examples of tasks, and shows how action approvals work.
 
 Open **Settings** with the browser toolbar gear or from **Assistant options**. Settings
 and the visual getting-started guide use the full browser content area. Choose
@@ -138,7 +143,9 @@ Choose an approval mode under **Settings > Assistant & permissions**:
   selection, read-only limits, credential guards, and host policy still apply.
 
 Changing modes clears earlier task, site, and chat auto-allow choices. The
-composer shows your current mode. **Show approval messages in chat** is off by
+composer shows your current mode. Click **Ask me before acting** or the current
+approval label to change when the assistant asks you first.
+**Show approved actions in chat** is off by
 default and independent of Verbose mode; pending requests and declined actions
 remain visible, and the activity journal is still recorded.
 
@@ -210,9 +217,10 @@ and panel availability depends on the Electron/Chromium version.
 
 To use your existing **ChatGPT** or **Claude** account:
 
-1. Open **Assistant options → Choose assistant**.
+1. Open **Settings → Assistant choice** or **Assistant options → Choose assistant**.
 2. Click **Sign in with ChatGPT** or **Sign in with Claude**.
-3. Complete provider sign-in and wait for **Connected** or **Active**.
+3. Finish signing in and wait for the account to show as connected. Select
+   **Try your first task** for a practice form and a draft you can edit before sending.
 
 Nabsun uses Codex for ChatGPT and Claude Code for Claude. It sets up the
 connection when needed and reuses existing sign-ins.
@@ -220,15 +228,22 @@ No terminal commands, npm packages, or separate Node.js installation are require
 Your provider account must have access to the assistant. Use **Repair / update**
 if the connection needs fixing.
 
-Choose a provider and model in **Settings → Model**. Each provider remembers
+Choose a provider and model in **Settings → Assistant choice**. Each provider remembers
 its selection for your next message. **Default** uses the CLI's own settings;
 **Other model…** accepts a specific model ID. Availability depends on your account.
 
 Credentials remain in the provider CLI's store. **Sign out** also signs that CLI
-out outside Nabsun. Claude Code may open your system browser during sign-in.
+out outside Nabsun. Claude sign-in opens your default browser and offers
+**Open in Nabsun** as an alternative. ChatGPT sign-in opens inside Nabsun.
 
 For Anthropic, OpenAI, Ollama, or a different local model, choose a provider in
 **Settings**. Cloud API providers require an API key.
+
+To use your company's private AI, choose **Use your company’s AI** during setup
+or open **Settings → Assistant choice**. Nabsun supports company-hosted
+OpenAI-compatible APIs and Ollama servers. Ask IT for the endpoint and model
+name, plus an API key for an OpenAI-compatible API. Connect to your company
+network or VPN if the endpoint requires it.
 
 ## Features and controls
 
@@ -241,19 +256,24 @@ For Anthropic, OpenAI, Ollama, or a different local model, choose a provider in
   24 hours. Old global grants are revoked with a migration notice.
 - Chat image and file attachments, with image previews and vision-model support.
   Documents and data support text, CSV, TSV, XLSX and text-based PDF reading.
-- A first-use acknowledgement explains AI mistakes, permission choices,
-  shared context, and the early open-source release before the setup guide.
+- A first-use acknowledgement explains AI mistakes, action approvals, and
+  what to check before sharing information.
   Existing profiles are not recorded as having accepted it during migration.
 - A full data workspace for datasets, saved workflows, batch replay and per-row
   reports. Uncertain rows pause for review before another attempt. Tasks that
   modify local files cannot yet be saved as browser-only workflows.
-- A local activity journal with integrity checks and export.
+- **Settings → Assistant activity** shows the local activity journal and lets
+  you filter and export it. **About Nabsun** shows the version and offers
+  technical details inside Settings.
+- **Settings → Send feedback** submits a report or suggestion in the app.
+  The reply email is optional. App version and operating system are included
+  by default and can be unchecked before sending.
 - Optional personal context in `soul.md`, shared only with local models by default.
 - Plugins, MCP servers, and unpacked Chrome extensions. Chrome API support is partial;
   there is no Chrome Web Store installation flow.
 
 To let an external agent use Nabsun, copy the MCP configuration from
-**Settings → Integrations → Connect an external agent**. Browser tools use the
+**Settings → Advanced connections → Nabsun browser bridge**. Browser tools use the
 same approval settings as the sidebar. Only install plugins and MCP servers you trust.
 External clients cannot claim an existing chat's folder permissions or
 chat-session grants. Hosted Codex/Claude tasks instead receive temporary

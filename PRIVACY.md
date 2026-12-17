@@ -1,6 +1,6 @@
 # Privacy notice
 
-Updated November 14, 2026. Applies to the Nabsun desktop browser and identifies
+Updated December 16, 2026. Applies to the Nabsun desktop browser and identifies
 the separate website's data handling. Nabsun is maintained by Naveen Alavilli.
 Questions: code@naveenalavilli.dev. Do not send passwords or private files in a
 public issue.
@@ -18,8 +18,9 @@ has no product analytics. The browser and optional integrations may still connec
 
 ## Feedback and crash reports
 
-Use Help → Send feedback to send a category, message, optional reply email,
-and, if selected, the app version and operating system. Automatic crash
+Use Settings → Send feedback to send a category, message, and optional reply
+email. The desktop form includes the app version and operating system by
+default. Uncheck the box before sending to omit those details. Automatic crash
 reporting is off by default. If you turn it on in Help, Nabsun sends the
 app version, operating system, and reason for qualifying renderer crashes.
 These reports omit memory dumps, URLs, files, and chat content. You can
@@ -43,7 +44,8 @@ content-delivery hosts. Nabsun verifies the pinned file before making it availab
 ## Optional online assistants
 
 Choosing Claude, OpenAI/Codex or another remote endpoint sends requests to that
-service. These may include your message, conversation context, tab information,
+service. If you configure your company's endpoint, the assistant sends model
+requests there. These may include your message, conversation context, tab information,
 attached page text, images, files, saved notes if enabled, and tool results needed
 for the task. A locally installed agent CLI can still use a cloud model. File
 access approval controls which files Nabsun can access; it does not guarantee

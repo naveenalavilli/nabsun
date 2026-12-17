@@ -21,7 +21,12 @@ export class AssistantsView {
   private connections = new Map<ProviderId, { busy: boolean; signingOut?: boolean; message: string; url?: string; code?: string; error?: string }>();
   private generation = 0;
 
-  constructor(private readonly onProviderChanged: () => void, root?: HTMLElement | null) {
+  constructor(
+    private readonly onProviderChanged: () => void,
+    root?: HTMLElement | null,
+    private readonly onConnectionFinished?: (provider: ProviderId) => void,
+    private readonly onPractice?: () => Promise<void>,
+  ) {
     this.root = root ?? document.querySelector<HTMLElement>('#assistants-body');
     // Subscribe once: repainting must not open duplicate sign-in tabs.
     window.nabsun.accounts.onEvent(event => {
@@ -31,7 +36,8 @@ export class AssistantsView {
       if (event.code) state.code = event.code;
       if (event.url && event.url !== state.url) {
         state.url = event.url;
-        void this.openSignIn(event.provider, event.url);
+        // Claude's native sign-in opens the default browser itself.
+        if (event.provider !== 'claude-cli') void this.openSignIn(event.provider, event.url);
       }
       if (event.done) {
         state.busy = false;
@@ -47,7 +53,17 @@ export class AssistantsView {
       }
       this.connections.set(event.provider, state);
       this.paint();
+      if (event.done && !state.signingOut) this.onConnectionFinished?.(event.provider);
     });
+  }
+
+  startSignIn(id: ProviderId) {
+    if (this.connections.get(id)?.busy) return;
+    ++this.generation;
+    this.accountErrors.delete(id);
+    this.connections.set(id, { busy: true, message: 'Preparing your connection...' });
+    this.paint();
+    window.nabsun.accounts.connect(id, 'browser');
   }
 
   /** Moves the persistent connection controller into the latest Settings tree. */
@@ -105,7 +121,7 @@ export class AssistantsView {
     catch {
       const state = this.connections.get(id);
       if (state?.busy && state.url === url) {
-        state.error = 'Could not open sign-in. Use Open sign-in page to try again.';
+        state.error = 'Could not open sign-in. Try opening the page again.';
         this.paint();
       }
     }
@@ -143,12 +159,13 @@ export class AssistantsView {
     const card = el('article', { className: `ext-card assistant-connection-card${active ? ' active' : ''}` });
 
     const head = el('div', { className: 'ext-head' });
-    const icon = el('div', { className: 'ext-icon', textContent: accountName.charAt(0) });
+    const icon = el('div', {
+      className: 'ext-icon',
+      ariaHidden: 'true',
+      textContent: agent.id === 'codex-cli' ? 'GPT' : accountName.charAt(0),
+    });
     const titles = el('div', { className: 'ext-titles' });
-    titles.append(
-      el('div', { className: 'ext-name', textContent: `${accountName} account` }),
-      el('div', { className: 'ext-pub', textContent: `${agent.name} · ${agent.publisher}` }),
-    );
+    titles.append(el('div', { className: 'ext-name', textContent: `${accountName} account` }));
     head.append(icon, titles);
 
     if (active) {
@@ -156,7 +173,6 @@ export class AssistantsView {
     }
     card.append(head);
 
-    card.append(el('div', { className: 'ext-summary', textContent: agent.summary }));
     card.append(this.accountBlock(agent, accountName));
     return card;
   }
@@ -168,13 +184,11 @@ export class AssistantsView {
     const state = this.connections.get(agent.id);
     const connected = this.accounts.get(agent.id)?.connected ?? false;
     const busy = state?.busy ?? false;
-    const accountText = state?.error || this.accountErrors.get(agent.id) || (busy ? state?.message : undefined)
-      || this.accounts.get(agent.id)?.detail || (connected ? 'Connected' : 'Ready to connect');
-    const text = busy || state?.error || this.accountErrors.get(agent.id)
-      ? accountText
-      : [connected ? 'Connected' : accountText, agent.detail].filter(Boolean).join(' · ');
+    const text = state?.error || this.accountErrors.get(agent.id) ||
+      (busy ? state?.message : undefined) || (connected ? `${accountName} connected` : 'Not connected');
     box.append(el('div', { className: 'status-line', role: 'status', ariaLive: 'polite' }, [
-      el('span', { className: 'dot ' + (connected ? 'on' : 'off') }), el('span', { textContent: text }),
+      el('span', { className: `dot ${state?.error || this.accountErrors.has(agent.id) ? 'off' : connected ? 'on' : ''}` }),
+      el('span', { textContent: text }),
     ]));
     const actions = el('div', { className: 'inline' });
     if (busy) {
@@ -183,7 +197,10 @@ export class AssistantsView {
       actions.append(el('button', { className: 'primary', disabled: true, textContent: state?.signingOut ? 'Signing out...' : 'Connecting...' }));
       if (!state?.signingOut) actions.append(cancel);
       if (state?.url) {
-        const open = el('button', { className: 'ghost', textContent: 'Open sign-in page' });
+        const open = el('button', {
+          className: 'ghost',
+          textContent: agent.id === 'claude-cli' ? 'Open in Nabsun' : 'Open sign-in page',
+        });
         open.addEventListener('click', () => void this.openSignIn(agent.id, state.url!));
         actions.append(open);
       }
@@ -202,16 +219,24 @@ export class AssistantsView {
           className: 'primary',
           textContent: state?.error ? 'Retry connection' : 'Sign in with ' + accountName,
         });
-        connect.addEventListener('click', () => {
-          ++this.generation;
-          this.accountErrors.delete(agent.id);
-          this.connections.set(agent.id, { busy: true, message: 'Preparing your connection...' });
-          this.paint();
-          window.nabsun.accounts.connect(agent.id, 'browser');
-        });
+        connect.addEventListener('click', () => this.startSignIn(agent.id));
         actions.append(connect);
       }
-      const repair = el('button', { className: 'ghost', textContent: 'Repair or update', title: 'Install the latest official CLI and use it for this assistant.' });
+      if (connected && agent.active && this.onPractice) {
+        const practice = el('button', { className: 'primary', textContent: 'Try your first task' });
+        practice.addEventListener('click', async () => {
+          practice.disabled = true;
+          try {
+            await this.onPractice?.();
+          } catch {
+            box.append(el('p', { role: 'alert', textContent: 'Could not open the practice page. Try again.' }));
+          } finally {
+            practice.disabled = false;
+          }
+        });
+        actions.append(practice);
+      }
+      const repair = el('button', { className: 'ghost', textContent: 'Repair or update', title: 'Update the software that connects this assistant.' });
       repair.addEventListener('click', () => {
         ++this.generation;
         this.accountErrors.delete(agent.id);
@@ -221,7 +246,7 @@ export class AssistantsView {
       });
       actions.append(repair);
       if (connected) {
-        const disconnect = el('button', { className: 'ghost', textContent: 'Sign out', title: 'Signs the CLI out on this device, including other apps that use it.' });
+        const disconnect = el('button', { className: 'ghost', textContent: 'Sign out', title: 'Other apps that share this sign-in may also sign out.' });
         disconnect.addEventListener('click', async () => {
           ++this.generation;
           this.connections.set(agent.id, { busy: true, signingOut: true, message: 'Signing out...' });
@@ -234,16 +259,8 @@ export class AssistantsView {
         });
         actions.append(disconnect);
       }
-      if (agent.docsUrl) {
-        const docs = el('button', { className: 'link assistant-docs', textContent: 'Documentation' });
-        docs.addEventListener('click', () => void window.nabsun.tabs.create(agent.docsUrl!));
-        actions.append(docs);
-      }
     }
     box.append(actions);
-    if (!connected && !busy) box.append(el('div', {
-      className: 'hint', textContent: `Nabsun handles setup. Your account needs access to ${agent.name}.`,
-    }));
     return box;
   }
 

@@ -371,7 +371,7 @@ async function boot() {
       PLATFORM: process.platform,
       ARCH: process.arch,
       PROVIDER: config.provider,
-      MODEL: config.models[config.provider] ?? '(not set)',
+      MODEL: config.models[config.provider]?.trim() || 'Assistant default',
       TOOL_COUNT: String(agent.toolSpecs().length),
       PLUGIN_COUNT: String(plugins.status().filter((p) => p.loaded).length),
       MCP_COUNT: String(mcp.status(config.mcpServers).filter((m) => m.connected).length),
@@ -808,11 +808,13 @@ function buildMenu(deps: IpcDeps) {
     {
       label: 'Help',
       submenu: [
-        { label: 'About Nabsun', click: () => deps.win.tabs.create('nabsun://about') },
+        { label: 'About Nabsun', click: () => {
+          deps.win.openWorkspace('settings');
+          deps.win.send(CH.overlayCommand, { command: 'reveal-settings', arg: 'about' });
+        } },
         { label: 'Send feedback', click: () => {
-          const url = new URL('https://nabsun.com/feedback');
-          url.hash = new URLSearchParams({ version: app.getVersion(), platform: process.platform }).toString();
-          deps.win.tabs.create(url.toString());
+          deps.win.openWorkspace('settings');
+          deps.win.send(CH.overlayCommand, { command: 'reveal-settings', arg: 'feedback' });
         } },
         { label: 'Automatic crash reports…', click: () => void toggleCrashReporting() },
         { type: 'separator' },

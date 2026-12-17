@@ -1,5 +1,5 @@
 import { APPROVAL_MODES, approvalMode, needsSetupPrompt, needsUsageAgreement } from '../../shared/assistantSettings';
-import type { DownloadEntry, ExtensionStatus, Settings, TabState, WindowState } from '../../shared/types';
+import type { DownloadEntry, ExtensionStatus, ProviderId, Settings, TabState, WindowState } from '../../shared/types';
 import { WorkflowsView } from './workflows';
 import {ActivityView} from './activity';
 import { ExtensionsView } from './extensions';
@@ -686,22 +686,41 @@ const passwordsView = new PasswordsView();
 const extensionsView = new ExtensionsView();
 const workflowsView = assistantWindow ? null : new WorkflowsView($('#workflows-body'));
 const activityView = assistantWindow ? null : new ActivityView($('#activity-body'));
+let setupAccount: ProviderId | undefined;
 const settingsView = new SettingsView((next) => {
   settings = next;
   applyTheme(next.theme);
+}, provider => {
+  if (setupAccount !== provider) return;
+  setupAccount = undefined;
+  window.nabsun.window.openWorkspace('settings', 'assistant-choice');
+}, async () => {
+  await chat.start();
+  await window.nabsun.tabs.create('nabsun://practice');
+  window.nabsun.window.prefillAssistant(
+    'Fill out the practice return form using the sample order details on this page. Stop before submitting.',
+  );
 });
 let settingsRender: Promise<void> = Promise.resolve();
 let openOnboardingGuide = false;
-const onboarding = new OnboardingView($('#onboarding-body'), (next, destination, prompt) => {
+const onboarding = new OnboardingView($('#onboarding-body'), (next, destination, prompt, account) => {
   settings = next;
   closeWorkspace();
   if (destination === 'resume') return;
+  if (destination === 'company-ai') {
+    window.nabsun.window.openWorkspace('settings', 'company-ai');
+    return;
+  }
   if (destination === 'settings') {
     window.nabsun.window.openWorkspace('settings', 'assistant-choice');
+    if (account) {
+      setupAccount = account;
+      settingsView.startAssistantSignIn(account);
+    }
     return;
   }
   if (destination === 'browse') {
-    window.nabsun.window.toggleSidebar(false);
+    if (!state?.sidebarOpen) window.nabsun.window.toggleSidebar(true);
     return;
   }
   showView(destination);
@@ -790,6 +809,7 @@ window.nabsun.onWindowState((next) => {
   if (!assistantWindow) $('#sidebar').style.width = `${next.sidebarWidth}px`;
   $('#sidebar-toggle').classList.toggle('on', next.sidebarOpen);
   $('#sidebar-toggle').setAttribute('aria-pressed', String(next.sidebarOpen));
+  $('#sidebar-toggle').title = `${next.sidebarOpen ? 'Hide' : 'Show'} assistant (Ctrl+Shift+A)`;
   if (next.findOpen && findbar.hidden) openFind();
   if (!next.findOpen && !findbar.hidden) closeFind();
   renderTabs(next);
@@ -833,7 +853,11 @@ function applyVerbose(verbose: boolean): void {
   document.documentElement.classList.toggle('verbose', verbose);
   document.documentElement.classList.toggle('show-approval-messages', settings?.showApprovalMessages === true);
   const button = document.querySelector('#approval-mode-button');
-  if (button && settings) button.textContent = APPROVAL_MODES[approvalMode(settings)].label;
+  if (button && settings) {
+    const { chip } = APPROVAL_MODES[approvalMode(settings)];
+    button.textContent = chip;
+    button.setAttribute('aria-label', `Action approvals. ${chip}. Open settings.`);
+  }
 }
 
 
@@ -912,7 +936,13 @@ window.nabsun.onCommand((command, arg) => {
       if (arg === 'approvals') {
         void revealSettingsWhenReady('assistant', 'approval-mode-settings', '[aria-pressed="true"]');
       } else if (arg === 'assistant-choice') {
-        void revealSettingsWhenReady('model', 'assistant-choice-settings', '#assistant-provider');
+        void revealSettingsWhenReady('model', 'assistant-choice-settings');
+      } else if (arg === 'company-ai') {
+        void revealSettingsWhenReady('model', 'company-ai-settings');
+      } else if (arg === 'about') {
+        void revealSettingsWhenReady('about', 'settings-about');
+      } else if (arg === 'feedback') {
+        void revealSettingsWhenReady('feedback', 'settings-feedback');
       }
       break;
   }
@@ -934,8 +964,9 @@ async function revealSettingsWhenReady(category: string, id: string, focusSelect
     const target = document.getElementById(id);
     if (target) {
       $('#settings-body').dispatchEvent(new CustomEvent('settings:reveal', { detail: category }));
-      target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      target.scrollIntoView({ block: category === 'model' ? 'start' : 'center', behavior: 'smooth' });
       if (focusSelector) target.querySelector<HTMLElement>(focusSelector)?.focus({ preventScroll: true });
+      else target.focus({ preventScroll: true });
       return;
     }
     await new Promise((r) => setTimeout(r, 50));

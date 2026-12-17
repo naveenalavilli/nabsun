@@ -757,7 +757,7 @@ export class ChatView {
     for (const block of msg.blocks) this.appendBlock(body, block);
 
     root.append(who, body);
-    if(msg.stopMessage){const note=document.createElement('div');note.className='notice muted';note.textContent=msg.stopMessage;root.appendChild(note)}
+    if (msg.stopMessage) root.appendChild(this.createNotice(msg.stopMessage, 'muted'));
     if (msg.usage) this.renderUsage(root, msg.usage);
     return root;
   }
@@ -808,26 +808,34 @@ export class ChatView {
   }
 
   private appendNotice(text: string, kind: 'muted' | 'error') {
+    this.transcript.appendChild(this.createNotice(text, kind));
+    this.scrollToEnd();
+  }
+
+  private createNotice(text: string, kind: 'muted' | 'error') {
     const el = document.createElement('div');
-    el.className = kind === 'error' ? 'error-box' : 'muted';
-    el.textContent = text;
-    if (text.startsWith('Browser controls couldn’t start.')) {
+    const needsLocalSetup = text.startsWith('The local inference engine is missing') ||
+      text.startsWith('The local model file is missing');
+    el.className = needsLocalSetup ? 'notice muted' : kind === 'error' ? 'error-box' : 'notice muted';
+    el.textContent = needsLocalSetup
+      ? 'Set up an assistant to send messages. Connect your ChatGPT or Claude account, or explore the AI options for this computer.'
+      : text;
+    if (needsLocalSetup || text.startsWith('Browser controls couldn’t start.')) {
       const repair = document.createElement('button');
       repair.type = 'button';
       repair.className = 'ghost';
-      repair.textContent = 'Open Assistants';
+      repair.textContent = needsLocalSetup ? 'Set up assistant' : 'Open Assistants';
       repair.addEventListener('click', () => window.nabsun.window.openWorkspace('settings', 'assistant-choice'));
       el.append(document.createElement('br'), repair);
     }
-    this.transcript.appendChild(el);
-    this.scrollToEnd();
+    return el;
   }
 
   private renderEmptyState() {
     const el = document.createElement('section');
     el.className = 'empty-state chat-welcome';
     el.setAttribute('aria-label', 'Start a task with Nabsun');
-    el.innerHTML = '<div class="welcome-brand"><span class="welcome-sun" aria-hidden="true"><svg viewBox="0 0 48 48"><defs><linearGradient id="chat-sun" x2="0" y2="1"><stop stop-color="#ffd781"/><stop offset="1" stop-color="#ff642e"/></linearGradient></defs><path d="M12 29a12 12 0 0 1 24 0Z" fill="url(#chat-sun)"/><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M24 7v5M9 14l4 4M3 27h5M39 14l-4 4M40 27h5M12 34h24M18 39h12"/></g></svg></span><span>NABSUN ASSISTANT</span></div><h2>Put your browser<br>to work.</h2><p class="welcome-intro">Find information, get help on websites, or make sense of a file.</p>';
+    el.innerHTML = '<div class="welcome-brand"><span class="welcome-sun" aria-hidden="true"><svg viewBox="0 0 48 48"><defs><linearGradient id="chat-sun" x2="0" y2="1"><stop stop-color="#ffd781"/><stop offset="1" stop-color="#ff642e"/></linearGradient></defs><path d="M12 29a12 12 0 0 1 24 0Z" fill="url(#chat-sun)"/><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M24 7v5M9 14l4 4M3 27h5M39 14l-4 4M40 27h5M12 34h24M18 39h12"/></g></svg></span><span>NABSUN ASSISTANT</span></div><h2>What would you like to do?</h2><p class="welcome-intro">Ask me to fill in a form, compare options across tabs, or find something in a file.</p>';
     const examples = document.createElement('div');
     examples.className = 'starter-questions';
     const tasks = [

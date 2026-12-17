@@ -152,7 +152,14 @@ export class CliAccountManager {
           const sentUrls = new Set<string>();
           const onUrl = (url: string) => {
             if (!isSignInUrl(id, url)) throw new Error('The CLI returned an unrecognized sign-in address.');
-            if (!sentUrls.has(url)) { sentUrls.add(url); notify({ url, message: 'Finish signing in on the account page.' }); }
+            if (sentUrls.has(url)) return;
+            sentUrls.add(url);
+            notify({
+              url,
+              message: id === 'claude-cli'
+                ? 'Claude opens sign-in in your default browser. Return to Nabsun when you’re done.'
+                : 'Finish signing in on the account page.',
+            });
           };
           if (id === 'codex-cli' && (mode === 'browser' || mode === 'repair')) {
             try { await loginCodex(launcher!, signal, onUrl); }

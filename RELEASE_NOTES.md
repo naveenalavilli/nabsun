@@ -9,6 +9,15 @@ history. **Published** dates use America/Chicago. A tag, a draft release or a
 package-version change is not treated as proof of publication. Earlier versions
 are marked accordingly, and their behavior may differ from the current product.
 
+## Unreleased
+
+- Choose ChatGPT, Claude, Local AI, or a private company-hosted AI model during setup, or start browsing and choose later.
+- The Assistant panel opens by default. Use the labeled toolbar button to show or hide it.
+- Assistant choice highlights account connections and gives instructions for company-hosted OpenAI-compatible and Ollama endpoints.
+- The composer explains when the assistant asks before acting. Settings groups approvals, privacy, and advanced connections separately.
+- Review assistant activity, send feedback, and view app and technical details inside Settings. Feedback includes the app version and operating system by default, with an option to omit them.
+- Local AI setup explains why responses can take longer on computers with less memory or a slower processor.
+
 ## 1.0.10 - Prepared for release
 
 - Fix a Codex browser connection failure caused by a saved external Nabsun MCP entry overriding the active chat's connection.

@@ -36,7 +36,8 @@ async function main() {
         extensions: { onChanged: () => {}, list: async () => [] },
         tabs: { create: async url => tabs.push(url) },
       };
-      const view = new ConnectionUI.AssistantsView(() => changed++);
+      let practiceStarts = 0;
+      const view = new ConnectionUI.AssistantsView(() => changed++, undefined, undefined, async () => { practiceStarts++; });
       const browserView = new ConnectionUI.ExtensionsView();
       await view.render(); await view.render(); await browserView.render();
       const assistantsBody = document.querySelector('#assistants-body');
@@ -52,6 +53,7 @@ async function main() {
       browserButton('Try again').click(); await new Promise(r => setTimeout(r, 20));
       check('browser extension retry restores its own controls', !!browserButton('Load unpacked extension…'));
       check('account buttons use familiar sign-in names', button('Sign in with ChatGPT') && button('Sign in with Claude'));
+      check('account cards omit documentation links', !button('Documentation'));
       check('setup does not show npm commands', !document.body.textContent.includes('npm'));
       check('repaint registers only one account listener', listeners.length === 1);
       button('Sign in with ChatGPT').click();
@@ -72,6 +74,10 @@ async function main() {
       button('Retry connection').click(); connected = true; active = true; send({done:true,ok:true,message:'Connected and ready to use.'});
       await new Promise(r => setTimeout(r, 20));
       check('verified connection refreshes provider and offers sign-out', changed === 1 && button('Sign out') && !button('Sign in with ChatGPT'));
+      check('successful sign-in names the connected account and offers practice', assistantsBody.textContent.includes('ChatGPT connected') && button('Try your first task'));
+      button('Try your first task').click();
+      await new Promise(r => setTimeout(r, 20));
+      check('practice starts only after the user clicks', practiceStarts === 1);
       button('Sign out').click();
       check('sign-out does not offer a nonfunctional Cancel button', button('Signing out...')?.disabled && !button('Cancel'));
       await new Promise(r => setTimeout(r, 20));
@@ -111,7 +117,15 @@ async function main() {
       window.nabsun.agentExtensions.list = normalList;
       button('Try again').click(); await new Promise(r => setTimeout(r, 20));
       check('catalogue retry restores assistant cards', !!button('Sign in with Claude'));
-      const repair = [...document.querySelectorAll('.ext-card')].find(card => card.textContent.includes('Claude Code'));
+      const beforeClaude = tabs.length;
+      button('Sign in with Claude').click();
+      listeners.forEach(cb => cb({provider:'claude-cli',url:'https://claude.ai/oauth/authorize?state=fixture'}));
+      check('Claude leaves the native browser launch alone and offers a Nabsun tab', tabs.length === beforeClaude && button('Open in Nabsun'));
+      button('Open in Nabsun').click();
+      check('Claude sign-in can be opened in Nabsun explicitly', tabs.length === beforeClaude + 1);
+      listeners.forEach(cb => cb({provider:'claude-cli',done:true,ok:false}));
+      await new Promise(r => setTimeout(r, 20));
+      const repair = [...assistantsBody.querySelectorAll('.assistant-connection-card')].find(card => card.textContent.includes('Claude account'));
       const repairButton = [...repair.querySelectorAll('button')].find(b => b.textContent === 'Repair or update');
       check('native repair is available without a terminal command', !!repairButton);
       repairButton.click();

@@ -60,90 +60,69 @@
       }
       * { box-sizing: border-box; }
       body {
-        margin: 0; min-height: 100vh; padding: 56px 24px 72px;
-        display: flex; flex-direction: column; align-items: center; gap: 26px;
-        background: radial-gradient(1100px 520px at 50% -12%, var(--hero) 0%, var(--bg) 62%);
-        color: var(--text);
-        font: 14px/1.65 "Segoe UI", system-ui, -apple-system, sans-serif;
+        margin: 0; padding: clamp(24px, 5vw, 60px) 20px;
+        background: var(--bg); color: var(--text);
+        font: 14px/1.6 "Segoe UI", system-ui, sans-serif;
       }
-      .mark {
-        width: 76px; height: 76px; border-radius: 20px;
-        background: var(--accent);
-        box-shadow: 0 12px 40px var(--accent)40;
-        display: grid; place-items: center;
-        font-size: 38px; font-weight: 700; color: #fff;
-      }
-      h1 { margin: 0; font-size: 26px; font-weight: 650; letter-spacing: -0.02em; }
-      .version { margin: -18px 0 0; color: var(--text-dim); }
-      .tagline { margin: 0; color: var(--text-dim); max-width: 540px; text-align: center; }
-      section {
-        width: min(680px, 100%);
+      main { max-width: 720px; margin: 0 auto; }
+      header { margin-bottom: 24px; }
+      h1 { margin: 0; font-size: clamp(25px, 5vw, 34px); line-height: 1.2; }
+      p { margin: 8px 0 0; color: var(--text-dim); }
+      details {
+        margin: 12px 0; padding: 14px 18px;
         border: 1px solid var(--border); border-radius: 12px;
-        background: var(--bg-raised); overflow: hidden;
+        background: var(--bg-raised);
       }
-      h2 {
-        margin: 0; padding: 12px 18px;
-        border-bottom: 1px solid var(--border);
-        font-size: 11.5px; font-weight: 650;
-        text-transform: uppercase; letter-spacing: .07em; color: var(--accent-soft);
-      }
-      table { width: 100%; border-collapse: collapse; }
-      td { padding: 9px 18px; border-bottom: 1px solid var(--bg-input); vertical-align: top; }
+      summary { font-weight: 650; cursor: pointer; }
+      summary:focus-visible { outline: 2px solid var(--accent-soft); outline-offset: 4px; }
+      table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+      td { padding: 8px 0; border-bottom: 1px solid var(--border); vertical-align: top; }
       tr:last-child td { border-bottom: none; }
-      td:first-child { color: var(--text-dim); width: 190px; white-space: nowrap; }
-      td:last-child { font-family: "Cascadia Code", Consolas, monospace; font-size: 12px; word-break: break-all; }
-      footer { color: var(--text-faint); font-size: 12px; text-align: center; max-width: 620px; }
+      td:first-child { width: 34%; padding-right: 12px; color: var(--text-dim); }
+      td:last-child { font: 12px/1.6 "Cascadia Code", Consolas, monospace; overflow-wrap: anywhere; }
       a { color: var(--accent-soft); }
     </style>
   </head>
   <body>
-    <div class="mark">N</div>
-    <h1>Nabsun</h1>
-    <p class="version">Version {{APP_VERSION}} · <a href="https://nabsun.com">nabsun.com</a></p>
-    <p class="tagline">
-      A browser for AI. The browser supplies the tools, the page state and the
-      permissions; an agent is the program that runs in it — asking before it
-      changes anything.
-    </p>
+    <main>
+      <header>
+        <h1>Nabsun technical details</h1>
+        <p>Version {{APP_VERSION}} &middot; <a href="https://nabsun.com">nabsun.com</a></p>
+        <p>Use these details when troubleshooting your installation.</p>
+      </header>
 
-    <section>
-      <h2>Engine</h2>
-      <table>
-        <tr><td>Chromium</td><td>{{CHROMIUM}}</td></tr>
-        <tr><td>Electron</td><td>{{ELECTRON}}</td></tr>
-        <tr><td>Node.js</td><td>{{NODE}}</td></tr>
-        <tr><td>V8</td><td>{{V8}}</td></tr>
-        <tr><td>Platform</td><td>{{PLATFORM}} ({{ARCH}})</td></tr>
-      </table>
-    </section>
+      <details open>
+        <summary>Browser engine</summary>
+        <table>
+          <tr><td>Chromium</td><td>{{CHROMIUM}}</td></tr>
+          <tr><td>Electron</td><td>{{ELECTRON}}</td></tr>
+          <tr><td>Node.js</td><td>{{NODE}}</td></tr>
+          <tr><td>V8</td><td>{{V8}}</td></tr>
+          <tr><td>Platform</td><td>{{PLATFORM}} ({{ARCH}})</td></tr>
+        </table>
+      </details>
 
-    <section>
-      <h2>Assistant</h2>
-      <table>
-        <tr><td>Provider</td><td>{{PROVIDER}}</td></tr>
-        <tr><td>Model</td><td>{{MODEL}}</td></tr>
-        <tr><td>Tools available</td><td>{{TOOL_COUNT}}</td></tr>
-        <tr><td>Plugins loaded</td><td>{{PLUGIN_COUNT}}</td></tr>
-        <tr><td>MCP servers connected</td><td>{{MCP_COUNT}}</td></tr>
-      </table>
-    </section>
+      <details>
+        <summary>Assistant configuration</summary>
+        <table>
+          <tr><td>Provider</td><td>{{PROVIDER}}</td></tr>
+          <tr><td>Model</td><td>{{MODEL}}</td></tr>
+          <tr><td>Tools available</td><td>{{TOOL_COUNT}}</td></tr>
+          <tr><td>Plugins loaded</td><td>{{PLUGIN_COUNT}}</td></tr>
+          <tr><td>MCP servers connected</td><td>{{MCP_COUNT}}</td></tr>
+        </table>
+      </details>
 
-    <section>
-      <h2>On this machine</h2>
-      <table>
-        <tr><td>Profile &amp; config</td><td>{{USER_DATA}}</td></tr>
-        <tr><td>Config file</td><td>{{CONFIG_FILE}}</td></tr>
-        <tr><td>Plugins folder</td><td>{{PLUGINS_DIR}}</td></tr>
-        <tr><td>About you</td><td>{{SOUL_FILE}}</td></tr>
-      </table>
-    </section>
+      <details>
+        <summary>Local files and folders</summary>
+        <table>
+          <tr><td>Profile &amp; config</td><td>{{USER_DATA}}</td></tr>
+          <tr><td>Config file</td><td>{{CONFIG_FILE}}</td></tr>
+          <tr><td>Plugins folder</td><td>{{PLUGINS_DIR}}</td></tr>
+          <tr><td>About you</td><td>{{SOUL_FILE}}</td></tr>
+        </table>
+      </details>
 
-    <footer>
-      Built on Chromium and Electron. Model access is provided by Anthropic,
-      OpenAI or a local Ollama server, using credentials you supply — they are
-      encrypted with your operating system's keychain and never leave this device
-      except to the provider you selected. More at
-      <a href="https://nabsun.com">nabsun.com</a>.
-    </footer>
+    </main>
   </body>
 </html>
