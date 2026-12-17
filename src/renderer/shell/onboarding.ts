@@ -221,7 +221,7 @@ export class OnboardingView {
           <article><h2>You choose the access</h2><p>Start with Ask for approval. Other approval modes can allow actions without asking again. Full access includes page scripts and uploads. Nabsun file tools only use folders you explicitly connect; extra integrations can have their own access.</p></article>
           <article><h2>Review important work</h2><p>AI can make mistakes or follow misleading instructions on websites. Check messages, forms, and edited documents. Stop cancels pending work; it cannot undo completed actions.</p></article>
           <article><h2>Know what you share</h2><p>The optional local model runs on this computer once installed. Online assistants receive the messages, page context, images, and file contents you share. Provider accounts may have their own terms, fees, and limits.</p></article>
-          <article><h2>An early open-source product</h2><p>Nabsun is provided under the MIT license without warranty. Publisher signatures vary by release; check the release notes and download checks before installing. Only use integrations and downloads you trust.</p></article>
+          <article><h2>Open-source license</h2><p>Nabsun is available under the MIT license without warranty. Download it from nabsun.com and connect only services you trust.</p></article>
         </div>
         <label class="agreement-accept"><input id="usage-agreement-check" type="checkbox"> <span>I understand how Nabsun uses AI and the access I choose.</span></label>
         <div class="actions"><button class="primary" id="usage-agreement-continue" disabled>Agree and continue</button><button class="ghost" id="usage-agreement-exit">Exit Nabsun</button></div>

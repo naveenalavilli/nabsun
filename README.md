@@ -311,7 +311,7 @@ See the [CI guide](.github/README-CICD.md) for previews and draft publication.
 
 ## Current limits
 
-Nabsun is an early open-source product. There is no automatic update installation, profile sync, or
+There is no automatic update installation, profile sync, or
 private browsing mode. The small local model can struggle with long tasks, and
 website compatibility varies. Review actions before approving them.
 Prompt injection remains a risk. Plugins and MCP servers are trusted native
