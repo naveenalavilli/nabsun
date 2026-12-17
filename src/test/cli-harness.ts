@@ -211,8 +211,9 @@ function checkCodexArgs() {
 
   const args = buildCodexArgs(base);
   check('codex: a browser connection failure does not prevent startup', args.includes('mcp_servers.nabsun_internal.required=false'));
-  check('codex: a shared external config cannot replace the per-turn bridge', args.includes('mcp_servers.nabsun.enabled=false') &&
-    args.includes('mcp_servers.nabsun_internal.enabled=true') && !args.some(a => a.startsWith('mcp_servers.nabsun.command=')));
+  check('codex: disabling the external entry also supplies a valid transport',
+    args.includes(`mcp_servers.nabsun={enabled=false,command='${base.mcpCommand}'}`) &&
+    args.includes('mcp_servers.nabsun_internal.enabled=true') && !args.includes('mcp_servers.nabsun.enabled=false'));
 
   check('codex args: every turn is a plain `exec`, never `resume`', args[0] === 'exec' && !args.includes('resume'), args.join(' '));
   check(
