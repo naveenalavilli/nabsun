@@ -27,6 +27,10 @@ These reports omit memory dumps, URLs, files, and chat content. You can
 turn off future reports from the same menu.
 Reports are stored in a restricted Firestore collection and expire after 90 days.
 
+After a Local AI download fails, **Send download report** shares the failure
+stage, error code, app version, and operating system. Nabsun sends this report
+only when you select that button.
+
 ## Websites and routine connections
 
 Websites you open communicate with their operators, receive network information

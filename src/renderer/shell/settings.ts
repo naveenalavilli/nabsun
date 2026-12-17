@@ -573,13 +573,18 @@ export class SettingsView {
     modelInput.addEventListener('change', () => {
       void this.patch({ models: { ...s.models, [s.provider]: modelInput.value.trim() } });
     });
+    const modelHint = s.provider === 'ollama'
+      ? current?.models.length
+        ? 'Choose a model installed on your Ollama server, or enter its exact name.'
+        : 'Enter the name of a model installed on your Ollama server. If none are listed, check the server address and make sure it is running.'
+      : current?.models.length
+        ? 'Pick from the list, or enter a model name your account can use.'
+        : 'Enter the model name from your AI service. Save an API key to load available models.';
     set.append(
       field(
         'Model',
         el('div', {}, [modelInput, datalist]),
-        current?.models.length
-          ? 'Pick from the list, or type any model id your account can reach.'
-          : 'Add an API key to load the model list. You can type an id in the meantime.',
+        modelHint,
       ),
     );
 
@@ -612,7 +617,9 @@ export class SettingsView {
         // The result is not decorative: without a keychain the key is kept for
         // this session only, and clearing the field and redrawing as if it were
         // saved is exactly how someone ends up trusting a key that is not there.
-        const result = await window.nabsun.settings.setCredential(provider.id, input.value.trim());
+        const result = await window.nabsun.settings.setCredential(provider.id, input.value.trim()).catch(() => ({
+          ok: false as const, error: 'Could not save the API key. Check your settings and try again.', sessionOnly: false,
+        }));
         if (result?.ok === false) {
           this.saveOutcomes.set(provider.id, {
             message:

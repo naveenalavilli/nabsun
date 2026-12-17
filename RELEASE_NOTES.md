@@ -9,6 +9,13 @@ history. **Published** dates use America/Chicago. A tag, a draft release or a
 package-version change is not treated as proof of publication. Earlier versions
 are marked accordingly, and their behavior may differ from the current product.
 
+## 1.0.12 - Prepared for release
+
+- Fix Local AI setup downloads that stopped when Hugging Face redirected to its file server. Nabsun still verifies the downloaded model before use.
+- Explain when ChatGPT or Claude needs sign-in again, or when Ollama is missing the selected model. Open Assistant choice directly from the message.
+- Offer an optional download report with the failure stage, error code, app version, and operating system.
+- Replace common technical errors with plain-language recovery steps across assistant chat, attachments, shared folders, workflows, and dictation.
+
 ## 1.0.11 - Prepared for release
 
 - Choose ChatGPT, Claude, Local AI, or a private company-hosted AI model during setup, or start browsing and choose later.

@@ -181,7 +181,29 @@ export class OnboardingView {
       root.innerHTML = `<div class="local-model-card is-offer">${sun}<div><span class="local-model-kicker">OPTIONAL · ${size} ONCE</span><h2>A private assistant, when you want one</h2><p>Runs on this computer with no account. Download it now, or choose another assistant.</p></div></div>
         ${failed ? `<p class="welcome-status" role="alert">${escapeHtml(status.error ?? 'The download did not finish. Please try again.')}</p>` : ''}
         <div class="local-model-actions">${accountButtons}<button class="ghost" data-model-action="download">${failed ? 'Try download again' : partial ? 'Resume local AI download' : `Download AI for this computer (${size})`}</button><button class="welcome-skip" data-model-action="${keepAction}">${keepLabel}</button></div>
-        <p class="local-model-note">Local AI is best for short, simple tasks and may respond slowly on computers with less memory or a slower processor. You can connect another assistant instead.</p>`;
+        <p class="local-model-note">Local AI is best for short, simple tasks and may respond slowly on computers with less memory or a slower processor. You can connect another assistant instead.</p>
+        ${failed && status.failure ? '<div class="local-model-actions"><button class="ghost" type="button" data-download-report>Send download report</button><span class="local-model-note" data-download-report-status role="status">Shares the failure stage, error code, app version, and operating system.</span></div>' : ''}`;
+    }
+    const report = root.querySelector<HTMLButtonElement>('[data-download-report]');
+    if (report && status?.failure) {
+      const { stage, code } = status.failure;
+      const reportStatus = root.querySelector<HTMLElement>('[data-download-report-status]')!;
+      report.addEventListener('click', async () => {
+        report.disabled = true;
+        reportStatus.textContent = 'Sending report…';
+        try {
+          await window.nabsun.config.submitFeedback({
+            category: 'bug',
+            message: `Local AI download failed. Stage: ${stage}. Error code: ${code}.`,
+            email: '',
+            diagnostics: true,
+          });
+          reportStatus.textContent = 'Download report sent.';
+        } catch {
+          reportStatus.textContent = 'Could not send the report. Please try again.';
+          report.disabled = false;
+        }
+      });
     }
     for (const button of root.querySelectorAll<HTMLButtonElement>('[data-model-action]')) {
       button.addEventListener('click', () => {

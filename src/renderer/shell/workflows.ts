@@ -1,3 +1,4 @@
+import { errorMessage } from './errorMessage';
 import type {
   Batch,
   DatasetSummary,
@@ -40,7 +41,7 @@ export class WorkflowsView {
 
   private status(error: unknown) {
     const output = this.root.querySelector('[role=status]');
-    const text = error instanceof Error ? error.message : String(error);
+    const text = typeof error === 'string' ? error : errorMessage(error, 'Could not complete this workflow action. Review the current status before trying again.');
     if (output) output.textContent = text;
     else if (text)
       this.root.replaceChildren(
