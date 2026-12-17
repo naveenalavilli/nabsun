@@ -9,7 +9,7 @@ history. **Published** dates use America/Chicago. A tag, a draft release or a
 package-version change is not treated as proof of publication. Earlier versions
 are marked accordingly, and their behavior may differ from the current product.
 
-## Unreleased
+## 1.0.11 - Prepared for release
 
 - Choose ChatGPT, Claude, Local AI, or a private company-hosted AI model during setup, or start browsing and choose later.
 - The Assistant panel opens by default. Use the labeled toolbar button to show or hide it.
