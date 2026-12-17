@@ -1,5 +1,6 @@
 import type { Settings } from '../../shared/types';
 import {
+  ASSISTANT_ACCOUNT_NAMES,
   needsSetupConfirmation,
   needsUsageAgreement,
   SETUP_CONFIRMATION_VERSION,
@@ -130,13 +131,12 @@ export class OnboardingView {
   private renderConfirmation(settings: Settings) {
     const names: Partial<Record<Settings['provider'], string>> = {
       local: 'Local AI',
-      'codex-cli': 'Codex',
-      'claude-cli': 'Claude Code',
       openai: 'OpenAI',
       anthropic: 'Anthropic',
       ollama: 'Ollama',
     };
-    const current = names[settings.provider] ?? 'your current assistant';
+    const account = ASSISTANT_ACCOUNT_NAMES[settings.provider];
+    const current = account ? `your ${account} account` : names[settings.provider] ?? 'your current assistant';
     this.root.classList.remove('guide-progressed');
     this.root.innerHTML = `
       <div class="guide-heading"><span class="welcome-eyebrow">ONE QUICK CONFIRMATION</span><span class="guide-duration">Your existing setup is preserved.</span></div>
@@ -163,7 +163,7 @@ export class OnboardingView {
     } else if (status.state === 'ready') {
       const source = status.source === 'custom' ? 'Your selected model is ready.' : status.source === 'bundled' ? 'Your included model is ready.' : 'Your private model is downloaded and ready.';
       root.innerHTML = `<div class="local-model-card is-ready">${sun}<div><span class="local-model-kicker">READY ON THIS COMPUTER</span><h2>Start with private, local AI</h2><p>${source} No account or per-message charge.</p></div><span class="local-model-check" aria-label="Ready">✓</span></div>
-        <div class="local-model-actions"><button class="primary" data-model-action="local">Start with local AI</button><button class="ghost" data-model-action="connect">Use another assistant</button><button class="welcome-skip" data-model-action="${keepAction}">${keepLabel}</button></div>
+        <div class="local-model-actions"><button class="primary" data-model-action="local">Start with local AI</button><button class="ghost" data-model-action="connect">Use a ChatGPT or Claude account</button><button class="welcome-skip" data-model-action="${keepAction}">${keepLabel}</button></div>
         <p class="local-model-note">Best for short, simple tasks. Your prompts stay on this computer; websites still use the internet.</p>`;
     } else if (status.state === 'downloading' || status.state === 'verifying') {
       const percent = Math.min(100, Math.floor(status.downloadedBytes / status.totalBytes * 100));
@@ -175,7 +175,7 @@ export class OnboardingView {
       const failed = status.state === 'failed';
       root.innerHTML = `<div class="local-model-card is-offer">${sun}<div><span class="local-model-kicker">OPTIONAL · ${size} ONCE</span><h2>A private assistant, when you want one</h2><p>Runs on this computer with no account. Download it now, or choose another assistant.</p></div></div>
         ${failed ? `<p class="welcome-status" role="alert">${escapeHtml(status.error ?? 'The download did not finish. Please try again.')}</p>` : ''}
-        <div class="local-model-actions"><button class="primary" data-model-action="download">${failed ? 'Try download again' : partial ? 'Resume local AI download' : 'Download local AI'}</button><button class="ghost" data-model-action="connect">Use another assistant</button><button class="welcome-skip" data-model-action="${keepAction}">${keepLabel}</button></div>
+        <div class="local-model-actions"><button class="primary" data-model-action="download">${failed ? 'Try download again' : partial ? 'Resume local AI download' : 'Download local AI'}</button><button class="ghost" data-model-action="connect">Use a ChatGPT or Claude account</button><button class="welcome-skip" data-model-action="${keepAction}">${keepLabel}</button></div>
         <p class="local-model-note">Verified before use. You can remove it or switch assistants anytime in Settings.</p>`;
     }
     for (const button of root.querySelectorAll<HTMLButtonElement>('[data-model-action]')) {

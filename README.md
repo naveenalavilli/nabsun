@@ -208,13 +208,14 @@ and panel availability depends on the Electron/Chromium version.
 
 ## Connect an assistant
 
-To connect **Codex** or **Claude Code**:
+To use your existing **ChatGPT** or **Claude** account:
 
 1. Open **Assistant options → Choose assistant**.
-2. Click **Connect Codex** or **Connect Claude Code**.
+2. Click **Sign in with ChatGPT** or **Sign in with Claude**.
 3. Complete provider sign-in and wait for **Connected** or **Active**.
 
-Nabsun installs the official native CLI when needed and reuses existing sign-ins.
+Nabsun uses Codex for ChatGPT and Claude Code for Claude. It sets up the
+connection when needed and reuses existing sign-ins.
 No terminal commands, npm packages, or separate Node.js installation are required.
 Your provider account must have access to the assistant. Use **Repair / update**
 if the connection needs fixing.

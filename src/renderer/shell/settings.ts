@@ -4,7 +4,7 @@ import { modelPicker } from './model-picker';
 import { appearanceSelector } from './appearance';
 import { updatesSection } from './updates';
 import { AssistantsView } from './extensions';
-import { APPROVAL_MODES, approvalMode, approvalSettings, type AssistantApprovalMode } from '../../shared/assistantSettings';
+import { APPROVAL_MODES, ASSISTANT_ACCOUNT_NAMES, approvalMode, approvalSettings, type AssistantApprovalMode } from '../../shared/assistantSettings';
 import type { LocalModelStatus } from '../../shared/localModel';
 
 const el = <K extends keyof HTMLElementTagNameMap>(
@@ -339,7 +339,8 @@ export class SettingsView {
 
     const providerSelect = el('select', { id: 'assistant-provider' });
     for (const p of this.credentials) {
-      providerSelect.append(el('option', { value: p.id, textContent: p.label, selected: s.provider === p.id }));
+      const account = ASSISTANT_ACCOUNT_NAMES[p.id];
+      providerSelect.append(el('option', { value: p.id, textContent: account ? `${account} account` : p.label, selected: s.provider === p.id }));
     }
     providerSelect.addEventListener('change', async () => {
       await this.patch({ provider: providerSelect.value as ProviderId });

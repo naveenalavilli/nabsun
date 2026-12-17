@@ -89,7 +89,7 @@ async function main() {
       settings = {...settings, provider:'codex-cli', onboardingCompleted:true, setupConfirmationVersion:0};
       modelStatus = { state:'available', downloadedBytes:0, totalBytes:1282439264, displayName:'Qwen3 1.7B' };
       modelChanged(structuredClone(modelStatus)); welcome.render(settings);
-      check('an existing profile gets a compact one-time confirmation instead of repeated onboarding', main.textContent.includes('ONE QUICK CONFIRMATION') && main.textContent.includes('currently using Codex') && !main.querySelector('.guide-tabs') && main.querySelector('[data-model-action=keep]').textContent === 'Keep current setup');
+      check('an existing profile gets a compact one-time confirmation instead of repeated onboarding', main.textContent.includes('ONE QUICK CONFIRMATION') && main.textContent.includes('currently using your ChatGPT account') && !main.querySelector('.guide-tabs') && main.querySelector('[data-model-action=keep]').textContent === 'Keep current setup');
       const beforeConfirmation = JSON.stringify({...settings, setupConfirmationVersion:undefined});
       main.querySelector('[data-model-action=keep]').click(); await tick();
       check('keeping the current setup records confirmation without changing the provider', settings.setupConfirmationVersion === 1 && settings.provider === 'codex-cli' && finished[1] === 'resume' && JSON.stringify({...settings, setupConfirmationVersion:undefined}) === beforeConfirmation);

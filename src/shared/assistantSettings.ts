@@ -1,4 +1,9 @@
-import type { Settings } from './types';
+import type { ProviderId, Settings } from './types';
+
+export const ASSISTANT_ACCOUNT_NAMES: Partial<Record<ProviderId, string>> = {
+  'codex-cli': 'ChatGPT',
+  'claude-cli': 'Claude',
+};
 
 export type AssistantApprovalMode = 'ask' | 'automatic' | 'full';
 export const APPROVAL_MODES = {

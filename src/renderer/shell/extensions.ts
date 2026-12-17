@@ -1,4 +1,5 @@
 import type { AccountStatus, AgentExtension, ExtensionStatus, ProviderId } from '../../shared/types';
+import { ASSISTANT_ACCOUNT_NAMES } from '../../shared/assistantSettings';
 
 const el = <K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -125,7 +126,7 @@ export class AssistantsView {
       el('div', {
         className: 'hint assistant-connections-intro',
         textContent:
-          'Connect Codex or Claude Code here. Connecting an account never changes your approval mode.',
+          'Already use ChatGPT or Claude? Sign in with the same account you use there.',
       }),
     );
 
@@ -136,16 +137,17 @@ export class AssistantsView {
   }
 
   private agentCard(agent: AgentExtension): HTMLElement {
+    const accountName = ASSISTANT_ACCOUNT_NAMES[agent.id] ?? agent.name;
     const connected = this.accounts.get(agent.id)?.connected ?? false;
     const active = agent.active && (agent.kind !== 'cli' || connected);
     const card = el('article', { className: `ext-card assistant-connection-card${active ? ' active' : ''}` });
 
     const head = el('div', { className: 'ext-head' });
-    const icon = el('div', { className: 'ext-icon', textContent: agent.name.charAt(0) });
+    const icon = el('div', { className: 'ext-icon', textContent: accountName.charAt(0) });
     const titles = el('div', { className: 'ext-titles' });
     titles.append(
-      el('div', { className: 'ext-name', textContent: agent.name }),
-      el('div', { className: 'ext-pub', textContent: `${agent.publisher} · ${agent.kind.toUpperCase()}` }),
+      el('div', { className: 'ext-name', textContent: `${accountName} account` }),
+      el('div', { className: 'ext-pub', textContent: `${agent.name} · ${agent.publisher}` }),
     );
     head.append(icon, titles);
 
@@ -155,13 +157,13 @@ export class AssistantsView {
     card.append(head);
 
     card.append(el('div', { className: 'ext-summary', textContent: agent.summary }));
-    card.append(this.accountBlock(agent));
+    card.append(this.accountBlock(agent, accountName));
     return card;
   }
 
   /* ----------------------------------------------------------- accounts -- */
 
-  private accountBlock(agent: AgentExtension): HTMLElement {
+  private accountBlock(agent: AgentExtension, accountName: string): HTMLElement {
     const box = el('div', { className: 'ext-account' });
     const state = this.connections.get(agent.id);
     const connected = this.accounts.get(agent.id)?.connected ?? false;
@@ -188,7 +190,7 @@ export class AssistantsView {
       if (state?.code) box.append(el('div', { className: 'signin-code', textContent: 'Enter this code: ' + state.code }));
     } else {
       if (connected && !agent.active) {
-        const use = el('button', { className: 'primary', textContent: 'Use ' + agent.name });
+        const use = el('button', { className: 'primary', textContent: 'Use ' + accountName + ' account' });
         use.addEventListener('click', async () => {
           this.agents = await window.nabsun.agentExtensions.activate(agent.id);
           this.onProviderChanged();
@@ -198,7 +200,7 @@ export class AssistantsView {
       } else if (!connected) {
         const connect = el('button', {
           className: 'primary',
-          textContent: state?.error ? 'Retry connection' : 'Connect ' + agent.name,
+          textContent: state?.error ? 'Retry connection' : 'Sign in with ' + accountName,
         });
         connect.addEventListener('click', () => {
           ++this.generation;
@@ -240,7 +242,7 @@ export class AssistantsView {
     }
     box.append(actions);
     if (!connected && !busy) box.append(el('div', {
-      className: 'hint', textContent: 'Downloads the official native CLI if needed. Your account must include access to this assistant.',
+      className: 'hint', textContent: `Nabsun handles setup. Your account needs access to ${agent.name}.`,
     }));
     return box;
   }
