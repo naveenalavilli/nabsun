@@ -10,7 +10,7 @@ export function assistantSelection(settings: Pick<Settings, 'provider' | 'models
   const provider = settings.provider;
   const names = { local: 'Local AI', openai: 'OpenAI-compatible API', anthropic: 'Claude API', ollama: 'Ollama' };
   const name = ASSISTANT_ACCOUNT_NAMES[provider] ?? names[provider as keyof typeof names] ?? provider;
-  const model = settings.models[provider]?.trim();
+  const model = settings.models?.[provider]?.trim();
   return `${name} · ${model || (provider === 'copilot-cli' ? 'Copilot chooses the model' : 'Default model')}`;
 }
 
