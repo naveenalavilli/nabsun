@@ -1,5 +1,6 @@
-import type { Settings } from '../../shared/types';
+import type { ProviderId, Settings } from '../../shared/types';
 import {
+  ASSISTANT_ACCOUNT_NAMES,
   needsSetupConfirmation,
   needsUsageAgreement,
   SETUP_CONFIRMATION_VERSION,
@@ -26,7 +27,7 @@ export class OnboardingView {
 
   constructor(
     private root: HTMLElement,
-    private finish: (next: Settings, destination: 'chat' | 'settings' | 'browse' | 'resume', prompt?: string) => void,
+    private finish: (next: Settings, destination: 'chat' | 'settings' | 'company-ai' | 'browse' | 'resume', prompt?: string, account?: ProviderId) => void,
   ) {
     void window.nabsun.localModel.status().then(status => {
       this.modelStatus = status;
@@ -47,12 +48,11 @@ export class OnboardingView {
     if (settings && this.reconfirming) { this.renderConfirmation(settings); return; }
     this.selectedExample = 0;
     this.step = 0;
-    this.root.classList.remove('guide-progressed');
     this.root.classList.remove('guide-open');
     this.root.innerHTML = `
-      <div class="guide-heading"><span class="welcome-eyebrow">WELCOME TO NABSUN</span><span class="guide-duration">This takes less than a minute.</span></div>
-      <h1>Choose how you want to start</h1>
-      <p class="welcome-intro">Use private AI on this computer, connect an assistant you already use, or simply browse. You can switch anytime in Settings.</p>
+      <div class="guide-heading"><span class="welcome-eyebrow">WELCOME TO NABSUN</span></div>
+      <h1>Choose your assistant</h1>
+      <p class="welcome-intro">Use an account you already have, run AI on this computer, or browse and set it up later.</p>
       <div id="local-model-offer" class="local-model-offer" aria-live="polite"></div>
       <details class="guide-tour">
       <summary><span class="guide-tour-label">See how Nabsun works</span><span class="guide-tour-meta">Optional &middot; 3 short steps</span></summary>
@@ -63,11 +63,11 @@ export class OnboardingView {
         <button id="guide-tab-2" role="tab" aria-controls="guide-panel-2" aria-selected="false" tabindex="-1" data-guide-step="2"><span>3</span> Stay in control</button>
       </div>
       <section class="guide-panel" id="guide-panel-0" role="tabpanel" aria-labelledby="guide-tab-0" tabindex="0">
-        <div class="guide-panel-heading"><h2>One place to browse and get things done</h2><p>Start on the website where you want to work. Open the assistant using the panel button at the right of the address bar.</p></div>
+        <div class="guide-panel-heading"><h2>One place to browse and get things done</h2><p>Start on the website where you want to work. Use the Assistant button in the toolbar to show or hide the panel.</p></div>
         <div class="welcome-illustration guide-map" role="img" aria-label="Illustration of the browser toolbar: address bar for opening a website and panel button on the right for the assistant. The webpage is beside an assistant with a message box and Send button.">
           <div class="guide-browserbar"><span aria-hidden="true">&larr; &nbsp; &rarr;</span><span class="guide-address">Search or enter address</span><span class="guide-panel-button">${panelIcon}</span></div>
           <div class="guide-page"><span class="tour-tag">YOUR WEBSITE</span><strong>The place you want to work</strong><div class="guide-field"></div><div class="guide-field short"></div><span class="guide-map-caption">Browse, sign in, and open your page as usual.</span></div>
-          <div class="guide-assistant"><strong>Assistant</strong><span class="guide-bubble">Tell me what you want done.</span><span class="guide-map-caption">Use this page &middot; Ask for approval</span><div class="guide-message">Your request <b>Send</b></div></div>
+          <div class="guide-assistant"><strong>Assistant</strong><span class="guide-bubble">Tell me what you want done.</span><span class="guide-map-caption">Use this page &middot; Ask me before acting</span><div class="guide-message">Your request <b>Send</b></div></div>
         </div>
         <div class="guide-tip-grid"><article><h3>Use this page</h3><p>Includes text from the open page with your message. Turn it off for a question that does not need that context.</p></article><article><h3>Make room for your work</h3><p>Drag the assistant divider to resize it. Its options menu has Detach assistant and Text size.</p></article></div>
       </section>
@@ -75,7 +75,9 @@ export class OnboardingView {
         <div class="guide-panel-heading"><h2>Describe the outcome, not every click</h2><p>Pick an example to see how a task works. These are illustrations, not live actions.</p></div>
         <div class="guide-examples" role="group" aria-label="Example tasks">${examples.map((example, index) => `<button data-guide-example="${index}" aria-pressed="${index === 0}">${example.label}</button>`).join('')}</div>
         <div class="guide-task"><div><span class="tour-tag">YOUR REQUEST</span><blockquote id="guide-prompt"></blockquote><p class="hint" id="guide-example-note"></p></div><div><span class="tour-tag">WHAT NABSUN CAN DO</span><ol id="guide-task-steps"></ol><p class="guide-review">You review the result. Nothing in this tour is submitted.</p></div></div>
-        <button class="primary" data-action="example">Open this example as a draft</button><p class="hint">Uses your current assistant. Edit the message and press Send when ready. Complex tasks need a more capable assistant; some websites may not work.</p>
+        ${settings?.onboardingCompleted
+          ? '<button class="primary" data-action="example">Open this example as a draft</button><p class="hint">Edit the message and press Send when ready.</p>'
+          : '<button class="primary" data-guide-setup>Back to setup</button><p class="hint">Choose an assistant before trying an example.</p>'}
       </section>
       <section class="guide-panel" id="guide-panel-2" role="tabpanel" aria-labelledby="guide-tab-2" tabindex="0" hidden>
         <div class="guide-panel-heading"><h2>You decide what happens next</h2><p>Give it a task, follow its progress, and check the result before making changes that matter.</p></div>
@@ -111,13 +113,17 @@ export class OnboardingView {
       });
     }
     const tour = this.root.querySelector<HTMLDetailsElement>('.guide-tour')!;
+    this.root.querySelector('[data-guide-setup]')?.addEventListener('click', () => {
+      tour.open = false;
+      tour.querySelector('summary')?.focus();
+    });
     tour.addEventListener('toggle', () => {
       this.root.classList.toggle('guide-open', tour.open);
       this.root.querySelector('.guide-tour-label')!.textContent = tour.open ? '\u2190 Back to setup' : 'See how Nabsun works';
       this.root.scrollTop = 0;
     });
     this.root.querySelector('[data-guide-back]')!.addEventListener('click', () => this.showStep(this.step - 1, true));
-    this.root.querySelector('[data-guide-next]')!.addEventListener('click', () => this.showStep(this.step === 2 ? 1 : this.step + 1, true));
+    this.root.querySelector('[data-guide-next]')!.addEventListener('click', () => this.showStep(this.step + 1, true));
   }
 
   openGuide() {
@@ -130,14 +136,12 @@ export class OnboardingView {
   private renderConfirmation(settings: Settings) {
     const names: Partial<Record<Settings['provider'], string>> = {
       local: 'Local AI',
-      'codex-cli': 'Codex',
-      'claude-cli': 'Claude Code',
       openai: 'OpenAI',
       anthropic: 'Anthropic',
       ollama: 'Ollama',
     };
-    const current = names[settings.provider] ?? 'your current assistant';
-    this.root.classList.remove('guide-progressed');
+    const account = ASSISTANT_ACCOUNT_NAMES[settings.provider];
+    const current = account ? `your ${account} account` : names[settings.provider] ?? 'your current assistant';
     this.root.innerHTML = `
       <div class="guide-heading"><span class="welcome-eyebrow">ONE QUICK CONFIRMATION</span><span class="guide-duration">Your existing setup is preserved.</span></div>
       <h1>Keep what works. Choose what fits.</h1>
@@ -157,26 +161,55 @@ export class OnboardingView {
     const keepAction = this.reconfirming ? 'keep' : 'skip';
     const keepLabel = this.reconfirming ? 'Keep current setup' : 'Just browse';
     const progressKeepLabel = this.reconfirming ? 'Keep current setup' : 'Browse while it finishes';
+    const accountButtons = '<button class="ghost" data-model-action="codex-cli">Sign in with ChatGPT</button><button class="ghost" data-model-action="claude-cli">Sign in with Claude</button><button class="ghost" data-model-action="copilot-cli">Sign in with GitHub Copilot</button><button class="ghost" data-model-action="company-ai">Use your company’s AI</button>';
+    let card: string;
+    let reportOffer = '';
+    let browseLabel = keepLabel;
     if (!status) {
-      root.innerHTML = `<div class="local-model-card is-checking">${sun}<div><span class="local-model-kicker">LOCAL AI</span><h2>Checking what is ready…</h2><p>Your browser is ready while Nabsun checks for an existing model.</p></div></div>
-        <div class="local-model-actions"><button class="welcome-skip" data-model-action="${keepAction}">${keepLabel}</button></div>`;
+      card = `<div class="local-model-card is-checking">${sun}<div><h2>AI on this computer</h2><p>Checking whether Local AI is ready.</p></div></div>`;
     } else if (status.state === 'ready') {
       const source = status.source === 'custom' ? 'Your selected model is ready.' : status.source === 'bundled' ? 'Your included model is ready.' : 'Your private model is downloaded and ready.';
-      root.innerHTML = `<div class="local-model-card is-ready">${sun}<div><span class="local-model-kicker">READY ON THIS COMPUTER</span><h2>Start with private, local AI</h2><p>${source} No account or per-message charge.</p></div><span class="local-model-check" aria-label="Ready">✓</span></div>
-        <div class="local-model-actions"><button class="primary" data-model-action="local">Start with local AI</button><button class="ghost" data-model-action="connect">Use another assistant</button><button class="welcome-skip" data-model-action="${keepAction}">${keepLabel}</button></div>
-        <p class="local-model-note">Best for short, simple tasks. Your prompts stay on this computer; websites still use the internet.</p>`;
+      card = `<div class="local-model-card is-ready">${sun}<div><h2>AI on this computer</h2><p>${source} Best for short, simple tasks.</p></div>
+        <button class="ghost local-model-cta" data-model-action="local">Start with local AI</button></div>`;
     } else if (status.state === 'downloading' || status.state === 'verifying') {
       const percent = Math.min(100, Math.floor(status.downloadedBytes / status.totalBytes * 100));
       const verifying = status.state === 'verifying';
-      root.innerHTML = `<div class="local-model-card is-progress">${sun}<div class="local-model-progress-copy"><span class="local-model-kicker">${verifying ? 'ONE QUICK CHECK' : 'DOWNLOADING PRIVATE AI'}</span><h2>${verifying ? 'Making sure every byte is right' : `Bringing local AI to this computer`}</h2><p>${verifying ? 'Nabsun is verifying the pinned model before it can run.' : `${percent}% of ${size} · You can keep browsing.`}</p><progress max="100" value="${verifying ? 100 : percent}">${percent}%</progress></div></div>
-        <div class="local-model-actions"><button class="ghost" data-model-action="cancel">Cancel download</button><button class="welcome-skip" data-model-action="${keepAction}">${progressKeepLabel}</button></div>`;
+      browseLabel = progressKeepLabel;
+      card = `<div class="local-model-card is-progress">${sun}<div class="local-model-progress-copy"><h2>${verifying ? 'Checking the download' : 'Downloading Local AI'}</h2><p>${verifying ? 'Nabsun verifies the model before it can run.' : `${percent}% of ${size}`}</p><progress max="100" value="${verifying ? 100 : percent}">${percent}%</progress></div>
+        <button class="ghost local-model-cta" data-model-action="cancel">Cancel download</button></div>`;
     } else {
       const partial = status.downloadedBytes > 0;
       const failed = status.state === 'failed';
-      root.innerHTML = `<div class="local-model-card is-offer">${sun}<div><span class="local-model-kicker">OPTIONAL · ${size} ONCE</span><h2>A private assistant, when you want one</h2><p>Runs on this computer with no account. Download it now, or choose another assistant.</p></div></div>
-        ${failed ? `<p class="welcome-status" role="alert">${escapeHtml(status.error ?? 'The download did not finish. Please try again.')}</p>` : ''}
-        <div class="local-model-actions"><button class="primary" data-model-action="download">${failed ? 'Try download again' : partial ? 'Resume local AI download' : 'Download local AI'}</button><button class="ghost" data-model-action="connect">Use another assistant</button><button class="welcome-skip" data-model-action="${keepAction}">${keepLabel}</button></div>
-        <p class="local-model-note">Verified before use. You can remove it or switch assistants anytime in Settings.</p>`;
+      card = `<div class="local-model-card is-offer">${sun}<div><h2>AI on this computer</h2><p>No account needed. Best for short tasks, and may respond slowly on computers with less memory or a slower processor.</p></div>
+        <button class="ghost local-model-cta" data-model-action="download">${failed ? 'Try download again' : partial ? 'Resume local AI download' : `Download AI for this computer (${size})`}</button></div>
+        ${failed ? `<p class="welcome-status" role="alert">${escapeHtml(status.error ?? 'The download did not finish. Please try again.')}</p>` : ''}`;
+      if (failed && status.failure) {
+        reportOffer = '<div class="local-model-actions"><button class="ghost" type="button" data-download-report>Send download report</button><span class="local-model-note" data-download-report-status role="status">Shares the failure stage, error code, app version, and operating system.</span></div>';
+      }
+    }
+    root.innerHTML = `<div class="welcome-account-choices" role="group" aria-label="Connect an assistant">${accountButtons}</div>
+      ${card}${reportOffer}
+      <div class="local-model-actions"><button class="welcome-skip" data-model-action="${keepAction}">${browseLabel}</button></div>`;
+    const report = root.querySelector<HTMLButtonElement>('[data-download-report]');
+    if (report && status?.failure) {
+      const { stage, code } = status.failure;
+      const reportStatus = root.querySelector<HTMLElement>('[data-download-report-status]')!;
+      report.addEventListener('click', async () => {
+        report.disabled = true;
+        reportStatus.textContent = 'Sending report…';
+        try {
+          await window.nabsun.config.submitFeedback({
+            category: 'bug',
+            message: `Local AI download failed. Stage: ${stage}. Error code: ${code}.`,
+            email: '',
+            diagnostics: true,
+          });
+          reportStatus.textContent = 'Download report sent.';
+        } catch {
+          reportStatus.textContent = 'Could not send the report. Please try again.';
+          report.disabled = false;
+        }
+      });
     }
     for (const button of root.querySelectorAll<HTMLButtonElement>('[data-model-action]')) {
       button.addEventListener('click', () => {
@@ -195,7 +228,6 @@ export class OnboardingView {
 
   private showStep(step: number, focus = false) {
     this.step = Math.max(0, Math.min(2, step));
-    this.root.classList.toggle('guide-progressed', this.step > 0);
     this.root.scrollTop = 0;
     for (const tab of this.root.querySelectorAll<HTMLButtonElement>('[data-guide-step]')) {
       const selected = Number(tab.dataset.guideStep) === this.step;
@@ -206,23 +238,25 @@ export class OnboardingView {
     for (let index = 0; index < 3; index++) this.root.querySelector<HTMLElement>(`#guide-panel-${index}`)!.hidden = index !== this.step;
     this.root.querySelector<HTMLElement>('[data-guide-back]')!.hidden = this.step === 0;
     const next = this.root.querySelector<HTMLButtonElement>('[data-guide-next]')!;
-    next.textContent = this.step === 0 ? 'Next: Try a task \u2192' : this.step === 1 ? 'Next: Stay in control \u2192' : 'Choose a task \u2192';
+    next.hidden = this.step === 2;
+    next.textContent = this.step === 0 ? 'Next: Try a task \u2192' : 'Next: Stay in control \u2192';
     this.root.querySelector('.guide-progress')!.textContent = `Section ${this.step + 1} of 3`;
   }
 
   private renderAgreement() {
-    this.root.classList.remove('guide-progressed');
     this.root.innerHTML = `
       <section class="usage-agreement" aria-labelledby="usage-agreement-heading">
         <span class="welcome-eyebrow">BEFORE YOU START</span>
-        <h1 id="usage-agreement-heading">A little clarity. Your choice.</h1>
-        <p class="welcome-intro">Nabsun can browse and take actions for you. Please understand what you are choosing before you begin.</p>
+        <h1 id="usage-agreement-heading">Before you use the assistant</h1>
         <div class="agreement-points">
-          <article><h2>You choose the access</h2><p>Start with Ask for approval. Other approval modes can allow actions without asking again. Full access includes page scripts and uploads. Nabsun file tools only use folders you explicitly connect; extra integrations can have their own access.</p></article>
-          <article><h2>Review important work</h2><p>AI can make mistakes or follow misleading instructions on websites. Check messages, forms, and edited documents. Stop cancels pending work; it cannot undo completed actions.</p></article>
-          <article><h2>Know what you share</h2><p>The optional local model runs on this computer once installed. Online assistants receive the messages, page context, images, and file contents you share. Provider accounts may have their own terms, fees, and limits.</p></article>
-          <article><h2>An early open-source product</h2><p>Nabsun is provided under the MIT license without warranty. Publisher signatures vary by release; check the release notes and download checks before installing. Only use integrations and downloads you trust.</p></article>
+          <article><h2>AI can make mistakes</h2><p>Check the results before relying on them.</p></article>
+          <article><h2>You can review important actions</h2><p>Nabsun asks before taking actions that need your approval. You can stop a task at any time.</p></article>
+          <article><h2>Check what you share</h2><p>An online assistant receives the messages, pages, and files you share with it.</p></article>
         </div>
+        <details><summary>More about permissions and privacy</summary>
+          <p>Approval settings control when Nabsun asks before acting. Built-in file tools can only use folders you connect. Stop cancels pending work and cannot undo completed actions.</p>
+          <p>Local AI runs on this computer. Online assistants have their own terms, fees, and limits. AI can follow misleading instructions on websites, so review forms, messages, and file changes carefully.</p>
+        </details>
         <label class="agreement-accept"><input id="usage-agreement-check" type="checkbox"> <span>I understand how Nabsun uses AI and the access I choose.</span></label>
         <div class="actions"><button class="primary" id="usage-agreement-continue" disabled>Agree and continue</button><button class="ghost" id="usage-agreement-exit">Exit Nabsun</button></div>
         <p id="usage-agreement-status" role="status" aria-live="polite"></p>
@@ -257,17 +291,20 @@ export class OnboardingView {
   private async complete(action: string) {
     const buttons = this.root.querySelectorAll<HTMLButtonElement>('button');
     buttons.forEach(button => button.disabled = true);
-    this.root.querySelector('.welcome-status')!.textContent = '';
+    const setupStatus = this.root.querySelector('.welcome-status[role="status"]')!;
+    setupStatus.textContent = '';
     try {
       const next = await window.nabsun.settings.set({
         onboardingCompleted: true,
         setupConfirmationVersion: SETUP_CONFIRMATION_VERSION,
         ...(action === 'local' ? { provider: 'local' as const } : {}),
       });
-      this.finish(next, action === 'connect' ? 'settings' : action === 'keep' ? 'resume' : action === 'skip' ? 'browse' : 'chat',
-        action === 'local' ? 'What can you help me do in this browser?' : action === 'example' ? examples[this.selectedExample].prompt : undefined);
+      const account = action === 'codex-cli' || action === 'claude-cli' || action === 'copilot-cli' ? action : undefined;
+      this.finish(next, action === 'company-ai' ? 'company-ai' : account ? 'settings' : action === 'keep' ? 'resume' : action === 'skip' ? 'browse' : 'chat',
+        action === 'local' ? 'What can you help me do in this browser?' : action === 'example' ? examples[this.selectedExample].prompt : undefined,
+        account);
     } catch {
-      this.root.querySelector('.welcome-status')!.textContent = 'Could not save setup. Please try again.';
+      setupStatus.textContent = 'Could not save setup. Please try again.';
     } finally { buttons.forEach(button => button.disabled = false); }
   }
 }

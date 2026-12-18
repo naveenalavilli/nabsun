@@ -16,12 +16,20 @@ import type { SecretStore } from '../store';
  */
 const CATALOG: Omit<AgentExtension, 'installed' | 'active' | 'detail'>[] = [
   {
+    id: 'copilot-cli',
+    name: 'GitHub Copilot',
+    publisher: 'GitHub',
+    kind: 'cli',
+    summary: 'Use the GitHub account you already use for Copilot.',
+    capabilities: ['Sign in with GitHub', 'Use browser tools with Nabsun approvals'],
+  },
+  {
     id: 'codex-cli',
     name: 'Codex',
     publisher: 'OpenAI',
     kind: 'cli',
     summary:
-      'Connect your OpenAI account to use Codex in Nabsun. Setup is automatic; no terminal commands needed.',
+      'Use your existing ChatGPT login. Nabsun connects through Codex.',
     capabilities: [
       'Sign in with your ChatGPT account',
       'Read pages, click, type, and extract information',
@@ -35,7 +43,7 @@ const CATALOG: Omit<AgentExtension, 'installed' | 'active' | 'detail'>[] = [
     publisher: 'Anthropic',
     kind: 'cli',
     summary:
-      'Connect your Anthropic account to use Claude Code in Nabsun. Setup is automatic; no terminal commands needed.',
+      'Use your existing Claude login. Nabsun connects through Claude Code.',
     capabilities: [
       'Sign in with your Claude account',
       'Read pages, click, type, and extract information',
@@ -125,7 +133,9 @@ export async function listAgentExtensions(
     let installed = false;
     let detail: string | undefined;
 
-    if (entry.kind === 'cli') {
+    if (entry.id === 'copilot-cli') {
+      installed = Boolean(provider);
+    } else if (entry.kind === 'cli') {
       // "Installed" means the binary is actually on this machine.
       const binary = provider?.binaryPath ?? null;
       installed = Boolean(binary);

@@ -3,9 +3,9 @@ import { createReadStream, createWriteStream } from 'node:fs';
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { Readable, Transform } from 'node:stream';
+import { type Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import type { Session } from 'electron';
+import { net, type IncomingMessage, type Session } from 'electron';
 import { LOCAL_MODEL, type LocalModelSource, type LocalModelStatus } from '../shared/localModel';
 
 type ExistingModel = { path: string; source: Exclude<LocalModelSource, 'managed'> } | null;
@@ -39,6 +39,39 @@ export function safeDownloadHost(raw: string): boolean {
   } catch { return false; }
 }
 
+// Electron fetch rejects manual redirects before exposing the response. The
+// native request exposes each destination before following it.
+function requestModel(browserSession: Session, headers: Record<string, string>,
+  signal: AbortSignal, progress: () => void): Promise<IncomingMessage & Readable> {
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    const request = net.request({
+      url: LOCAL_MODEL.url, session: browserSession, redirect: 'manual',
+      credentials: 'omit', bypassCustomProtocolHandlers: true, headers,
+    });
+    let redirects = 0;
+    const abort = () => { reject(signal.reason); request.abort(); };
+    signal.addEventListener('abort', abort, { once: true });
+    request.once('close', () => signal.removeEventListener('abort', abort));
+    request.on('error', reject);
+    request.on('redirect', (_status, _method, url) => {
+      if (!safeDownloadHost(url) || ++redirects > 5) {
+        reject(new Error('Model download redirected to an unapproved host or too many times'));
+        request.abort();
+        return;
+      }
+      progress();
+      request.followRedirect();
+    });
+    request.once('response', response => {
+      progress();
+      // Electron's IncomingMessage is a Node Readable at runtime.
+      resolve(response as IncomingMessage & Readable);
+    });
+    request.end();
+  });
+}
+
 /**
  * Owns the optional, pinned local-model download.
  *
@@ -56,12 +89,15 @@ export class LocalModelDownload extends EventEmitter {
   private controller: AbortController | null = null;
   private phase: LocalModelStatus['state'] | null = null;
   private lastError = '';
+  private failure?: LocalModelStatus['failure'];
   private lastProgressAt = 0;
 
   constructor(
     userDataPath: string,
     private readonly browserSession: Session,
     private readonly existingModel: () => ExistingModel,
+    private readonly idleTimeoutMs = 60_000,
+    private readonly fetchModel = requestModel,
   ) {
     super();
     this.directory = path.join(userDataPath, 'models');
@@ -87,7 +123,9 @@ export class LocalModelDownload extends EventEmitter {
     if (existing && isRegularFile(existing.path)) return this.makeStatus('ready', LOCAL_MODEL.bytes, existing.source);
     if (this.managedReady && isRegularFile(this.modelPath)) return this.makeStatus('ready', LOCAL_MODEL.bytes, 'managed');
     const downloaded = Math.min(this.partialBytes(), LOCAL_MODEL.bytes);
-    return this.makeStatus(this.phase ?? (this.lastError ? 'failed' : 'available'), downloaded, undefined, this.lastError || undefined);
+    const result = this.makeStatus(this.phase ?? (this.lastError ? 'failed' : 'available'), downloaded, undefined, this.lastError || undefined);
+    if (result.state === 'failed') result.failure = this.failure;
+    return result;
   }
 
   download(): Promise<LocalModelStatus> {
@@ -95,14 +133,17 @@ export class LocalModelDownload extends EventEmitter {
     if (status.state === 'ready') return Promise.resolve(status);
     if (this.active) return this.active;
     this.lastError = '';
+    this.failure = undefined;
     this.controller = new AbortController();
     this.active = this.run(this.controller.signal).catch(error => {
       if (this.controller?.signal.aborted) {
         this.phase = null;
         this.lastError = '';
       } else {
+        const { code, message } = this.friendlyError(error);
+        this.failure = { stage: this.phase === 'verifying' ? 'verification' : 'download', code };
         this.phase = 'failed';
-        this.lastError = this.friendlyError(error);
+        this.lastError = message;
       }
       this.changed();
       return this.status();
@@ -179,7 +220,20 @@ export class LocalModelDownload extends EventEmitter {
     // A process can exit after the final byte is flushed but before checksum
     // verification. Resume that state locally instead of issuing an invalid
     // `Range: bytes=<length>-` request and discarding a complete download.
-    if (start < LOCAL_MODEL.bytes) await this.transfer(start, signal);
+    if (start < LOCAL_MODEL.bytes) {
+      const stalled = new AbortController();
+      const watchdog = setTimeout(() => stalled.abort(), this.idleTimeoutMs);
+      try {
+        await this.transfer(start, AbortSignal.any([signal, stalled.signal]), () => watchdog.refresh());
+      } catch (error) {
+        if (stalled.signal.aborted && !signal.aborted) {
+          throw new Error('Model transfer stalled');
+        }
+        throw error;
+      } finally {
+        clearTimeout(watchdog);
+      }
+    }
     if (signal.aborted) throw new Error('Download cancelled');
     const size = (await fs.promises.stat(this.partialPath)).size;
     if (size !== LOCAL_MODEL.bytes) throw new Error(`Model download has the wrong size (${size})`);
@@ -204,56 +258,50 @@ export class LocalModelDownload extends EventEmitter {
     return this.status();
   }
 
-  private async transfer(start: number, signal: AbortSignal): Promise<void> {
+  private async transfer(start: number, signal: AbortSignal, progress: () => void): Promise<void> {
     const headers: Record<string, string> = { Accept: 'application/octet-stream', 'Accept-Encoding': 'identity' };
     if (start) headers.Range = `bytes=${start}-`;
-    let url: string = LOCAL_MODEL.url;
-    let response: Response | null = null;
-    for (let redirects = 0; redirects <= 5; redirects++) {
-      if (!safeDownloadHost(url)) throw new Error('Model download redirected to an unapproved host');
-      response = await this.browserSession.fetch(url, {
-        method: 'GET', headers, signal, redirect: 'manual', credentials: 'omit',
-        bypassCustomProtocolHandlers: true,
-      });
-      if (![301, 302, 303, 307, 308].includes(response.status)) break;
-      const location = response.headers.get('location');
-      if (!location || redirects === 5) throw new Error('Model download redirected too many times');
-      await response.body?.cancel().catch(() => undefined);
-      url = new URL(location, url).href;
-      response = null;
-    }
-    if (!response) throw new Error('Model service returned no response');
-    if (response.status !== 200 && response.status !== 206) throw new Error(`Model service returned ${response.status}`);
-    const encoding = response.headers.get('content-encoding') ?? '';
-    if (encoding && encoding.toLowerCase() !== 'identity') throw new Error('Model service returned encoded bytes');
-    let append = start > 0;
-    let received = start;
-    if (append && response.status === 206) {
-      const range = response.headers.get('content-range') ?? '';
-      if (!range.startsWith(`bytes ${start}-`) || !range.endsWith(`/${LOCAL_MODEL.bytes}`)) {
-        throw new Error('Model service returned an invalid resume range');
+    const response = await this.fetchModel(this.browserSession, headers, signal, progress);
+    const header = (name: string) => {
+      const value = response.headers[name];
+      return Array.isArray(value) ? value.join(', ') : value ?? '';
+    };
+    const status = response.statusCode;
+    try {
+      if (status !== 200 && status !== 206) throw new Error(`Model service returned ${status}`);
+      const encoding = header('content-encoding');
+      if (encoding && encoding.toLowerCase() !== 'identity') throw new Error('Model service returned encoded bytes');
+      let append = start > 0;
+      let received = start;
+      if (append && status === 206) {
+        const range = header('content-range');
+        if (!range.startsWith(`bytes ${start}-`) || !range.endsWith(`/${LOCAL_MODEL.bytes}`)) {
+          throw new Error('Model service returned an invalid resume range');
+        }
+      } else if (append && status === 200) {
+        append = false;
+        received = 0;
+      } else if (!append && status === 206) {
+        const range = header('content-range');
+        if (!range.startsWith('bytes 0-')) throw new Error('Model service returned an invalid range');
       }
-    } else if (append && response.status === 200) {
-      append = false;
-      received = 0;
-    } else if (!append && response.status === 206) {
-      const range = response.headers.get('content-range') ?? '';
-      if (!range.startsWith('bytes 0-')) throw new Error('Model service returned an invalid range');
+      const meter = new Transform({ transform: (chunk: Buffer, _encoding, callback) => {
+        received += chunk.length;
+        if (received > LOCAL_MODEL.bytes) { callback(new Error('Model download exceeded its expected size')); return; }
+        progress();
+        this.changed(false);
+        callback(null, chunk);
+      } });
+      const flags = append ? 'a' : 'w';
+      await pipeline(
+        response,
+        meter,
+        createWriteStream(this.partialPath, { flags, mode: 0o600 }),
+        { signal },
+      );
+    } finally {
+      response.destroy();
     }
-    if (!response.body) throw new Error('Model service returned an empty response');
-    const meter = new Transform({ transform: (chunk: Buffer, _encoding, callback) => {
-      received += chunk.length;
-      if (received > LOCAL_MODEL.bytes) { callback(new Error('Model download exceeded its expected size')); return; }
-      this.changed(false);
-      callback(null, chunk);
-    } });
-    const flags = append ? 'a' : 'w';
-    await pipeline(
-      Readable.fromWeb(response.body as never),
-      meter,
-      createWriteStream(this.partialPath, { flags, mode: 0o600 }),
-      { signal },
-    );
   }
 
   private async sha256(file: string, signal: AbortSignal): Promise<string> {
@@ -265,13 +313,17 @@ export class LocalModelDownload extends EventEmitter {
     return hash.digest('hex');
   }
 
-  private friendlyError(error: unknown): string {
+  private friendlyError(error: unknown): { code: string; message: string } {
     const message = error instanceof Error ? error.message : '';
-    if (/cancel/i.test(message)) return '';
-    if (/ENOSPC|no space/i.test(message)) return 'There is not enough disk space for the local AI model.';
-    if (/checksum|wrong size|exceeded|invalid range|unapproved host|encoded bytes|unsafe/i.test(message)) {
-      return 'The model download could not be verified. Please retry from the official source.';
+    if (/ENOSPC|no space/i.test(message)) return { code: 'disk-space', message: 'There is not enough disk space for the local AI model.' };
+    if (/EACCES|EPERM|EROFS/i.test(message)) return { code: 'disk-permission', message: 'Nabsun could not save the model on this computer. Check that Nabsun can write to its profile folder, then try again.' };
+    if (/transfer stalled/i.test(message)) return { code: 'stalled', message: 'The model download stopped receiving data. Retry to resume from the bytes already saved.' };
+    if (/service returned (401|403|407)\b/i.test(message)) {
+      return { code: 'network-refused', message: 'The model server or network proxy refused the download. Check that your network allows access to Hugging Face, then retry.' };
     }
-    return 'The local AI model could not be downloaded. Check your connection and try again.';
+    if (/checksum|wrong size|exceeded|invalid range|unapproved host|encoded bytes|unsafe/i.test(message)) {
+      return { code: 'validation', message: 'The model download could not be verified. Please retry from the official source.' };
+    }
+    return { code: 'unknown', message: 'The local AI model could not be downloaded. Check your connection and try again.' };
   }
 }

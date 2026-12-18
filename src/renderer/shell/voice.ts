@@ -1,3 +1,4 @@
+import { errorMessage } from './errorMessage';
 import type { VoiceAvailability, VoiceEvent } from '../../shared/voice';
 
 /** Dictation changes only the current draft; it never submits a prompt. */
@@ -123,10 +124,7 @@ export class VoiceInput {
       this.requestId = null;
       if (id) window.nabsun.voice.stop(id);
       this.render(false);
-      this.status.textContent =
-        error instanceof Error
-          ? error.message
-          : 'Dictation is unavailable. You can continue typing.';
+      this.status.textContent = errorMessage(error, 'Dictation is unavailable. You can continue typing.');
     }
   }
   private receive(event: VoiceEvent) {

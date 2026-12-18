@@ -66,9 +66,10 @@ export class OllamaProvider implements Provider {
 
     if (!res.ok || !res.body) {
       const detail = await res.text().catch(() => '');
-      throw new Error(
-        `Ollama request failed (${res.status}). Is the server running at ${this.base()}? ${detail}`,
-      );
+      if (res.status === 404 && /model.*(?:not found|does not exist)/i.test(detail)) {
+        throw new Error('The selected model is not installed on the Ollama server.');
+      }
+      throw new Error('Ollama could not answer. Check the server address and model in Assistant choice.');
     }
 
     const reader = res.body.getReader();

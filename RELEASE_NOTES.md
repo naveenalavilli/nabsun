@@ -9,10 +9,48 @@ history. **Published** dates use America/Chicago. A tag, a draft release or a
 package-version change is not treated as proof of publication. Earlier versions
 are marked accordingly, and their behavior may differ from the current product.
 
-## 1.0.9-rc.2 - Release candidate
+## Unreleased
 
+## 1.0.13-rc.1 - Release candidate
+
+- Connect the GitHub account you use for Copilot and use it to run browser tasks through Nabsun’s approval controls.
+- Choose a model from your GitHub Copilot account in Settings or let Copilot choose.
+- Open Settings in its own tab so you can return to the Copilot sign-in code after switching to GitHub.
+- Keep provider and model labels in Assistant choice so the chat stays focused on the conversation.
+
+## 1.0.12 - Prepared for release
+
+- Fix Local AI setup downloads that stopped when Hugging Face redirected to its file server. Nabsun still verifies the downloaded model before use.
+- Explain when ChatGPT or Claude needs sign-in again, or when Ollama is missing the selected model. Open Assistant choice directly from the message.
+- Offer an optional download report with the failure stage, error code, app version, and operating system.
+- Replace common technical errors with plain-language recovery steps across assistant chat, attachments, shared folders, workflows, and dictation.
+
+## 1.0.11 - Prepared for release
+
+- Choose ChatGPT, Claude, Local AI, or a private company-hosted AI model during setup, or start browsing and choose later.
+- The Assistant panel opens by default. Use the labeled toolbar button to show or hide it.
+- Assistant choice highlights account connections and gives instructions for company-hosted OpenAI-compatible and Ollama endpoints.
+- The composer explains when the assistant asks before acting. Settings groups approvals, privacy, and advanced connections separately.
+- Review assistant activity, send feedback, and view app and technical details inside Settings. Feedback includes the app version and operating system by default, with an option to omit them.
+- Local AI setup explains why responses can take longer on computers with less memory or a slower processor.
+
+## 1.0.10 - Prepared for release
+
+- Fix a Codex browser connection failure caused by a saved external Nabsun MCP entry overriding the active chat's connection.
+- Keep text-only Codex chat available when browser controls cannot start, with a repair shortcut to Assistants.
+- Send feedback from Help, with an optional reply email and basic diagnostics.
+- Opt in to automatic renderer crash reporting from Help. Reports include the app version, platform, and crash reason.
+
+## 1.0.9 - Prepared for release
+
+- Codex can continue text-only chats when its browser controls fail to start.
+- Nabsun shows a repair notice with a shortcut to Assistants when it detects the browser startup failure.
 - Send feedback from the Help menu, with an optional reply email and basic diagnostics.
 - Opt in to automatic renderer crash reporting from the Help menu. Reports include the app version, platform, and crash reason.
+
+## 1.0.9-rc.2 - Release candidate
+
+- Added Help menu feedback and opt-in renderer crash reporting.
 
 ## 1.0.9-rc.1 - Release candidate
 

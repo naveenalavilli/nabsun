@@ -34,7 +34,7 @@ flowchart TB
   Page --> Tabs[Sandboxed Chromium tab renderers]
   Gate --> Files[Chat-scoped local folder store]
   Files --> Workers[Document and Office workers]
-  Agent --> Providers[Local, API, or hosted CLI provider]
+  Agent --> Providers[Local, API, or connected account provider]
 ```
 
 These are application boundaries, not an OS sandbox around every child process.
@@ -53,6 +53,11 @@ Settings and onboarding fill the browser content area. The assistant can be
 attached or hosted in a separate window; its text zoom is independent of page
 zoom. Queued follow-ups belong to the chat, survive view changes, and are
 memory-only. Stop clears that chat's queue as well as cancelling active work.
+The toolbar exposes a labeled Assistant button. The panel starts open for new
+profiles, stays available after skipping setup, and remembers when users hide
+it. Settings keeps assistant activity, feedback, and About within the same
+workspace. About loads runtime versions and local paths over privileged UI IPC
+when the user opens Technical details.
 
 Internal `nabsun://` pages are registered on the persistent tab session.
 Chrome extensions also load into that session and are restored from settings.
@@ -102,7 +107,7 @@ later successful save can repair history. This best-effort conversation storage
 is distinct from the fail-closed action journal. A crash can leave an intent
 without an outcome; that means uncertainty, not permission to repeat an action.
 
-Hosted interactive Codex/Claude turns receive a 30-minute default deadline and
+Hosted interactive Codex, Claude, and Copilot turns receive a 30-minute default deadline and
 a shared 100-action budget for Nabsun tools. Explicit workflow budgets are
 capped at five minutes and at most 100 actions. Configured agent-step and
 context limits still apply. Ordinary interactive CLI turns do not receive an
@@ -154,7 +159,7 @@ are write. Trust the server before enabling it.
 
 Providers normalize streaming text, reasoning, tool calls, usage, and stop events.
 Adapters support Anthropic, OpenAI, Ollama, optional local AI, and delegated
-Codex/Claude Code agents.
+Codex, Claude Code, and GitHub Copilot.
 
 The local adapter starts the included `llama-server` lazily, reuses it across
 turns, and stops it on shutdown. It serves a verified, app-managed Qwen3 1.7B
@@ -162,11 +167,23 @@ GGUF model over authenticated loopback. A first-run manager downloads, resumes,
 verifies, and removes those optional weights. Legacy bundled and custom model
 paths retain priority for compatibility; model and engine paths remain configurable.
 
-CLI providers delegate their internal loop and expose Nabsun through MCP.
+Codex and Claude Code delegate their internal loop and expose Nabsun through MCP.
 Prompts travel over stdin. Launcher resolution supports native binaries, npm
 shims, and Unix symlinks without passing user prompts through a shell.
 Codex turns replay bounded conversation context; CLI tool calls still enter
 Nabsun's approval path.
+
+The Codex browser MCP server is optional at CLI startup. If Codex reports
+that the Nabsun server failed to start but the turn succeeds, the provider
+emits a notice with a shortcut to Assistants. Text-only chat can continue
+while browser controls are unavailable. A failed CLI turn still surfaces an
+error.
+
+In-app Codex turns use a dedicated `nabsun_internal` MCP server name. The
+child CLI invocation disables the external `nabsun` entry so its saved
+configuration cannot override the active chat's bridge credentials. This
+does not edit the user's saved Codex configuration.
+
 Each hosted CLI stream gets an opaque browser capability bound to the real chat
 run, instead of selecting a run using a client-supplied id. Delegated browser
 actions share approval, auditing and per-action transcript persistence. Completion,
@@ -294,11 +311,50 @@ retryable. Existing-profile migration marks the new first-use screen as not
 required without claiming acceptance. The workspace prevents Escape/close from
 dismissing an unaccepted first-use screen; exiting the application is available.
 
+Onboarding offers ChatGPT, Claude, GitHub Copilot, local AI, company-hosted AI, and browsing
+without setup. The company AI choice opens connection guidance under Assistant
+choice without changing the active provider. Company endpoints use the existing
+OpenAI-compatible API and Ollama adapters. The local model download is optional
+and verified before use. Its setup and Settings copy describe the performance
+tradeoff without treating a fixed hardware specification as a requirement.
+
+GitHub Copilot uses the Copilot SDK and GitHub device sign-in. Nabsun remembers
+the selected account ID in its profile, while the SDK manages credentials.
+Copilot sessions offer only the current Nabsun tool list. Each invocation
+returns to the same host approval and action policy used by chat, and the
+session is closed after the turn. Assistant choice in Settings shows the
+configured provider and model.
+
 Settings, chats, history, bookmarks, and plugins live under the application
 profile. API keys use Electron `safeStorage`; without secure storage they stay
 in memory. Password saving requires secure storage and autofill matches the
 complete origin. Optional `soul.md` context is restricted to local providers
 by default. See [Security](SECURITY.md) for details.
+
+## Feedback and crash reporting
+
+**Help → Send feedback** and the link under **About Nabsun** open the feedback
+category inside Settings. The main process validates the category and field
+lengths and submits the message and optional reply email to
+`https://nabsun.com/api/feedback`. The desktop form starts with app version
+and operating system selected. The main process adds these fields only when
+the checkbox is selected at submission. The form keeps the draft if delivery
+cannot be confirmed. The website form uses the same endpoint.
+
+**Help → Automatic crash reports** stores an explicit opt-in in the local
+profile. With consent enabled, the Electron main process sends the app
+version, platform, and reason when a renderer crashes, runs out of memory, or
+exits abnormally. It attempts at most one submission per minute, with a
+five-second timeout and no retry queue. Reports omit memory dumps, URLs, files,
+and chat content. This hook does not cover main-process crashes. Turning off
+consent stops future submissions.
+
+The HTTPS function in the website repository validates submissions and writes
+accepted reports to the private Firestore `desktopFeedback` collection.
+Feedback and crash reports have separate daily quotas. Records are eligible
+for automatic deletion after 90 days. The desktop app and web form do not
+have direct database access. See the [privacy notice](PRIVACY.md) for what
+users share.
 
 ## Source map
 

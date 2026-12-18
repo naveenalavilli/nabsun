@@ -1,10 +1,24 @@
-import type { Settings } from './types';
+import type { ProviderId, Settings } from './types';
+
+export const ASSISTANT_ACCOUNT_NAMES: Partial<Record<ProviderId, string>> = {
+  'codex-cli': 'ChatGPT',
+  'claude-cli': 'Claude',
+  'copilot-cli': 'GitHub Copilot',
+};
+
+export function assistantSelection(settings: Pick<Settings, 'provider' | 'models'>): string {
+  const provider = settings.provider;
+  const names = { local: 'Local AI', openai: 'OpenAI-compatible API', anthropic: 'Claude API', ollama: 'Ollama' };
+  const name = ASSISTANT_ACCOUNT_NAMES[provider] ?? names[provider as keyof typeof names] ?? provider;
+  const model = settings.models[provider]?.trim();
+  return `${name} · ${model || (provider === 'copilot-cli' ? 'Copilot chooses the model' : 'Default model')}`;
+}
 
 export type AssistantApprovalMode = 'ask' | 'automatic' | 'full';
 export const APPROVAL_MODES = {
-  ask: { label: 'Ask for approval', description: 'Read pages automatically. Ask before changing pages or files.' },
-  automatic: { label: 'Approve routine actions', description: 'Allow routine actions on the first site in each task. Ask for uploads, page scripts, file changes, and other sites.' },
-  full: { label: 'Full access', description: 'Run assistant tools without approval prompts. Built-in file tools still need a folder you connect.' },
+  ask: { label: 'Ask for approval', chip: 'Ask me before acting', description: 'The assistant can read pages. It asks before taking actions like clicking, typing, or changing files.' },
+  automatic: { label: 'Approve routine actions', chip: 'Allow routine actions', description: 'Let the assistant click and type on the first site in a task. It still asks before uploads, scripts, file changes, or actions on other sites.' },
+  full: { label: 'Full access', chip: 'Act without asking', description: 'Let the assistant act without asking. Nabsun’s file tools can only use folders you share.' },
 } as const;
 
 export function approvalMode(settings: Pick<Settings, 'autoApprove' | 'approvalMode'>): AssistantApprovalMode {

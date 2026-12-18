@@ -6,8 +6,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { app, ipcMain, session } from 'electron';
+import { app, ipcMain, protocol, session } from 'electron';
 import { AppWindow } from '../main/appWindow';
+import { registerInternalProtocol } from '../main/internalPages';
 import { SettingsStore, SecretStore } from '../main/store';
 import { HistoryStore } from '../main/history';
 import { SessionStore } from '../main/ai/sessions';
@@ -32,6 +33,7 @@ import { LocalModelDownload } from '../main/localModelDownload';
 process.env.ELECTRON_DISABLE_SECURITY_WARNINGS = 'true';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nabsun-assistant-test-'));
 app.setPath('userData', tmp);
+protocol.registerSchemesAsPrivileged([{ scheme: 'nabsun', privileges: { standard: true, secure: true } }]);
 // Keep the test process alive long enough to observe callbacks after closure.
 app.on('window-all-closed', () => {});
 const delay = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -262,8 +264,21 @@ async function main() {
     win.tabs.pageDevTools('toggle');
     await until(() => !browserTab.wc.isDevToolsOpened());
     console.log('PASS page DevTools opens docked, toggles from familiar shortcuts, and supports a separate window');
+    registerInternalProtocol(session.fromPartition('persist:nabsun'), () => ({}));
     await win.assistant.webContents.executeJavaScript('document.querySelector("#settings-btn").click()');
     await until(() => win.shell.webContents.executeJavaScript('!!document.querySelector("#settings-overview")'));
+    await until(() => /^nabsun:\/\/settings\/?$/.test(win.tabs.active?.url ?? ''));
+    const settingsTab = win.tabs.active!;
+    assert.notEqual(settingsTab.id, browserTab.id);
+    const signInTab = win.tabs.create('about:blank', { background: true });
+    assert.equal(win.tabs.activeTabId, settingsTab.id, 'the background sign-in tab keeps Settings selected');
+    await win.shell.webContents.executeJavaScript(`window.nabsun.tabs.activate(${JSON.stringify(signInTab.id)})`);
+    await until(() => signInTab.view.getVisible());
+    await win.shell.webContents.executeJavaScript(`window.nabsun.tabs.activate(${JSON.stringify(settingsTab.id)})`);
+    await until(() => win.shell.webContents.executeJavaScript('document.querySelector("#view-settings").classList.contains("active")'));
+    assert.equal(win.tabs.activeTabId, settingsTab.id);
+    win.tabs.close(signInTab.id);
+    console.log('PASS Settings has its own tab and returns after switching to another tab');
     assert.equal(browserTab.view.getVisible(), false, 'native page is hidden behind settings');
     assert.equal(win.assistant.view.getVisible(), false, 'attached assistant does not cover settings');
     const settingsUI = () => win.shell.webContents;
@@ -274,7 +289,7 @@ async function main() {
       return { width: root.getBoundingClientRect().width, window: innerWidth, categories: rail.querySelectorAll('button').length, cards: cards.length };
     })()`);
     assert.equal(layout.width, layout.window, 'settings uses the full browser content width');
-    assert.equal(layout.categories, 8);
+    assert.equal(layout.categories, 11);
     assert.equal(layout.cards, 2, 'getting started keeps only the two essential choices');
     win.send(CH.overlayCommand, { command: 'open-clear-data' });
     await until(() => settingsUI().executeJavaScript('!document.querySelector("#settings-browsing")?.hidden'));
@@ -285,13 +300,14 @@ async function main() {
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
     })()`);
     assert.equal(await settingsUI().executeJavaScript('document.querySelector("#settings-assistant").hidden'), false);
-    const thinkingBefore = settings.get().extendedThinking;
-    await settingsUI().executeJavaScript('document.querySelector("#settings-assistant input[role=switch]").focus()');
+    const visionBefore = settings.get().vision;
+    const screenshotSwitch = '#settings-assistant [aria-label="Let the assistant see screenshots"]';
+    await settingsUI().executeJavaScript(`document.querySelector(${JSON.stringify(screenshotSwitch)}).focus()`);
     settingsUI().sendInputEvent({ type: 'keyDown', keyCode: 'Space' });
     settingsUI().sendInputEvent({ type: 'keyUp', keyCode: 'Space' });
-    await until(() => settings.get().extendedThinking !== thinkingBefore);
-    assert.equal(await settingsUI().executeJavaScript('getComputedStyle(document.querySelector("#settings-assistant input[role=switch]")).appearance'), 'none');
-    settings.set({ extendedThinking: thinkingBefore });
+    await until(() => settings.get().vision !== visionBefore);
+    assert.equal(await settingsUI().executeJavaScript(`getComputedStyle(document.querySelector(${JSON.stringify(screenshotSwitch)})).appearance`), 'none');
+    settings.set({ vision: visionBefore });
     console.log('PASS styled settings switches remain keyboard operable and persist changes');
     await settingsUI().executeJavaScript(`(() => {
       const input = document.querySelector('.settings-rail input');
@@ -362,10 +378,70 @@ async function main() {
       const status = document.querySelector('#settings-overview [role="status"]');
       return status.textContent.includes('Setup needed') && !/anthropic|claude/i.test(status.textContent);
     })()`), true, 'readiness explains missing setup without exposing a provider name');
+    win.send(CH.overlayCommand, { command: 'reveal-settings', arg: 'about' });
+    await until(() => settingsUI().executeJavaScript('document.querySelector(\'#settings-about\')?.hidden === false'));
+    assert.equal(await settingsUI().executeJavaScript(`(() => {
+      const panel = document.querySelector('#settings-about');
+      const nav = document.querySelector('[aria-controls="settings-about"]');
+      return nav.getAttribute('aria-current') === 'page' &&
+        panel.querySelector('.about-version').textContent.startsWith('Version ') &&
+        panel.querySelector('.about-icon')?.naturalWidth > 0 &&
+        panel.textContent.includes('Help & debugging');
+    })()`), true, 'About Nabsun opens in Settings with a version and a diagnostics entry');
+    const tabCountBeforeDiagnostics = win.tabs.all.length;
+    await settingsUI().executeJavaScript('document.querySelector("#settings-about summary").click()');
+    await until(() => settingsUI().executeJavaScript('document.querySelector("#settings-about .about-diagnostics dt")?.textContent === "Chromium"'));
+    assert.equal(win.tabs.all.length, tabCountBeforeDiagnostics, 'technical details stay inside Settings');
+    await settingsUI().executeJavaScript(`[...document.querySelectorAll('#settings-about button')].find(button => button.textContent === 'View assistant activity').click()`);
+    await until(() => settingsUI().executeJavaScript(`!document.querySelector('#settings-activity').hidden && document.querySelector('.settings-activity').textContent.includes('Journal integrity verified.')`));
+    await settingsUI().executeJavaScript(`document.querySelector('#settings-activity button').click()`);
+    await settingsUI().executeJavaScript(`[...document.querySelectorAll('#settings-about button')].find(button => button.textContent === 'Send feedback').click()`);
+    assert.equal(await settingsUI().executeJavaScript(`(() => {
+      const feedback = document.querySelector('#settings-feedback');
+      const diagnostics = feedback.querySelector('[aria-label="Include app version and operating system"]');
+      const lastCategory = [...document.querySelectorAll('.settings-rail button')].at(-1);
+      return !feedback.hidden && feedback.querySelector('input[type=email]')?.maxLength === 254 &&
+        diagnostics.checked && lastCategory.textContent === 'About Nabsun';
+    })()`), true);
+    const fetchBeforeFeedback = globalThis.fetch;
+    const submittedFeedback: unknown[] = [];
+    globalThis.fetch = async (url, init) => {
+      if (String(url) !== 'https://nabsun.com/api/feedback') return fetchBeforeFeedback(url, init);
+      submittedFeedback.push(JSON.parse(String(init?.body)));
+      return Response.json({ ok: submittedFeedback.length > 1 });
+    };
+    try {
+      await settingsUI().executeJavaScript(`(() => {
+        const form = document.querySelector('#settings-feedback form');
+        const message = form.querySelector('textarea');
+        message.value = 'Fixture feedback';
+        message.dispatchEvent(new Event('input'));
+        form.requestSubmit();
+      })()`);
+      await until(() => settingsUI().executeJavaScript(`document.querySelector('#settings-feedback [role=status]').textContent.includes('confirm delivery')`));
+      assert.equal(await settingsUI().executeJavaScript(`document.querySelector('#settings-feedback textarea').value`), 'Fixture feedback');
+      assert.deepEqual(submittedFeedback[0], {
+        category: 'bug', message: 'Fixture feedback', email: '',
+        diagnostics: { version: app.getVersion(), platform: process.platform },
+      });
+      await settingsUI().executeJavaScript(`(() => {
+        const form = document.querySelector('#settings-feedback form');
+        form.querySelector('input[type=checkbox]').click();
+        form.requestSubmit();
+      })()`);
+      await until(() => settingsUI().executeJavaScript(`document.querySelector('#settings-feedback [role=status]').textContent.includes('was sent')`));
+      assert.deepEqual(submittedFeedback[1], { category: 'bug', message: 'Fixture feedback', email: '' });
+      assert.equal(await settingsUI().executeJavaScript(`document.querySelector('#settings-feedback textarea').value`), '');
+    } finally {
+      globalThis.fetch = fetchBeforeFeedback;
+    }
+    await settingsUI().executeJavaScript(`document.querySelector('#settings-feedback button').click()`);
+    assert.equal(await settingsUI().executeJavaScript(`document.querySelector('#settings-about').hidden`), false);
+    assert.equal(win.tabs.all.length, tabCountBeforeDiagnostics, 'activity and feedback stay inside Settings');
     await settingsUI().executeJavaScript(`(() => {
       const body = document.querySelector('#settings-body');
       body.dispatchEvent(new CustomEvent('settings:reveal', { detail: 'assistant' }));
-      const access = [...body.querySelectorAll('summary')].find(summary => summary.textContent === 'What can the assistant access?');
+      const access = [...body.querySelectorAll('summary')].find(summary => summary.textContent === 'Shared folders and chat permissions');
       access.click();
     })()`);
     await until(() => settingsUI().executeJavaScript(`[...document.querySelectorAll('#settings-assistant select option')].some(option => option.textContent === 'Choose a chat')`));
@@ -386,17 +462,17 @@ async function main() {
       bookmark.click();
       return rearmed && button.textContent === 'Clear now';
     })()`), true, 'changing categories requires fresh confirmation before clearing data');
-    win.openWorkspace(null);
+    win.closeWorkspace();
     await until(() => settingsUI().executeJavaScript('document.querySelector("#workspace").hidden'));
     await win.assistant.webContents.executeJavaScript('document.querySelector("#assistants-btn").click()');
     await until(() => settingsUI().executeJavaScript(`(() => {
       const panel=document.querySelector('#settings-model');
-      return !document.querySelector('#workspace').hidden && panel && !panel.hidden && document.activeElement?.id==='assistant-provider';
+      return !document.querySelector('#workspace').hidden && panel && !panel.hidden && document.activeElement?.id==='assistant-choice-settings';
     })()`));
     await until(() => settingsUI().executeJavaScript('document.querySelector(".assistant-connections")?.textContent.includes("Account connections")'));
     assert.equal(await settingsUI().executeJavaScript('document.querySelector("#view-assistants") === null'), true, 'assistant management has no duplicate sidebar page');
     fs.writeFileSync(path.join(artifacts, 'settings-assistant-choice.png'), (await settingsUI().capturePage()).toPNG());
-    win.openWorkspace(null); win.toggleSidebar(true);
+    win.closeWorkspace(); win.toggleSidebar(true);
     await until(() => win.assistant.view.getVisible());
     console.log('PASS Choose assistant opens the focused full Settings category with account connections');
     await win.assistant.webContents.executeJavaScript('document.querySelector("#prompt").value="Existing draft";document.querySelector("#voice-toggle").click()');
@@ -484,12 +560,11 @@ async function main() {
     await win.assistant.webContents.executeJavaScript('document.querySelector(".starter-tour").click()');
     await until(() => win.shell.webContents.executeJavaScript('document.querySelector("#view-onboarding").classList.contains("active")'));
     await win.shell.webContents.executeJavaScript('document.querySelector("[data-model-action=skip]").click()');
-    await until(() => !win.state.sidebarOpen);
-    assert.equal(await win.shell.webContents.executeJavaScript('document.querySelector("#workspace").hidden'), true);
-    assert.equal(settings.get().provider, 'anthropic', 'browsing without the assistant preserves the selected provider');
-    win.toggleSidebar(true);
+    await until(() => win.shell.webContents.executeJavaScript('document.querySelector("#workspace").hidden'));
+    assert.equal(win.state.sidebarOpen, true);
+    assert.equal(settings.get().provider, 'anthropic', 'skipping setup preserves the selected provider');
     await until(() => win.assistant.isVisible());
-    console.log('PASS first-use examples require Send and browse-only setup leaves the assistant closed');
+    console.log('PASS first-use examples require Send and the assistant stays open after skipping setup');
     await win.assistant.webContents.executeJavaScript('document.querySelector(".starter-tour").click()');
     await until(() => win.shell.webContents.executeJavaScript('document.querySelector("#view-onboarding").classList.contains("active")'));
     const draft = await win.shell.webContents.executeJavaScript(`(() => {
@@ -606,6 +681,19 @@ async function main() {
     console.log('PASS folder button opens chat-bound access, shows read-only mode and location, cancellation adds nothing, and Disconnect revokes it');
 
     const permissionSession=fs.readdirSync(path.join(tmp,'sessions')).find(name=>name.endsWith('.json'))!.slice(0,-5);
+    for (const [raw, expected] of [
+      ['Ollama request failed (404). Is the server running at http://127.0.0.1:11434? {"error":"model llama3.1 not found"}', 'isn’t installed on your Ollama server'],
+      ['Codex (CLI) exited with code 1.\nError: Not logged in. Run codex login or set CODEX_API_KEY.', 'Sign in to your ChatGPT account again'],
+    ]) {
+      win.send(CH.agentEvent, { type: 'error', sessionId: permissionSession, message: raw });
+      await until(() => win.assistant.webContents.executeJavaScript(
+        `document.querySelector('#transcript').textContent.includes(${JSON.stringify(expected)})`,
+      ));
+    }
+    assert.equal(await win.assistant.webContents.executeJavaScript(
+      `[...document.querySelectorAll('#transcript button')].filter(button => button.textContent === 'Open Assistant choice').length`,
+    ), 2);
+    console.log('PASS provider errors explain what to do and link to Assistant choice');
     const evaluate=defineTool({name:'browser_evaluate',description:'permission fixture',risk:'dangerous',properties:{}},async()=> 'ok');
     approvals.setEmitter(req=>win.send(CH.agentApprovalRequest,req));
     const requestPermission=()=>approvals.request(evaluate,{script:'document.title'},new AbortController().signal,{sessionId:permissionSession,origin:'https://fixture.example'});
@@ -645,7 +733,7 @@ async function main() {
     await win.assistant.webContents.executeJavaScript('window.nabsun.settings.set({approvalMode:"ask"})');
     assert.equal(settings.get().autoApprove.dangerous, false);
     assert.equal(approvals.grantsForSession(permissionSession).length, 0);
-    assert.equal(await win.assistant.webContents.executeJavaScript('document.querySelector("#approval-mode-button").textContent'), 'Ask for approval');
+    assert.equal(await win.assistant.webContents.executeJavaScript('document.querySelector("#approval-mode-button").textContent'), 'Ask me before acting');
     await win.assistant.webContents.executeJavaScript('document.querySelector("#approval-mode-button").click()');
     await until(()=>win.shell.webContents.executeJavaScript(`(() => {
       const panel=document.querySelector('#settings-assistant');
@@ -657,7 +745,7 @@ async function main() {
       return {mode:selected.dataset.approvalMode, focused:document.activeElement===selected};
     })()`);
     assert.deepEqual(approvalRoute, {mode:'ask',focused:true});
-    win.openWorkspace(null); win.toggleSidebar(true);
+    win.closeWorkspace(); win.toggleSidebar(true);
     console.log('PASS session permissions work and the approval chip opens the focused Assistant & permissions setting');
 
     const submitPrompt = (text: string) => win.assistant.webContents.executeJavaScript(`document.querySelector('#prompt').value = ${JSON.stringify(text)}; document.querySelector('#attach-page').checked = false; document.querySelector('#send').click()`);

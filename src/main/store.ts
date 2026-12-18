@@ -93,6 +93,7 @@ export const DEFAULT_SETTINGS: Settings = {
     // CLI backends pick their own default; blank means "whatever it is set to".
     'claude-cli': '',
     'codex-cli': '',
+    'copilot-cli': '',
   },
   baseUrls: {
     anthropic: 'https://api.anthropic.com',
@@ -272,6 +273,7 @@ const ENV_KEYS: Record<ProviderId, string[]> = {
   // The CLI backends authenticate themselves; Nabsun never sees a key.
   'claude-cli': [],
   'codex-cli': [],
+  'copilot-cli': [],
 };
 
 /**

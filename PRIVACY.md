@@ -1,6 +1,6 @@
 # Privacy notice
 
-Updated November 14, 2026. Applies to the Nabsun desktop browser and identifies
+Updated December 16, 2026. Applies to the Nabsun desktop browser and identifies
 the separate website's data handling. Nabsun is maintained by Naveen Alavilli.
 Questions: code@naveenalavilli.dev. Do not send passwords or private files in a
 public issue.
@@ -18,13 +18,18 @@ has no product analytics. The browser and optional integrations may still connec
 
 ## Feedback and crash reports
 
-Use Help → Send feedback to send a category, message, optional reply email,
-and, if selected, the app version and operating system. Automatic crash
+Use Settings → Send feedback to send a category, message, and optional reply
+email. The desktop form includes the app version and operating system by
+default. Uncheck the box before sending to omit those details. Automatic crash
 reporting is off by default. If you turn it on in Help, Nabsun sends the
 app version, operating system, and reason for qualifying renderer crashes.
 These reports omit memory dumps, URLs, files, and chat content. You can
 turn off future reports from the same menu.
 Reports are stored in a restricted Firestore collection and expire after 90 days.
+
+After a Local AI download fails, **Send download report** shares the failure
+stage, error code, app version, and operating system. Nabsun sends this report
+only when you select that button.
 
 ## Websites and routine connections
 
@@ -42,8 +47,9 @@ content-delivery hosts. Nabsun verifies the pinned file before making it availab
 
 ## Optional online assistants
 
-Choosing Claude, OpenAI/Codex or another remote endpoint sends requests to that
-service. These may include your message, conversation context, tab information,
+Choosing Claude, OpenAI/Codex, GitHub Copilot, or another remote endpoint sends requests to that
+service. If you configure your company's endpoint, the assistant sends model
+requests there. These may include your message, conversation context, tab information,
 attached page text, images, files, saved notes if enabled, and tool results needed
 for the task. A locally installed agent CLI can still use a cloud model. File
 access approval controls which files Nabsun can access; it does not guarantee
@@ -54,6 +60,10 @@ Nabsun does not promise that remote requests have zero retention, zero training,
 or complete automatic redaction. To keep model inference local, use the downloaded
 local model or an independently verified local endpoint and avoid remote tools.
 Changing providers or disconnecting a folder does not recall data already sent.
+
+GitHub Copilot sign-in uses a GitHub device code. The Copilot runtime stores
+credentials through the system credential store, and Nabsun saves the selected
+account ID in its local profile.
 
 ## Integrations and sharing
 

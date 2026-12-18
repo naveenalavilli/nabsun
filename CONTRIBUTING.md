@@ -50,6 +50,10 @@ need link and command checks, not the application test suite.
 Claude Code installers and checks their authentication interfaces. It requires
 network access and changes installed CLIs; it does not start OAuth or sign out.
 Live provider tests are opt-in and may use account quota.
+Run `npm run verify:copilot` to check the embedded Copilot runtime and its
+Nabsun tool allowlist without signing in or using account quota.
+After packaging, run `npm run verify:copilot -- --packaged=<resources-directory>`
+to exercise the SDK and native runtime from the built app.
 
 ## Code conventions
 

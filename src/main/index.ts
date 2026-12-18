@@ -20,6 +20,7 @@ import { QuestionManager } from './ai/questions';
 import type { Provider } from './ai/provider';
 import { AnthropicProvider } from './ai/providers/anthropic';
 import { ClaudeCodeProvider, CodexProvider } from './ai/providers/cli';
+import { CopilotProvider } from './ai/providers/copilot';
 import { LocalProvider, bundledPaths } from './ai/providers/local';
 import { OllamaProvider } from './ai/providers/ollama';
 import { OpenAIProvider } from './ai/providers/openai';
@@ -121,15 +122,17 @@ async function boot() {
   const downloads = new DownloadManager();
   const passwords = new PasswordStore();
   const extensions = new ChromeExtensionManager(() => settings.get().chromeExtensions.map(entry=>settings.get().integrationControls?.extensions===false?{...entry,enabled:false}:entry));
+  const emitAccount: ConstructorParameters<typeof CliAccountManager>[1] = event => {
+    if (event.done && event.ok) {
+      settings.set({ provider: event.provider });
+      win.applySettings(settings.get());
+    }
+    win.send(CH.acctEvent, event);
+  };
+  const copilot = new CopilotProvider(path.join(userDataPath, 'copilot'), emitAccount);
   const accounts = new CliAccountManager(
     (id) => (id === 'claude-cli' || id === 'codex-cli' ? settings.get().cliPaths[id] : ''),
-    (event) => {
-      if (event.done && event.ok) {
-        settings.set({ provider: event.provider });
-        win.applySettings(settings.get());
-      }
-      win.send(CH.acctEvent, event);
-    },
+    emitAccount,
     undefined,
     undefined,
     (id, executable) => settings.set({ cliPaths: { ...settings.get().cliPaths, [id]: executable } }),
@@ -239,6 +242,7 @@ async function boot() {
     ['ollama', new OllamaProvider(() => settings.get().baseUrls.ollama)],
     ['claude-cli', new ClaudeCodeProvider(bridgeInfo, () => settings.get().cliPaths['claude-cli'])],
     ['codex-cli', new CodexProvider(bridgeInfo, () => settings.get().cliPaths['codex-cli'])],
+    ['copilot-cli', copilot],
   ]);
 
   const win = new AppWindow(settings, history);
@@ -371,7 +375,7 @@ async function boot() {
       PLATFORM: process.platform,
       ARCH: process.arch,
       PROVIDER: config.provider,
-      MODEL: config.models[config.provider] ?? '(not set)',
+      MODEL: config.models[config.provider]?.trim() || 'Assistant default',
       TOOL_COUNT: String(agent.toolSpecs().length),
       PLUGIN_COUNT: String(plugins.status().filter((p) => p.loaded).length),
       MCP_COUNT: String(mcp.status(config.mcpServers).filter((m) => m.connected).length),
@@ -512,7 +516,12 @@ async function boot() {
     win.window.focus();
   });
 
-  app.on('before-quit', () => {
+  let copilotShutdown: Promise<void> | undefined;
+  let readyToQuit = false;
+  app.on('before-quit', event => {
+    if (readyToQuit) return;
+    event.preventDefault();
+    if (copilotShutdown) return;
     accounts.cancelAll();
     agent.abortAll();
     approvals.denyAll();
@@ -526,6 +535,15 @@ async function boot() {
     bridge.stop();
     void mcp.shutdown();
     plugins.shutdown();
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    copilotShutdown = Promise.race([
+      copilot.close().catch(() => {}),
+      new Promise<void>(resolve => { timeout = setTimeout(resolve, 3_000); }),
+    ]).finally(() => {
+      clearTimeout(timeout);
+      readyToQuit = true;
+      app.quit();
+    });
   });
 }
 
@@ -808,11 +826,13 @@ function buildMenu(deps: IpcDeps) {
     {
       label: 'Help',
       submenu: [
-        { label: 'About Nabsun', click: () => deps.win.tabs.create('nabsun://about') },
+        { label: 'About Nabsun', click: () => {
+          deps.win.openWorkspace('settings');
+          deps.win.send(CH.overlayCommand, { command: 'reveal-settings', arg: 'about' });
+        } },
         { label: 'Send feedback', click: () => {
-          const url = new URL('https://nabsun.com/feedback');
-          url.hash = new URLSearchParams({ version: app.getVersion(), platform: process.platform }).toString();
-          deps.win.tabs.create(url.toString());
+          deps.win.openWorkspace('settings');
+          deps.win.send(CH.overlayCommand, { command: 'reveal-settings', arg: 'feedback' });
         } },
         { label: 'Automatic crash reports…', click: () => void toggleCrashReporting() },
         { type: 'separator' },

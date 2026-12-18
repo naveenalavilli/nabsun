@@ -1,3 +1,4 @@
+import { errorMessage } from './errorMessage';
 /** Access is granted by the native picker, never by renderer-supplied paths. */
 export class LocalFoldersView {
   private button = document.querySelector<HTMLButtonElement>('#choose-local-folder')!;
@@ -20,7 +21,7 @@ export class LocalFoldersView {
       if (!folder && scope === this.session()) this.status.textContent = 'No new folder access was added.';
       await this.refresh(false);
     } catch (error) {
-      if (scope === this.session()) this.status.textContent = error instanceof Error ? error.message : 'Could not connect the folder. Try again.';
+      if (scope === this.session()) this.status.textContent = errorMessage(error, 'Could not connect the folder. Check that it is available and try again.');
     } finally { this.button.disabled = false; }
   }
   async refresh(clearStatus = true) {

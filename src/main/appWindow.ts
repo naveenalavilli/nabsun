@@ -14,6 +14,8 @@ const BOOKMARK_BAR_H = 34;
 const INFO_BAR_H = 46;
 const MIN_SIDEBAR = 300;
 const MAX_SIDEBAR_RATIO = 0.6;
+const SETTINGS_URL = 'nabsun://settings';
+const isSettingsUrl = (url: string) => url === SETTINGS_URL || url === SETTINGS_URL + '/';
 
 /** One renderer moves between hosts, preserving live chat and approval state. */
 class AssistantWindow extends BaseWindow {
@@ -50,7 +52,15 @@ export class AppWindow {
   private disposed = false;
   private lastWindowState: WindowState | null = null;
   private lastContentRect = { x: 0, y: 0, width: 0, height: 0 };
-  private readonly onTabsUpdated = () => this.pushState();
+  private readonly onTabsUpdated = () => {
+    const active = this.tabs.active;
+    const settingsTab = active && (isSettingsUrl(active.url) || (!active.url && active.id === this.pendingSettingsTabId));
+    if (settingsTab && this.workspaceName === null) this.showWorkspace('settings');
+    else if (!settingsTab && this.workspaceName === 'settings') this.showWorkspace(null);
+    else this.pushState();
+  };
+  private pendingSettingsTabId?: string;
+  private settingsReturnTabId?: string;
   private workspaceName: 'settings' | 'onboarding' | 'workflows' | 'activity' | null = null;
   private workspaceOpen = false;
   private sidebarOpen: boolean;
@@ -252,6 +262,34 @@ export class AppWindow {
 
   openWorkspace(name: 'settings' | 'onboarding' | 'workflows' | 'activity' | null) {
     if (this.disposed || this.window.isDestroyed()) return;
+    if (name === 'settings') {
+      const previous = this.tabs.active;
+      const tab = this.tabs.all.find(tab => isSettingsUrl(tab.url) || (!tab.url && tab.id === this.pendingSettingsTabId))
+        ?? this.tabs.create(SETTINGS_URL, { background: true });
+      if (!tab.url) this.pendingSettingsTabId = tab.id;
+      if (previous && previous.id !== tab.id) this.settingsReturnTabId = previous.id;
+      if (this.tabs.activeTabId !== tab.id) this.tabs.activate(tab.id, false);
+      if (this.workspaceName === 'settings') return;
+    }
+    this.showWorkspace(name);
+  }
+
+  closeWorkspace() {
+    const active = this.tabs.active;
+    if (!active || (!isSettingsUrl(active.url) && (active.url || active.id !== this.pendingSettingsTabId))) {
+      this.showWorkspace(null);
+      return;
+    }
+    const previous = this.settingsReturnTabId && this.tabs.byId(this.settingsReturnTabId);
+    const browserTab = previous && !isSettingsUrl(previous.url) ? previous
+      : this.tabs.all.find(tab => tab.id !== this.tabs.activeTabId && !isSettingsUrl(tab.url));
+    if (browserTab) this.tabs.activate(browserTab.id);
+    else this.tabs.create();
+    if (this.workspaceName) this.showWorkspace(null);
+  }
+
+  private showWorkspace(name: 'settings' | 'onboarding' | 'workflows' | 'activity' | null) {
+    if (this.disposed || this.window.isDestroyed()) return;
     this.workspaceName = name;
     this.workspaceOpen = name !== null;
     this.hideOverlay();
@@ -363,7 +401,7 @@ export class AppWindow {
 
   toggleSidebar(open?: boolean) {
     if (this.disposed || this.window.isDestroyed()) return;
-    if ((open ?? !this.sidebarOpen) && this.workspaceOpen) this.openWorkspace(null);
+    if ((open ?? !this.sidebarOpen) && this.workspaceOpen) this.closeWorkspace();
     this.sidebarOpen = open ?? !this.sidebarOpen;
     if (this.sidebarOpen && this.assistantReady) {
       if (this.assistantDetached) {

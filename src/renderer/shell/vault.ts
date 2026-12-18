@@ -63,7 +63,7 @@ export class BookmarksView {
 
     // The only visible way into the manager. The window is frameless, so the
     // menu holding "Bookmarks" is never drawn, and the ☆ in the toolbar saves
-    // rather than opens. Rendered before the early return so it is there even
+    // rather than opens. Rendered before the bookmarks so it is there even
     // when nothing is bookmarked yet — which is exactly when someone goes
     // looking for where bookmarks live.
     const manage = el('button', {
@@ -73,16 +73,6 @@ export class BookmarksView {
     });
     manage.addEventListener('click', () => this.openManager());
     this.bar.append(manage);
-
-    if (!onBar.length) {
-      this.bar.append(
-        el('span', {
-          className: 'bm-empty',
-          textContent: 'Bookmark a page with the ☆ or Ctrl+D and it appears here.',
-        }),
-      );
-      return;
-    }
 
     for (const bm of onBar) {
       const btn = el('button', { className: 'bm-item', title: `${bm.title}\n${bm.url}` });

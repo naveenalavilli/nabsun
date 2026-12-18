@@ -38,7 +38,7 @@ async function main() {
       if (settings.approvalMode !== 'automatic' || settings.autoApprove.dangerous || !settings.autoApprove.write) throw Error('Routine mode retained full access');
       choose('ask'); await view.approvalSave;
       if (settings.autoApprove.dangerous || settings.autoApprove.write || !settings.autoApprove.safe) throw Error('Ask mode lost revocation');
-      const display = [...document.querySelectorAll('.check')].find(row => row.textContent.includes('Show approval messages')).querySelector('input');
+      const display = [...document.querySelectorAll('.check')].find(row => row.textContent.includes('Show approved actions in chat')).querySelector('input');
       if (display.checked) throw Error('Approval messages should default to hidden');
       display.checked = true; display.dispatchEvent(new Event('change'));
       await new Promise(r => setTimeout(r, 30));
