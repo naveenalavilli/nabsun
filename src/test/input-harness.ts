@@ -31,7 +31,7 @@ async function main() {
   const history = new HistoryStore(),
     approvals = new ApprovalManager(settings),
     window = new BaseWindow({ width: 1100, height: 800, show: false });
-  window.showInactive();
+  window.show();
   const tabs = new TabManager({
     window,
     history,
@@ -57,7 +57,13 @@ async function main() {
       `http://127.0.0.1:${(server.address() as { port: number }).port}`,
     );
     await tabs.waitForSettled(tab, 5000);
-    await delay(100);
+    window.focus();
+    tab.wc.focus();
+    const focusDeadline = Date.now() + 5000;
+    while (!await tab.wc.executeJavaScript('document.hasFocus()')) {
+      if (Date.now() >= focusDeadline) throw new Error('The input test page did not receive keyboard focus.');
+      await delay(50);
+    }
     const refs = async () => {
       const snapshot = await tabs.callBridge<PageSnapshot>(
         tab,

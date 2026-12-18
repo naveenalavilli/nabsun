@@ -6,8 +6,8 @@ directories:
   output: release
   buildResources: build
 
-# Application code is bundled by esbuild, so node_modules is not shipped —
-# everything the app imports is already inside dist/.
+# Application code is bundled by esbuild. Copilot's native SDK and its
+# runtime dependencies must remain separately loadable.
 files:
   - dist/**/*
   - '!dist/test/**/*'
@@ -20,6 +20,13 @@ files:
   - PRIVACY.md
   - CODE_SIGNING.md
   - '!node_modules/**/*'
+  - node_modules/@microsoft/copilot-sdk/**/*
+  - node_modules/@microsoft/copilot-sdk-*/**/*
+  - node_modules/koffi/**/*
+  - node_modules/@koromix/**/*
+  - node_modules/lossless-json/**/*
+  - node_modules/vscode-jsonrpc/**/*
+  - node_modules/zod/**/*
 
 # The native engine and model notices ship with the app. The 1.28 GB weights
 # are deliberately omitted: first-run setup downloads the pinned, verified
@@ -41,6 +48,13 @@ asar: true
 # A child process cannot be spawned from inside an asar archive, and the MCP
 # server is spawned by the agent CLIs, so it ships unpacked.
 asarUnpack:
+  - node_modules/@microsoft/copilot-sdk/**
+  - node_modules/@microsoft/copilot-sdk-*/**
+  - node_modules/koffi/**
+  - node_modules/@koromix/**
+  - node_modules/lossless-json/**
+  - node_modules/vscode-jsonrpc/**
+  - node_modules/zod/**
   - dist/main/office-worker.js
   - dist/main/plugin-worker.js
   - dist/bin/**

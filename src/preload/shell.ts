@@ -127,6 +127,7 @@ const api: ShellApi = {
     get: () => ipcRenderer.invoke(CH.settingsGet),
     set: (patch) => ipcRenderer.invoke(CH.settingsSet, patch),
     credentialStatus: () => ipcRenderer.invoke(CH.credsStatus),
+    copilotModels: () => ipcRenderer.invoke(CH.copilotModels),
     setCredential: (provider, key) => ipcRenderer.invoke(CH.credsSet, provider, key),
     clearCredential: (provider) => ipcRenderer.invoke(CH.credsClear, provider),
   },

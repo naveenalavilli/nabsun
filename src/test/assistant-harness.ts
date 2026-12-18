@@ -6,8 +6,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { app, ipcMain, session } from 'electron';
+import { app, ipcMain, protocol, session } from 'electron';
 import { AppWindow } from '../main/appWindow';
+import { registerInternalProtocol } from '../main/internalPages';
 import { SettingsStore, SecretStore } from '../main/store';
 import { HistoryStore } from '../main/history';
 import { SessionStore } from '../main/ai/sessions';
@@ -32,6 +33,7 @@ import { LocalModelDownload } from '../main/localModelDownload';
 process.env.ELECTRON_DISABLE_SECURITY_WARNINGS = 'true';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nabsun-assistant-test-'));
 app.setPath('userData', tmp);
+protocol.registerSchemesAsPrivileged([{ scheme: 'nabsun', privileges: { standard: true, secure: true } }]);
 // Keep the test process alive long enough to observe callbacks after closure.
 app.on('window-all-closed', () => {});
 const delay = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -262,8 +264,21 @@ async function main() {
     win.tabs.pageDevTools('toggle');
     await until(() => !browserTab.wc.isDevToolsOpened());
     console.log('PASS page DevTools opens docked, toggles from familiar shortcuts, and supports a separate window');
+    registerInternalProtocol(session.fromPartition('persist:nabsun'), () => ({}));
     await win.assistant.webContents.executeJavaScript('document.querySelector("#settings-btn").click()');
     await until(() => win.shell.webContents.executeJavaScript('!!document.querySelector("#settings-overview")'));
+    await until(() => /^nabsun:\/\/settings\/?$/.test(win.tabs.active?.url ?? ''));
+    const settingsTab = win.tabs.active!;
+    assert.notEqual(settingsTab.id, browserTab.id);
+    const signInTab = win.tabs.create('about:blank', { background: true });
+    assert.equal(win.tabs.activeTabId, settingsTab.id, 'the background sign-in tab keeps Settings selected');
+    await win.shell.webContents.executeJavaScript(`window.nabsun.tabs.activate(${JSON.stringify(signInTab.id)})`);
+    await until(() => signInTab.view.getVisible());
+    await win.shell.webContents.executeJavaScript(`window.nabsun.tabs.activate(${JSON.stringify(settingsTab.id)})`);
+    await until(() => win.shell.webContents.executeJavaScript('document.querySelector("#view-settings").classList.contains("active")'));
+    assert.equal(win.tabs.activeTabId, settingsTab.id);
+    win.tabs.close(signInTab.id);
+    console.log('PASS Settings has its own tab and returns after switching to another tab');
     assert.equal(browserTab.view.getVisible(), false, 'native page is hidden behind settings');
     assert.equal(win.assistant.view.getVisible(), false, 'attached assistant does not cover settings');
     const settingsUI = () => win.shell.webContents;
@@ -447,7 +462,7 @@ async function main() {
       bookmark.click();
       return rearmed && button.textContent === 'Clear now';
     })()`), true, 'changing categories requires fresh confirmation before clearing data');
-    win.openWorkspace(null);
+    win.closeWorkspace();
     await until(() => settingsUI().executeJavaScript('document.querySelector("#workspace").hidden'));
     await win.assistant.webContents.executeJavaScript('document.querySelector("#assistants-btn").click()');
     await until(() => settingsUI().executeJavaScript(`(() => {
@@ -457,7 +472,7 @@ async function main() {
     await until(() => settingsUI().executeJavaScript('document.querySelector(".assistant-connections")?.textContent.includes("Account connections")'));
     assert.equal(await settingsUI().executeJavaScript('document.querySelector("#view-assistants") === null'), true, 'assistant management has no duplicate sidebar page');
     fs.writeFileSync(path.join(artifacts, 'settings-assistant-choice.png'), (await settingsUI().capturePage()).toPNG());
-    win.openWorkspace(null); win.toggleSidebar(true);
+    win.closeWorkspace(); win.toggleSidebar(true);
     await until(() => win.assistant.view.getVisible());
     console.log('PASS Choose assistant opens the focused full Settings category with account connections');
     await win.assistant.webContents.executeJavaScript('document.querySelector("#prompt").value="Existing draft";document.querySelector("#voice-toggle").click()');
@@ -730,7 +745,7 @@ async function main() {
       return {mode:selected.dataset.approvalMode, focused:document.activeElement===selected};
     })()`);
     assert.deepEqual(approvalRoute, {mode:'ask',focused:true});
-    win.openWorkspace(null); win.toggleSidebar(true);
+    win.closeWorkspace(); win.toggleSidebar(true);
     console.log('PASS session permissions work and the approval chip opens the focused Assistant & permissions setting');
 
     const submitPrompt = (text: string) => win.assistant.webContents.executeJavaScript(`document.querySelector('#prompt').value = ${JSON.stringify(text)}; document.querySelector('#attach-page').checked = false; document.querySelector('#send').click()`);

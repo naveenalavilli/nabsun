@@ -58,7 +58,7 @@ and using cloud assistants require internet access.
 
 Local AI works best for short, simple tasks. Responses may take longer on
 computers with less memory or a slower processor. You can start with your
-ChatGPT or Claude account, use a model hosted by your company, or just browse
+ChatGPT, Claude, or GitHub Copilot account, use a model hosted by your company, or just browse
 and choose an assistant later.
 
 Windows v1.0.6 builds are unsigned, and its Mac build uses ad-hoc signing without
@@ -76,7 +76,7 @@ identity or guarantee safety.
 ## Use the assistant
 
 1. Review the first-use acknowledgement, then choose how to use the assistant.
-   Sign in with ChatGPT or Claude, use your company's AI, download Local AI,
+   Sign in with ChatGPT, Claude, or GitHub Copilot, use your company's AI, download Local AI,
    or choose **Just browse** to skip assistant setup.
 2. Open a website. The assistant opens by default, even if you skip setup.
    Use the **Assistant** toolbar button to show or hide it. Choose **Use this page** when you
@@ -222,6 +222,14 @@ To use your existing **ChatGPT** or **Claude** account:
 3. Finish signing in and wait for the account to show as connected. Select
    **Try your first task** for a practice form and a draft you can edit before sending.
 
+If you already use **GitHub Copilot** in VS Code, choose **Sign in with GitHub
+Copilot** during setup or in **Settings → Assistant choice**. Copy the sign-in
+code, open the GitHub sign-in page, and use the GitHub account that has your
+Copilot subscription. Nabsun still handles browser actions and approvals.
+
+**Settings → Assistant choice** shows the selected provider and model. Pick a
+model from your GitHub Copilot account or let Copilot choose.
+
 Nabsun uses Codex for ChatGPT and Claude Code for Claude. It sets up the
 connection when needed and reuses existing sign-ins.
 No terminal commands, npm packages, or separate Node.js installation are required.
@@ -340,4 +348,4 @@ Windows production signing remains unfinished; see [Security](SECURITY.md).
 
 [Architecture](ARCHITECTURE.md) · [MIT license](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.md)
 
-Created by [Naveen Alavilli](https://github.com/naveenalavilli).
+Nabsun is patent pending. Created by [Naveen Alavilli](https://github.com/naveenalavilli).

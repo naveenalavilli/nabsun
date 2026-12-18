@@ -820,13 +820,14 @@ export class ChatView {
     const recovery = assistantRecoveryMessage(text, kind);
     el.className = needsLocalSetup || recovery ? 'notice muted' : kind === 'error' ? 'error-box' : 'notice muted';
     el.textContent = recovery ?? (needsLocalSetup
-      ? 'Set up an assistant to send messages. Connect your ChatGPT or Claude account, or explore the AI options for this computer.'
+      ? 'Set up an assistant to send messages. Connect an account you already use or explore the AI options for this computer.'
       : kind === 'error' ? errorMessage(new Error(text), 'The assistant could not finish this request. Review any completed actions before trying again.') : text);
-    if (recovery || needsLocalSetup || text.startsWith('Browser controls couldn’t start.')) {
+    const copilotIssue = kind === 'error' && text.startsWith('GitHub Copilot could not ');
+    if (recovery || needsLocalSetup || copilotIssue || text.startsWith('Browser controls couldn’t start.')) {
       const repair = document.createElement('button');
       repair.type = 'button';
       repair.className = 'ghost';
-      repair.textContent = recovery ? 'Open Assistant choice' : needsLocalSetup ? 'Set up assistant' : 'Open Assistants';
+      repair.textContent = recovery || copilotIssue ? 'Open Assistant choice' : needsLocalSetup ? 'Set up assistant' : 'Open Assistants';
       repair.addEventListener('click', () => window.nabsun.window.openWorkspace('settings', 'assistant-choice'));
       el.append(document.createElement('br'), repair);
     }

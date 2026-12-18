@@ -37,7 +37,7 @@ const nodeBundle = (entry, outfile) => ({
   platform: 'node',
   format: 'cjs',
   target: 'node22',
-  external: ['electron'],
+  external: ['electron', '@microsoft/copilot-sdk'],
 });
 
 const webBundle = (entry, outfile) => ({

@@ -8,9 +8,10 @@ const suggestions: Partial<Record<ProviderId, [string, string][]>> = {
   'claude-cli': [['sonnet', 'Sonnet'], ['opus', 'Opus'], ['haiku', 'Haiku']],
 };
 
-/** Shared by chat and Settings; edits only the selected provider's saved model. */
+/** Edits only the selected provider's saved model. */
 export function modelPicker(settings: Settings, changed: (next: Settings) => void): HTMLElement {
   const provider = settings.provider;
+  const copilot = provider === 'copilot-cli';
   const root = document.createElement('div');
   root.className = 'model-picker';
   const select = document.createElement('select');
@@ -19,10 +20,10 @@ export function modelPicker(settings: Settings, changed: (next: Settings) => voi
   control.className = 'model-select-control';
   control.append(select);
   const saved = settings.models[provider] || '';
-  const options = [['', 'Default (use CLI settings)'], ...(suggestions[provider] || [])];
+  const options = [['', copilot ? 'Let GitHub Copilot choose' : 'Default (use CLI settings)'], ...(suggestions[provider] || [])];
   if (saved && !options.some(([id]) => id === saved)) options.push([saved, saved]);
   for (const [id, label] of options) select.add(new Option(label, id));
-  select.add(new Option('Other model…', '__custom__'));
+  if (!copilot) select.add(new Option('Other model…', '__custom__'));
   select.value = saved;
   const custom = document.createElement('form');
   custom.className = 'model-custom';
@@ -41,7 +42,7 @@ export function modelPicker(settings: Settings, changed: (next: Settings) => voi
   cancel.className = 'ghost';
   const hint = document.createElement('div');
   hint.className = 'hint';
-  hint.textContent = 'Applies to your next message. Model access depends on your account.';
+  hint.textContent = 'Applies to your next message.';
   hint.setAttribute('role', 'status');
   let current = saved;
   async function save(value: string) {
@@ -50,10 +51,10 @@ export function modelPicker(settings: Settings, changed: (next: Settings) => voi
       const latest = await window.nabsun.settings.get();
       const next = await window.nabsun.settings.set({ models: { ...latest.models, [provider]: value } });
       current = value;
-      if (![...select.options].some(o => o.value === value)) select.add(new Option(value, value), select.options.length - 1);
+      if (![...select.options].some(o => o.value === value)) select.add(new Option(value, value), copilot ? undefined : select.options.length - 1);
       select.value = value;
       custom.hidden = true;
-      hint.textContent = 'Saved for your next message. Model access depends on your account.';
+      hint.textContent = 'Saved for your next message.';
       changed(next);
     } catch {
       select.value = current;
@@ -63,7 +64,7 @@ export function modelPicker(settings: Settings, changed: (next: Settings) => voi
     }
   }
   select.addEventListener('change', () => {
-    custom.hidden = select.value !== '__custom__';
+    custom.hidden = copilot || select.value !== '__custom__';
     if (!custom.hidden) { input.value = ''; input.focus(); }
     else void save(select.value);
   });
@@ -78,6 +79,42 @@ export function modelPicker(settings: Settings, changed: (next: Settings) => voi
   });
   cancel.addEventListener('click', () => { custom.hidden = true; select.value = current; select.focus(); });
   custom.append(input, apply, cancel);
-  root.append(control, custom, hint);
+  root.append(control);
+  if (!copilot) root.append(custom);
+  root.append(hint);
+  if (copilot) {
+    const status = document.createElement('div');
+    status.className = 'hint';
+    status.setAttribute('role', 'status');
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'ghost';
+    retry.textContent = 'Reload model list';
+    const load = async () => {
+      retry.hidden = true;
+      status.textContent = 'Loading GitHub Copilot models…';
+      try {
+        const models = await window.nabsun.settings.copilotModels();
+        select.options.length = 1;
+        for (const { id, name } of models) {
+          if (id && ![...select.options].some(option => option.value === id)) select.add(new Option(name || id, id));
+        }
+        if (current && ![...select.options].some(option => option.value === current)) {
+          const previous = new Option(current, current);
+          previous.disabled = true;
+          select.add(previous);
+        }
+        select.value = current;
+        status.textContent = models.length ? '' : 'GitHub Copilot did not list any models for this account.';
+        retry.hidden = models.length > 0;
+      } catch {
+        status.textContent = 'Could not load GitHub Copilot models.';
+        retry.hidden = false;
+      }
+    };
+    retry.addEventListener('click', () => void load());
+    root.append(status, retry);
+    void load();
+  }
   return root;
 }

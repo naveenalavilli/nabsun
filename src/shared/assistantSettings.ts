@@ -3,7 +3,16 @@ import type { ProviderId, Settings } from './types';
 export const ASSISTANT_ACCOUNT_NAMES: Partial<Record<ProviderId, string>> = {
   'codex-cli': 'ChatGPT',
   'claude-cli': 'Claude',
+  'copilot-cli': 'GitHub Copilot',
 };
+
+export function assistantSelection(settings: Pick<Settings, 'provider' | 'models'>): string {
+  const provider = settings.provider;
+  const names = { local: 'Local AI', openai: 'OpenAI-compatible API', anthropic: 'Claude API', ollama: 'Ollama' };
+  const name = ASSISTANT_ACCOUNT_NAMES[provider] ?? names[provider as keyof typeof names] ?? provider;
+  const model = settings.models?.[provider]?.trim();
+  return `${name} · ${model || (provider === 'copilot-cli' ? 'Copilot chooses the model' : 'Default model')}`;
+}
 
 export type AssistantApprovalMode = 'ask' | 'automatic' | 'full';
 export const APPROVAL_MODES = {

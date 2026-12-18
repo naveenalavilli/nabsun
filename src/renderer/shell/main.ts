@@ -148,7 +148,11 @@ function renderToolbar(next: WindowState) {
   reload.title = active?.loading ? 'Stop loading' : 'Reload (Ctrl+R)';
 
   const url = active?.url ?? '';
-  if (!url || url === 'about:blank' || url.startsWith('nabsun://')) {
+  if (/^nabsun:\/\/settings\/?$/.test(url)) {
+    omnibox.classList.remove('placeholder');
+    omniboxScheme.textContent = '';
+    omniboxText.textContent = 'nabsun://settings';
+  } else if (!url || url === 'about:blank' || url.startsWith('nabsun://')) {
     omnibox.classList.add('placeholder');
     omniboxScheme.textContent = '';
     omniboxText.textContent = 'Search or enter address';

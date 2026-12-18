@@ -47,7 +47,7 @@ content-delivery hosts. Nabsun verifies the pinned file before making it availab
 
 ## Optional online assistants
 
-Choosing Claude, OpenAI/Codex or another remote endpoint sends requests to that
+Choosing Claude, OpenAI/Codex, GitHub Copilot, or another remote endpoint sends requests to that
 service. If you configure your company's endpoint, the assistant sends model
 requests there. These may include your message, conversation context, tab information,
 attached page text, images, files, saved notes if enabled, and tool results needed
@@ -60,6 +60,10 @@ Nabsun does not promise that remote requests have zero retention, zero training,
 or complete automatic redaction. To keep model inference local, use the downloaded
 local model or an independently verified local endpoint and avoid remote tools.
 Changing providers or disconnecting a folder does not recall data already sent.
+
+GitHub Copilot sign-in uses a GitHub device code. The Copilot runtime stores
+credentials through the system credential store, and Nabsun saves the selected
+account ID in its local profile.
 
 ## Integrations and sharing
 
