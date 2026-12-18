@@ -11,12 +11,16 @@ are marked accordingly, and their behavior may differ from the current product.
 
 ## Unreleased
 
-## 1.0.13-rc.1 - Release candidate
+## 1.0.13 - Prepared for release
 
 - Connect the GitHub account you use for Copilot and use it to run browser tasks through Nabsun’s approval controls.
 - Choose a model from your GitHub Copilot account in Settings or let Copilot choose.
 - Open Settings in its own tab so you can return to the Copilot sign-in code after switching to GitHub.
 - Keep provider and model labels in Assistant choice so the chat stays focused on the conversation.
+
+## 1.0.13-rc.1 - Release candidate
+
+- Previewed GitHub Copilot and the dedicated Settings tab ahead of the stable release.
 
 ## 1.0.12 - Prepared for release
 
