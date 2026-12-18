@@ -123,6 +123,21 @@ async function main() {
       yield { type: 'stop', reason: 'end_turn' };
     },
   };
+  let copilotAttempts = 0;
+  const copilotFixture: Provider = {
+    ...provider,
+    id: 'copilot-cli',
+    async *stream(req) {
+      assert.equal(req.browserBridge, undefined);
+      assert.ok(req.callHostTool);
+      if (++copilotAttempts === 1) {
+        await assert.rejects(req.callHostTool(tool.name, {}), /declined/i);
+      } else {
+        assert.equal(await req.callHostTool(tool.name, {}), 'owned action');
+      }
+      yield { type: 'stop', reason: 'end_turn' };
+    },
+  };
   const events:AgentEvent[]=[];
   const agent = new Agent({
     settings,
@@ -130,7 +145,7 @@ async function main() {
     sessions,
     tabs,
     approvals,
-    providers: new Map([['codex-cli', provider]]),
+    providers: new Map([['codex-cli', provider], ['copilot-cli', copilotFixture]]),
     getTools: () => [tool],
     userDataPath: profile,
     emit: event => {events.push(event)},
@@ -255,6 +270,20 @@ async function main() {
     assert.equal(effects-beforeActions,100);assert.equal(results.length,101);assert.equal(results[100].isError,true);assert.match(results[100].content,/action budget/);
     console.log('PASS interactive CLI work continues beyond 128k reported tokens without a usage-limit notice; usage reporting, explicit workflow budgets and the 100-action limit remain enforced');
 
+    settings.save({ provider: 'copilot-cli' });
+    tool.risk = 'write';
+    const beforeCopilot = effects;
+    let copilotApprovals = 0;
+    approvals.setEmitter(request => {
+      approvals.resolve(request.id, ++copilotApprovals === 1 ? 'deny' : 'allow');
+    });
+    await agent.send(chat.id, 'Exercise the Copilot host permission gate.');
+    assert.equal(effects, beforeCopilot);
+    await agent.send(chat.id, 'Try the action again with my approval.');
+    assert.equal(copilotApprovals, 2);
+    assert.equal(effects - beforeCopilot, 1);
+    assert.equal(sessions.load(chat.id)!.messages.at(-1)!.stopReason, 'end_turn');
+    console.log('PASS Copilot host calls respect deny and allow without a separate browser credential');
 
   } finally {
     agent.abortAll();

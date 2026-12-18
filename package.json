@@ -1,7 +1,7 @@
 {
   "name": "nabsun",
   "productName": "Nabsun",
-  "version": "1.0.12",
+  "version": "1.0.13-rc.1",
   "description": "A browser for AI: Chromium as an execution environment for agents, with optional verified local AI and pluggable backends (Claude, Codex/OpenAI, Ollama).",
   "main": "dist/main/index.js",
   "author": "Naveen Alavilli",
@@ -39,7 +39,7 @@
     "verify:model-download": "node scripts/electron-run.mjs scripts/verify-local-model-download.cjs",
     "verify:omnibox": "node scripts/electron-run.mjs scripts/verify-omnibox-ui.cjs",
     "verify:appearance": "node scripts/electron-run.mjs scripts/verify-appearance-ui.cjs",
-    "verify:connections": "node dist/test/connection-harness.js && node scripts/electron-run.mjs scripts/verify-connections-ui.cjs && npm run verify:onboarding",
+    "verify:connections": "node dist/test/connection-harness.js && node scripts/electron-run.mjs scripts/verify-connections-ui.cjs && npm run verify:onboarding && npm run verify:copilot",
     "verify:connections:native": "node dist/test/native-install-harness.js --install",
     "bench": "node scripts/electron-run.mjs dist/test/bench-runner.js",
     "verify:bench": "npm run bench -- --provider=scripted",
@@ -55,10 +55,12 @@
     "verify:voice": "node dist/test/voice-harness.js && node scripts/electron-run.mjs scripts/verify-voice-ui.cjs",
     "verify:delegation": "node scripts/electron-run.mjs dist/test/delegation-harness.js",
     "verify:local-files": "node dist/test/local-files-harness.js && node scripts/electron-run.mjs dist/test/local-files-agent-harness.js",
-    "verify:office": "node dist/test/office-harness.js"
+    "verify:office": "node dist/test/office-harness.js",
+    "verify:copilot": "node scripts/electron-run.mjs scripts/verify-copilot.cjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.124.0",
+    "@microsoft/copilot-sdk": "2.0.15",
     "@modelcontextprotocol/sdk": "^1.24.0",
     "@xmldom/xmldom": "0.9.12",
     "fflate": "0.8.3",
@@ -67,6 +69,7 @@
     "read-excel-file": "9.3.14"
   },
   "devDependencies": {
+    "@electron/asar": "3.4.1",
     "@types/node": "^24.10.1",
     "electron": "^44.2.0",
     "electron-builder": "^26.15.3",

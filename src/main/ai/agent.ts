@@ -837,10 +837,7 @@ export class Agent {
       if(remaining<1)throw Error('Task token budget exhausted before another model request.');
       run.modelCalls++;
       let delegatedQueue:Promise<void>=Promise.resolve(),delegatedPending=0,streamActive=true;
-      const delegation=provider.id.endsWith('-cli')?this.deps.issueTaskBridge?.({
-        signal,
-        listTools:()=>usableTools,
-        callTool:async(name,input)=>{
+      const callHostTool = async (name: string, input: unknown) => {
           if(!streamActive||this.runs.get(sessionId)!==run)throw Error('This delegated task has ended.');
           delegatedPending++;
           const result=delegatedQueue.then(async()=>{
@@ -855,10 +852,13 @@ export class Agent {
           });
           delegatedQueue=result.then(()=>{},()=>{}).finally(()=>{delegatedPending--});
           return result;
-        },
+      };
+      const delegation=provider.id.endsWith('-cli') && provider.id !== 'copilot-cli'?this.deps.issueTaskBridge?.({
+        signal, listTools:()=>usableTools, callTool:callHostTool,
       },run.deadline?Math.max(1,run.deadline-Date.now()):undefined):undefined;
       const stream = provider.stream({
         ...(delegation?{browserBridge:delegation.info}:{}),
+        ...(provider.id === 'copilot-cli' ? {callHostTool} : {}),
         model,
         system,
         messages: budget.messages,

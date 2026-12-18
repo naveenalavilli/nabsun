@@ -13,7 +13,8 @@ export function assistantRecoveryMessage(text: string, kind: 'muted' | 'error'):
     return 'The selected model isn’t installed on your Ollama server. Choose a model that’s available there, or switch assistants.';
   }
   const account = /^(?:Codex \(CLI\)|Codex:)/.test(text) ? 'ChatGPT'
-    : /^(?:Claude Code \(CLI\)|Claude Code:)/.test(text) ? 'Claude' : undefined;
+    : /^(?:Claude Code \(CLI\)|Claude Code:)/.test(text) ? 'Claude'
+    : text.startsWith('GitHub Copilot:') ? 'GitHub Copilot' : undefined;
   if (account && /not logged in|not authenticated|please (?:log|sign) in|please run \/login|authentication required/i.test(text)) {
     return `Sign in to your ${account} account again to keep using it. You can also choose another assistant.`;
   }

@@ -92,6 +92,26 @@ if (resources) {
   if (packagedWeights.length) {
     problems.push(`packaged release contains optional model weights (${packagedWeights.join(', ')}); keep the distributable slim and use first-run download`);
   }
+  const copilotTarget = `${process.platform}-${process.arch}`;
+  const archive = path.join(resources, 'app.asar');
+  for (const pkg of [
+    '@microsoft/copilot-sdk', `@microsoft/copilot-sdk-${copilotTarget}`,
+    'koffi', `@koromix/koffi-${copilotTarget}`, 'lossless-json', 'vscode-jsonrpc', 'zod',
+  ]) {
+    try {
+      const entry = path.join('node_modules', ...pkg.split('/'), 'package.json');
+      const metadata = asar.statFile(archive, entry);
+      if (!metadata.unpacked || !fs.existsSync(path.join(resources, 'app.asar.unpacked', entry))) {
+        problems.push(`missing unpacked Copilot dependency: ${pkg}`);
+      }
+    } catch {
+      problems.push(`missing packaged Copilot dependency: ${pkg}`);
+    }
+  }
+  const runtime = `node_modules/@microsoft/copilot-sdk-${copilotTarget}/prebuilds/${copilotTarget}/runtime.node`;
+  if (!fs.existsSync(path.join(resources, 'app.asar.unpacked', runtime))) {
+    problems.push(`missing unpacked Copilot runtime: ${runtime}`);
+  }
 }
 try {
   const manifest = JSON.parse(fs.readFileSync(path.join(resources ?? root, 'vendor/llama/.manifest.json'), 'utf8'));
@@ -132,7 +152,7 @@ if (!problems.length) {
 
 if (!problems.length) {
   console.log(resources
-    ? 'packaged payload: engine and licences present; optional model weights excluded'
+    ? 'packaged payload: engine, licences, and Copilot runtime present; optional model weights excluded'
     : 'release source payload: engine, model weights and licences all present');
   process.exit(0);
 }

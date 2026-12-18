@@ -21,6 +21,7 @@ async function main() {
       const check = (name, ok) => { if (!ok) throw Error(name); results.push(name); };
       const listeners = [], tabs = [], calls = [];
       let connected = false, active = false, changed = 0;
+      let tabOptions;
       window.nabsun = {
         accounts: {
           onEvent: cb => { listeners.push(cb); return () => {}; },
@@ -29,12 +30,12 @@ async function main() {
           cancel: id => listeners.forEach(cb => cb({provider:id,done:true,ok:false,message:'Connection cancelled.'})),
           disconnect: async () => { connected = false; return {ok:true}; },
         },
-        agentExtensions: { list: async () => ['codex-cli','claude-cli'].map(id => ({
-          id, name:id==='codex-cli'?'Codex':'Claude Code', publisher:id==='codex-cli'?'OpenAI':'Anthropic',
+        agentExtensions: { list: async () => ['codex-cli','claude-cli','copilot-cli'].map(id => ({
+          id, name:id==='codex-cli'?'Codex':id==='claude-cli'?'Claude Code':'GitHub Copilot', publisher:id==='codex-cli'?'OpenAI':id==='claude-cli'?'Anthropic':'GitHub',
           kind:'cli', installed:connected, active:id==='codex-cli'&&active, summary:'Connect your account', capabilities:[],
         })) },
         extensions: { onChanged: () => {}, list: async () => [] },
-        tabs: { create: async url => tabs.push(url) },
+        tabs: { create: async (url, options) => { tabOptions = options; return tabs.push(url); } },
       };
       let practiceStarts = 0;
       const view = new ConnectionUI.AssistantsView(() => changed++, undefined, undefined, async () => { practiceStarts++; });
@@ -101,7 +102,7 @@ async function main() {
       window.nabsun.accounts.status = normalStatus;
       await view.render();
       let refuseTab = true;
-      window.nabsun.tabs.create = async url => { if(refuseTab) throw Error('Fixture tab failure'); tabs.push(url); };
+      window.nabsun.tabs.create = async (url, options) => { if(refuseTab) throw Error('Fixture tab failure'); tabOptions = options; tabs.push(url); };
       button('Sign in with ChatGPT').click();
       send({url:'https://auth.openai.com/oauth/authorize?state=retry'});
       await new Promise(r => setTimeout(r, 20));
@@ -117,6 +118,19 @@ async function main() {
       window.nabsun.agentExtensions.list = normalList;
       button('Try again').click(); await new Promise(r => setTimeout(r, 20));
       check('catalogue retry restores assistant cards', !!button('Sign in with Claude'));
+      const beforeCopilot = tabs.length;
+      button('Sign in with GitHub Copilot').click();
+      check('GitHub Copilot starts account sign-in', calls.at(-1).id === 'copilot-cli');
+      listeners.forEach(cb => cb({provider:'copilot-cli',url:'https://github.com/login/device',code:'TEST-CODE'}));
+      check('GitHub code stays visible until the user opens sign-in', tabs.length === beforeCopilot && button('Copy code') && assistantsBody.textContent.includes('TEST-CODE'));
+      const githubLink = assistantsBody.querySelector('.assistants-github-link');
+      check('GitHub sign-in link is visible with the code', githubLink?.getClientRects().length && githubLink.href === 'https://github.com/login/device');
+      githubLink.click();
+      await new Promise(r => setTimeout(r, 20));
+      check('GitHub sign-in opens the device verification page in the background', tabs.at(-1) === githubLink.href && tabOptions?.background === true);
+      check('GitHub code remains available after opening the tab', button('Copy code') && assistantsBody.textContent.includes('TEST-CODE') && assistantsBody.textContent.includes('switch to the GitHub tab'));
+      button('Cancel').click();
+      await new Promise(r => setTimeout(r, 20));
       const beforeClaude = tabs.length;
       button('Sign in with Claude').click();
       listeners.forEach(cb => cb({provider:'claude-cli',url:'https://claude.ai/oauth/authorize?state=fixture'}));

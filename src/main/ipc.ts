@@ -34,6 +34,7 @@ import { PromptQueue } from './ai/promptQueue';
 import type { ApprovalManager } from './ai/approvals';
 import type { QuestionManager } from './ai/questions';
 import type { Provider } from './ai/provider';
+import type { CopilotProvider } from './ai/providers/copilot';
 import type { SessionStore } from './ai/sessions';
 import type { AppWindow } from './appWindow';
 import { buildSuggestions, resolveNavigationInput, type HistoryStore } from './history';
@@ -76,6 +77,7 @@ export interface IpcDeps {
 export function registerIpc(deps: IpcDeps): void {
   const { win, settings, secrets, history, sessions, agent, approvals, questions, mcp, plugins, providers, localModelDownload, downloads, extensions, accounts, passwords } =
     deps;
+  const copilot = providers.get('copilot-cli') as CopilotProvider | undefined;
   const ipcMain = uiIpc([
     {
       contents: win.assistant.webContents,
@@ -124,7 +126,7 @@ export function registerIpc(deps: IpcDeps): void {
   });
   ipcMain.on(CH.tabClose, (_e, id: string) => win.tabs.close(id));
   ipcMain.on(CH.tabActivate, (_e, id: string) => {
-    win.openWorkspace(null);
+    if (id !== win.tabs.activeTabId) win.openWorkspace(null);
     win.tabs.activate(id);
     // The user moved: a running assistant follows them rather than staying on
     // a tab it picked earlier.
@@ -133,6 +135,7 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.on(CH.tabReorder, (_e, id: string, index: number) => win.tabs.reorder(id, index));
   ipcMain.on(CH.tabNavigate, (_e, id: string, input: string) => {
     if(typeof input==='string'&&/^nabsun:\/\/activity\/?$/i.test(input.trim())){win.openWorkspace('activity');return}
+    if(typeof input==='string'&&/^nabsun:\/\/settings\/?$/i.test(input.trim())){win.openWorkspace('settings');return}
     win.openWorkspace(null);
     win.tabs.navigate(id, resolveNavigationInput(input, settings.get().searchEngine));
   });
@@ -179,7 +182,8 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.on(CH.workspace, (_e, name: unknown, target?: unknown) => {
     voice.stop();
     if (name === null || name === 'settings' || name === 'onboarding' || name === 'workflows' || name === 'activity') {
-      win.openWorkspace(name);
+      if (name === null) win.closeWorkspace();
+      else win.openWorkspace(name);
       if (name === 'settings' && (target === 'approvals' || target === 'assistant-choice' || target === 'company-ai')) {
         win.send(CH.overlayCommand, { command: 'reveal-settings', arg: target });
       }
@@ -187,7 +191,7 @@ export function registerIpc(deps: IpcDeps): void {
   });
   ipcMain.on(CH.pageDevTools, (_e, action: unknown) => {
     if (action === 'toggle' || action === 'detach') {
-      win.openWorkspace(null);
+      win.closeWorkspace();
       win.tabs.pageDevTools(action);
     }
   });
@@ -378,19 +382,20 @@ export function registerIpc(deps: IpcDeps): void {
     return next;
   });
 
+  ipcMain.handle(CH.copilotModels, () => copilot?.modelChoices() ?? []);
   ipcMain.handle(CH.credsStatus, async (): Promise<ProviderStatus[]> => {
     const out: ProviderStatus[] = [];
     for (const [id, provider] of providers) {
       if (CLI_PROVIDERS.includes(id)) {
         // A CLI backend needs no key: it authenticates with its own login.
-        const found = provider.binaryPath ?? null;
+        const found = id === 'copilot-cli' ? (await copilot?.status())?.connected : provider.binaryPath ?? null;
         out.push({
           id,
           label: provider.label,
           kind: 'cli',
           hasCredentials: Boolean(found),
           models: [],
-          detail: found ?? 'Not found',
+          detail: id === 'copilot-cli' ? (found ? 'Connected' : 'Sign in to connect') : typeof found === 'string' ? found : 'Not found',
         });
         continue;
       }
@@ -665,12 +670,16 @@ export function registerIpc(deps: IpcDeps): void {
 
   /* -------------------------------------------------------------- accounts */
 
-  ipcMain.handle(CH.acctStatus, (_e, id: ProviderId) => accounts.status(id));
+  ipcMain.handle(CH.acctStatus, (_e, id: ProviderId) => id === 'copilot-cli' && copilot ? copilot.status() : accounts.status(id));
   ipcMain.on(CH.acctLogin, (_e, id: ProviderId, mode: 'browser' | 'device' | 'apiKey' | 'repair', key?: string) => {
+    if (id === 'copilot-cli' && copilot) {
+      if (mode === 'browser') void copilot.login();
+      return;
+    }
     void accounts.login(id, mode, key);
   });
-  ipcMain.handle(CH.acctLogout, (_e, id: ProviderId) => accounts.logout(id));
-  ipcMain.on(CH.acctCancel, (_e, id: ProviderId) => accounts.cancel(id));
+  ipcMain.handle(CH.acctLogout, (_e, id: ProviderId) => id === 'copilot-cli' && copilot ? copilot.logout() : accounts.logout(id));
+  ipcMain.on(CH.acctCancel, (_e, id: ProviderId) => id === 'copilot-cli' && copilot ? copilot.cancel() : accounts.cancel(id));
 
   /* -------------------------------------------------------- integrations */
 

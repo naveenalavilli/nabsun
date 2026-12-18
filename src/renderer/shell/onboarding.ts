@@ -51,8 +51,8 @@ export class OnboardingView {
     this.root.classList.remove('guide-open');
     this.root.innerHTML = `
       <div class="guide-heading"><span class="welcome-eyebrow">WELCOME TO NABSUN</span></div>
-      <h1>Choose how you want to start</h1>
-      <p class="welcome-intro">Connect ChatGPT or Claude, use AI on this computer, or connect to a private model hosted by your company. You can also start by browsing.</p>
+      <h1>Choose your assistant</h1>
+      <p class="welcome-intro">Use an account you already have, run AI on this computer, or browse and set it up later.</p>
       <div id="local-model-offer" class="local-model-offer" aria-live="polite"></div>
       <details class="guide-tour">
       <summary><span class="guide-tour-label">See how Nabsun works</span><span class="guide-tour-meta">Optional &middot; 3 short steps</span></summary>
@@ -161,29 +161,35 @@ export class OnboardingView {
     const keepAction = this.reconfirming ? 'keep' : 'skip';
     const keepLabel = this.reconfirming ? 'Keep current setup' : 'Just browse';
     const progressKeepLabel = this.reconfirming ? 'Keep current setup' : 'Browse while it finishes';
-    const accountButtons = '<button class="ghost" data-model-action="codex-cli">Sign in with ChatGPT</button><button class="ghost" data-model-action="claude-cli">Sign in with Claude</button><button class="ghost" data-model-action="company-ai">Use your company’s AI</button>';
+    const accountButtons = '<button class="ghost" data-model-action="codex-cli">Sign in with ChatGPT</button><button class="ghost" data-model-action="claude-cli">Sign in with Claude</button><button class="ghost" data-model-action="copilot-cli">Sign in with GitHub Copilot</button><button class="ghost" data-model-action="company-ai">Use your company’s AI</button>';
+    let card: string;
+    let reportOffer = '';
+    let browseLabel = keepLabel;
     if (!status) {
-      root.innerHTML = `<div class="local-model-card is-checking">${sun}<div><span class="local-model-kicker">LOCAL AI</span><h2>Checking what is ready…</h2><p>Your browser is ready while Nabsun checks for an existing model.</p></div></div>
-        <div class="local-model-actions">${accountButtons}<button class="welcome-skip" data-model-action="${keepAction}">${keepLabel}</button></div>`;
+      card = `<div class="local-model-card is-checking">${sun}<div><h2>AI on this computer</h2><p>Checking whether Local AI is ready.</p></div></div>`;
     } else if (status.state === 'ready') {
       const source = status.source === 'custom' ? 'Your selected model is ready.' : status.source === 'bundled' ? 'Your included model is ready.' : 'Your private model is downloaded and ready.';
-      root.innerHTML = `<div class="local-model-card is-ready">${sun}<div><span class="local-model-kicker">READY ON THIS COMPUTER</span><h2>Start with private, local AI</h2><p>${source} No account or per-message charge.</p></div><span class="local-model-check" aria-label="Ready">✓</span></div>
-        <div class="local-model-actions">${accountButtons}<button class="ghost" data-model-action="local">Start with local AI</button><button class="welcome-skip" data-model-action="${keepAction}">${keepLabel}</button></div>
-        <p class="local-model-note">Best for short, simple tasks. Your prompts stay on this computer; websites still use the internet.</p>`;
+      card = `<div class="local-model-card is-ready">${sun}<div><h2>AI on this computer</h2><p>${source} Best for short, simple tasks.</p></div>
+        <button class="ghost local-model-cta" data-model-action="local">Start with local AI</button></div>`;
     } else if (status.state === 'downloading' || status.state === 'verifying') {
       const percent = Math.min(100, Math.floor(status.downloadedBytes / status.totalBytes * 100));
       const verifying = status.state === 'verifying';
-      root.innerHTML = `<div class="local-model-card is-progress">${sun}<div class="local-model-progress-copy"><span class="local-model-kicker">${verifying ? 'ONE QUICK CHECK' : 'DOWNLOADING PRIVATE AI'}</span><h2>${verifying ? 'Making sure every byte is right' : `Bringing local AI to this computer`}</h2><p>${verifying ? 'Nabsun is verifying the pinned model before it can run.' : `${percent}% of ${size} · You can keep browsing.`}</p><progress max="100" value="${verifying ? 100 : percent}">${percent}%</progress></div></div>
-        <div class="local-model-actions">${accountButtons}<button class="ghost" data-model-action="cancel">Cancel download</button><button class="welcome-skip" data-model-action="${keepAction}">${progressKeepLabel}</button></div>`;
+      browseLabel = progressKeepLabel;
+      card = `<div class="local-model-card is-progress">${sun}<div class="local-model-progress-copy"><h2>${verifying ? 'Checking the download' : 'Downloading Local AI'}</h2><p>${verifying ? 'Nabsun verifies the model before it can run.' : `${percent}% of ${size}`}</p><progress max="100" value="${verifying ? 100 : percent}">${percent}%</progress></div>
+        <button class="ghost local-model-cta" data-model-action="cancel">Cancel download</button></div>`;
     } else {
       const partial = status.downloadedBytes > 0;
       const failed = status.state === 'failed';
-      root.innerHTML = `<div class="local-model-card is-offer">${sun}<div><span class="local-model-kicker">OPTIONAL · ${size} ONCE</span><h2>A private assistant, when you want one</h2><p>Runs on this computer with no account. Download it now, or choose another assistant.</p></div></div>
-        ${failed ? `<p class="welcome-status" role="alert">${escapeHtml(status.error ?? 'The download did not finish. Please try again.')}</p>` : ''}
-        <div class="local-model-actions">${accountButtons}<button class="ghost" data-model-action="download">${failed ? 'Try download again' : partial ? 'Resume local AI download' : `Download AI for this computer (${size})`}</button><button class="welcome-skip" data-model-action="${keepAction}">${keepLabel}</button></div>
-        <p class="local-model-note">Local AI is best for short, simple tasks and may respond slowly on computers with less memory or a slower processor. You can connect another assistant instead.</p>
-        ${failed && status.failure ? '<div class="local-model-actions"><button class="ghost" type="button" data-download-report>Send download report</button><span class="local-model-note" data-download-report-status role="status">Shares the failure stage, error code, app version, and operating system.</span></div>' : ''}`;
+      card = `<div class="local-model-card is-offer">${sun}<div><h2>AI on this computer</h2><p>No account needed. Best for short tasks, and may respond slowly on computers with less memory or a slower processor.</p></div>
+        <button class="ghost local-model-cta" data-model-action="download">${failed ? 'Try download again' : partial ? 'Resume local AI download' : `Download AI for this computer (${size})`}</button></div>
+        ${failed ? `<p class="welcome-status" role="alert">${escapeHtml(status.error ?? 'The download did not finish. Please try again.')}</p>` : ''}`;
+      if (failed && status.failure) {
+        reportOffer = '<div class="local-model-actions"><button class="ghost" type="button" data-download-report>Send download report</button><span class="local-model-note" data-download-report-status role="status">Shares the failure stage, error code, app version, and operating system.</span></div>';
+      }
     }
+    root.innerHTML = `<div class="welcome-account-choices" role="group" aria-label="Connect an assistant">${accountButtons}</div>
+      ${card}${reportOffer}
+      <div class="local-model-actions"><button class="welcome-skip" data-model-action="${keepAction}">${browseLabel}</button></div>`;
     const report = root.querySelector<HTMLButtonElement>('[data-download-report]');
     if (report && status?.failure) {
       const { stage, code } = status.failure;
@@ -285,19 +291,20 @@ export class OnboardingView {
   private async complete(action: string) {
     const buttons = this.root.querySelectorAll<HTMLButtonElement>('button');
     buttons.forEach(button => button.disabled = true);
-    this.root.querySelector('.welcome-status')!.textContent = '';
+    const setupStatus = this.root.querySelector('.welcome-status[role="status"]')!;
+    setupStatus.textContent = '';
     try {
       const next = await window.nabsun.settings.set({
         onboardingCompleted: true,
         setupConfirmationVersion: SETUP_CONFIRMATION_VERSION,
         ...(action === 'local' ? { provider: 'local' as const } : {}),
       });
-      const account = action === 'codex-cli' || action === 'claude-cli' ? action : undefined;
+      const account = action === 'codex-cli' || action === 'claude-cli' || action === 'copilot-cli' ? action : undefined;
       this.finish(next, action === 'company-ai' ? 'company-ai' : account ? 'settings' : action === 'keep' ? 'resume' : action === 'skip' ? 'browse' : 'chat',
         action === 'local' ? 'What can you help me do in this browser?' : action === 'example' ? examples[this.selectedExample].prompt : undefined,
         account);
     } catch {
-      this.root.querySelector('.welcome-status')!.textContent = 'Could not save setup. Please try again.';
+      setupStatus.textContent = 'Could not save setup. Please try again.';
     } finally { buttons.forEach(button => button.disabled = false); }
   }
 }

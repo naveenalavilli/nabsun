@@ -190,9 +190,9 @@ export interface AgentQuestion {
  * already have there — the same arrangement as the Claude and Codex extensions
  * in VS Code. The others call an API directly.
  */
-export type ProviderId = 'local' | 'anthropic' | 'openai' | 'ollama' | 'claude-cli' | 'codex-cli';
+export type ProviderId = 'local' | 'anthropic' | 'openai' | 'ollama' | 'claude-cli' | 'codex-cli' | 'copilot-cli';
 
-export const CLI_PROVIDERS: ProviderId[] = ['claude-cli', 'codex-cli'];
+export const CLI_PROVIDERS: ProviderId[] = ['claude-cli', 'codex-cli', 'copilot-cli'];
 
 /** Backends that need no credential: nothing to enter, nothing to store. */
 export const KEYLESS_PROVIDERS: ProviderId[] = ['local', 'ollama'];

@@ -22,6 +22,8 @@ export interface ModelMessage {
 export interface StreamRequest {
   /** Host-issued, task-scoped browser access. Never part of model messages. */
   browserBridge?:{url:string;token:string;serverScript:string};
+  /** Tools invoked by an embedded assistant still run through the host approval gate. */
+  callHostTool?(name: string, input: unknown): Promise<string>;
   model: string;
   system: string;
   messages: ModelMessage[];

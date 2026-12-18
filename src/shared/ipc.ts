@@ -145,6 +145,7 @@ export const CH = {
   localModelChanged: 'local-model:changed',
   settingsChanged: 'settings:changed', // main -> renderer push
   credsStatus: 'creds:status',
+  copilotModels: 'copilot:models',
   credsSet: 'creds:set',
   credsClear: 'creds:clear',
 
@@ -375,6 +376,7 @@ export interface ShellApi {
     get(): Promise<Settings>;
     set(patch: Partial<Settings>): Promise<Settings>;
     credentialStatus(): Promise<ProviderStatus[]>;
+    copilotModels(): Promise<{ id: string; name: string }[]>;
     setCredential(provider: ProviderId, key: string): Promise<CredentialSaveResult>;
     clearCredential(provider: ProviderId): Promise<void>;
   };

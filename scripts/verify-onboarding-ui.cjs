@@ -53,6 +53,20 @@ async function main() {
       choose('__custom__'); main.querySelector('input').value = '--bad';
       main.querySelector('form').dispatchEvent(new Event('submit', {cancelable:true})); await tick();
       check('invalid custom ID does not change model', settings.models['claude-cli'] === 'sonnet');
+      let modelListFails = true;
+      window.nabsun.settings.copilotModels = async () => {
+        if (modelListFails) throw Error('Fixture');
+        return [{ id:'fixture-model', name:'Fixture Model' }];
+      };
+      settings.provider = 'copilot-cli';
+      mount(); await tick();
+      check('Copilot keeps its default and offers a retry when the catalog is unavailable',
+        main.querySelector('select').value === '' && !main.querySelector('button').hidden && !main.querySelector('input'));
+      modelListFails = false; main.querySelector('button').click(); await tick();
+      check('Copilot lists model names from the account', main.querySelector('option[value="fixture-model"]').textContent === 'Fixture Model');
+      choose('fixture-model'); await tick();
+      check('Copilot saves the model ID independently', settings.models['copilot-cli'] === 'fixture-model' && settings.models['claude-cli'] === 'sonnet');
+      settings.provider = 'claude-cli';
       const welcome = new Welcome.OnboardingView(main, (...args) => { finished = args; });
       welcome.render(); await tick();
       check('first visit shows setup while the optional tour stays collapsed', !main.querySelector('.guide-tour').open);
@@ -85,6 +99,8 @@ async function main() {
       check('ChatGPT sign-in opens account settings with the requested account', finished[1] === 'settings' && finished[3] === 'codex-cli' && settings.provider === 'local');
       welcome.render(); main.querySelector('[data-model-action=claude-cli]').click(); await tick();
       check('Claude sign-in opens account settings with the requested account', finished[1] === 'settings' && finished[3] === 'claude-cli');
+      welcome.render(); main.querySelector('[data-model-action=copilot-cli]').click(); await tick();
+      check('GitHub Copilot sign-in opens account settings without switching early', finished[1] === 'settings' && finished[3] === 'copilot-cli' && settings.provider === 'local');
       welcome.render(); main.querySelector('[data-model-action=company-ai]').click(); await tick();
       check('company AI opens connection guidance without switching providers or starting sign-in', finished[1] === 'company-ai' && finished[3] === undefined && settings.provider === 'local');
       settings.provider = 'claude-cli'; welcome.render(); main.querySelector('[data-model-action=skip]').click(); await tick();
@@ -120,6 +136,10 @@ async function main() {
       modelStatus = { state:'failed', downloadedBytes:320000000, totalBytes:1282439264, displayName:'Qwen3 1.7B', error:'The local AI model could not be downloaded. Check your connection and try again.', failure:{stage:'download',code:'stalled'} };
       modelChanged(structuredClone(modelStatus));
       check('failed model download is retryable and preserves its partial progress', main.textContent.includes('Try download again') && main.textContent.includes('could not be downloaded'));
+      fail = true; main.querySelector('[data-model-action=skip]').click(); await tick(); fail = false;
+      check('setup save failure preserves the download error', !finished &&
+        main.querySelector('.welcome-status[role="alert"]').textContent === modelStatus.error &&
+        main.querySelector('.welcome-status[role="status"]').textContent.includes('Could not save setup'));
       check('a download failure does not submit a report automatically', sentReports.length === 0);
       main.querySelector('[data-download-report]').click(); await tick();
       check('an explicit download report sends only the failure classification and basic diagnostics',

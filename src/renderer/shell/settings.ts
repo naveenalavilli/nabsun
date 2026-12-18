@@ -4,7 +4,7 @@ import { modelPicker } from './model-picker';
 import { appearanceSelector } from './appearance';
 import { updatesSection } from './updates';
 import { AssistantsView } from './extensions';
-import { APPROVAL_MODES, ASSISTANT_ACCOUNT_NAMES, approvalMode, approvalSettings, type AssistantApprovalMode } from '../../shared/assistantSettings';
+import { APPROVAL_MODES, ASSISTANT_ACCOUNT_NAMES, approvalMode, approvalSettings, assistantSelection, type AssistantApprovalMode } from '../../shared/assistantSettings';
 import type { LocalModelStatus } from '../../shared/localModel';
 import { ActivityView } from './activity';
 import { version as appVersion } from '../../../package.json';
@@ -108,6 +108,8 @@ export class SettingsView {
   private async patch(patch: Partial<Settings>) {
     try {
       this.settings = await window.nabsun.settings.set(patch);
+      const summary = this.root.querySelector('.assistant-selection-summary');
+      if (summary) summary.textContent = `In use · ${assistantSelection(this.settings)}`;
       this.saveError = '';
       this.root.querySelector('.settings-save-error')?.remove();
       this.onChanged(this.settings);
@@ -140,7 +142,7 @@ export class SettingsView {
     content.tabIndex = -1;
     const categories: [string, string, string, string][] = [
       ['overview', 'Getting started', 'A good place to begin', 'start welcome setup'],
-      ['model', 'Assistant choice', 'Connect your account, use local AI, or bring your company’s AI', 'provider account connection api key local ollama codex claude token engine private enterprise work'],
+      ['model', 'Assistant choice', 'Connect your account, use local AI, or bring your company’s AI', 'provider account connection api key local ollama codex claude github copilot token engine private enterprise work'],
       ['appearance', 'Appearance', 'Make Nabsun feel like home', 'theme color light dark style'],
       ['assistant', 'Assistant & permissions', 'Decide how your assistant works', 'approval access folders revoke autopilot privacy memory soul reasoning steps screenshots'],
       ['browsing', 'Browsing & data', 'Your everyday browser preferences', 'homepage search downloads passwords clear history cookies cache'],
@@ -261,7 +263,8 @@ export class SettingsView {
       if (current.hasCredentials || this.localModelStatus?.state === 'ready') show('Ready', 'Local setup is complete.', false);
       else show('Setup needed', 'Finish installing the local model or choose another connection.');
     } else if (!current?.hasCredentials) {
-      show('Setup needed', current?.kind === 'cli' ? 'Install and connect an account.' : 'Set up an assistant connection.');
+      show('Setup needed', current?.id === 'copilot-cli' ? 'Sign in with GitHub Copilot.'
+        : current?.kind === 'cli' ? 'Install and connect an account.' : 'Set up an assistant connection.');
     } else if (current.kind === 'cli') {
       void window.nabsun.accounts.status(settings.provider).then(account => {
         if (account.connected) show('Ready', 'An account is connected.', false);
@@ -371,7 +374,7 @@ export class SettingsView {
     ]);
     const chooseConnection = el('button', { type: 'button', className: 'ghost', textContent: 'Choose connection type' });
     companyAi.append(chooseConnection);
-    section.append(connections, companyAi, set);
+    section.append(el('p', { className: 'hint assistant-selection-summary', textContent: `In use · ${assistantSelection(s)}` }), connections, companyAi, set);
 
     const providerSelect = el('select', { id: 'assistant-provider' });
     for (const p of this.credentials) {
@@ -390,6 +393,17 @@ export class SettingsView {
     set.append(field('Assistant', providerSelect, 'Choose which assistant answers your next message.'));
 
     const current = this.credentials.find((c) => c.id === s.provider);
+    if (current?.id === 'copilot-cli') {
+      set.append(
+        field('Status', el('p', { textContent: current.hasCredentials ? 'GitHub Copilot connected' : 'Sign in with GitHub Copilot above.' })),
+        field('Model', modelPicker(s, next => {
+          this.settings = next;
+          this.onChanged(next);
+          section.querySelector('.assistant-selection-summary')!.textContent = `In use · ${assistantSelection(next)}`;
+        }), 'Choose a model available with your account.'),
+      );
+      return section;
+    }
 
     // CLI backends use their own login; model choices still apply per turn.
     if (current?.kind === 'cli') {
@@ -416,6 +430,7 @@ export class SettingsView {
       const modelInput = modelPicker(s, next => {
         this.settings = next;
         this.onChanged(next);
+        section.querySelector('.assistant-selection-summary')!.textContent = `In use · ${assistantSelection(next)}`;
       });
 
       set.append(
@@ -745,7 +760,7 @@ export class SettingsView {
       checkbox('Show detailed progress', s.verbose, 'Show individual tool calls and reasoning details in chat.',
         v => void this.patch({ verbose: v })),
       field('Maximum steps per task', steps, 'How many rounds of actions a task can take before the assistant checks in.'),
-      field('Input token budget per request', inputBudget, 'Limits how much text Nabsun sends to an API-based model at once. Connected ChatGPT and Claude accounts manage their own limits.'),
+      field('Input token budget per request', inputBudget, 'Limits how much text Nabsun sends to an API-based model at once. ChatGPT, Claude, and GitHub Copilot account connections manage their own limits.'),
       this.soulField(s),
     );
 

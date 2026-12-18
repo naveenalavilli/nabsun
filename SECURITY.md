@@ -123,6 +123,9 @@ local files rather than saving unusable folder capabilities into a replay.
 The browser sends assistant context to the selected provider. Bundled inference
 stays on-device; Ollama is local only when configured with a loopback endpoint.
 Cloud providers and signed-in CLIs use their respective services.
+GitHub Copilot uses GitHub sign-in and the system credential store. The Copilot
+session gets only the tools Nabsun offers for that chat, and tool calls still
+pass through Nabsun's approval and file-access checks.
 
 - API keys are bound to their configured endpoints.
 - Password and one-time-code values are excluded from structured page extraction;
