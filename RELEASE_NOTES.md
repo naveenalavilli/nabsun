@@ -11,6 +11,11 @@ are marked accordingly, and their behavior may differ from the current product.
 
 ## Unreleased
 
+## 1.0.14-rc.2 - Release candidate
+
+- Fix a quit path that could block macOS shutdown, restart, or sign-out while Nabsun was open.
+- Safely clean up the browser when the assistant window closes first during quit.
+
 ## 1.0.14-rc.1 - Release candidate
 
 - Save groups of website tabs as named workspaces and reopen them together.

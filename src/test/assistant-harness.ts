@@ -1264,9 +1264,14 @@ async function main() {
     let lateUpdates = 0;
     const countLateUpdate = () => lateUpdates++;
     win.tabs.on('update', countLateUpdate);
+    win.prepareToQuit();
+    win.assistant.close();
+    await until(() => win.assistant.isDestroyed());
+    const shellContents = win.shell.webContents;
     // Reproduce a Chromium update queued immediately before the window closes.
     win.tabs.emitUpdate();
     win.window.destroy();
+    await until(() => shellContents.isDestroyed());
     assert.doesNotThrow(() => {
       win.pushState();
       win.layout();
@@ -1289,7 +1294,17 @@ async function main() {
     await delay(80);
     assert.equal(lateUpdates, 0, 'teardown cancels coalesced updates and prevents rescheduling');
     win.tabs.off('update', countLateUpdate);
-    console.log('PASS close during a pending update cancels timers and safely ignores late window callbacks');
+    const mainFirst = new AppWindow(settings, history);
+    try {
+      const views = [mainFirst.shell.webContents, mainFirst.assistant.webContents];
+      await until(() => views.every(contents => contents.getURL() && !contents.isLoading()));
+      mainFirst.prepareToQuit();
+      mainFirst.window.destroy();
+      assert.equal(mainFirst.assistant.isDestroyed(), true, 'closing the browser first destroys the assistant');
+    } finally {
+      if (!mainFirst.window.isDestroyed()) mainFirst.window.destroy();
+    }
+    console.log('PASS either window can close first during quit and browser teardown cancels late updates');
   } finally {
     agent.stop();
     if (!win.window.isDestroyed()) win.window.destroy();

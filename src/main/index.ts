@@ -11,7 +11,7 @@ import { BLOCKED_HOSTS } from './blockedHosts';
 import { installCrashReporting, toggleCrashReporting } from './crashReports';
 import path from 'node:path';
 import fs from 'node:fs';
-import { Menu, app, dialog, ipcMain, protocol, session, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
+import { Menu, app, dialog, ipcMain, powerMonitor, protocol, session, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
 import { CH } from '../shared/ipc';
 import type { ProviderId } from '../shared/types';
 import { Agent } from './ai/agent';
@@ -527,9 +527,15 @@ async function boot() {
 
   let copilotShutdown: Promise<void> | undefined;
   let readyToQuit = false;
+  // macOS can request quit during logout without a powerMonitor notification.
+  // Never veto a macOS quit just to wait for Copilot.
+  let systemShutdown = false;
+  if (process.platform === 'linux') powerMonitor.on('shutdown', () => { systemShutdown = true; });
   app.on('before-quit', event => {
+    const mustClose = process.platform === 'darwin' || systemShutdown;
+    if (readyToQuit || mustClose) win.prepareToQuit();
     if (readyToQuit) return;
-    event.preventDefault();
+    if (!mustClose) event.preventDefault();
     if (copilotShutdown) return;
     accounts.cancelAll();
     agent.abortAll();
@@ -544,6 +550,11 @@ async function boot() {
     bridge.stop();
     void mcp.shutdown();
     plugins.shutdown();
+    if (mustClose) {
+      readyToQuit = true;
+      void copilot.close().catch(() => {});
+      return;
+    }
     let timeout: ReturnType<typeof setTimeout> | undefined;
     copilotShutdown = Promise.race([
       copilot.close().catch(() => {}),
