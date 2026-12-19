@@ -111,6 +111,10 @@ export function registerInternalProtocol(
   tokens: () => Record<string, string>,
   pagesRoot = path.join(__dirname, '..', 'pages'),
 ): void {
+  const brandFile = path.join(pagesRoot, 'brand-mark.svg');
+  const brandMark = fs.existsSync(brandFile)
+    ? `data:image/svg+xml,${encodeURIComponent(fs.readFileSync(brandFile, 'utf8'))}`
+    : '';
   const serve = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     const name = `${url.hostname || 'home'}${url.pathname === '/' ? '' : url.pathname}`;
@@ -136,7 +140,7 @@ export function registerInternalProtocol(
       html = html.replace('</head>', `<style>${fs.readFileSync(themesFile, 'utf8')}</style></head>`);
     }
     if (html.includes('{{')) {
-      const values = tokens();
+      const values: Record<string, string> = { ...tokens(), BRAND_MARK: brandMark };
       // Escaping depends on where the placeholder sits. A token in markup needs
       // HTML escaping; the same escaping inside a <script> block corrupts it.
       const inScript = scriptRanges(html);

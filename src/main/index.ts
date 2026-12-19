@@ -34,7 +34,7 @@ import { DownloadManager } from './downloads';
 import { CliAccountManager } from './integrations/cliAccounts';
 import { ChromeExtensionManager } from './integrations/extensions';
 import { BrowserBridgeServer } from './bridge/server';
-import { HistoryStore } from './history';
+import { HistoryStore, searchUrlFor } from './history';
 import { registerInternalProtocol } from './internalPages';
 import { McpManager } from './integrations/mcp';
 import { PluginManager } from './integrations/plugins';
@@ -48,6 +48,14 @@ import {applyBrowserNetwork,defaultNetwork} from './browserNetwork';
 import { DEFAULT_SETTINGS, SecretStore, SettingsStore } from './store';
 import { SoulStore, soulPath } from './soul';
 import { LocalModelDownload } from './localModelDownload';
+
+// A terminal or launcher can close its output pipes while the browser is open.
+// Losing console output should not interrupt the browser with an error dialog.
+for (const stream of [process.stdout, process.stderr]) {
+  stream.on('error', (error: NodeJS.ErrnoException) => {
+    if (error.code !== 'EPIPE') throw error;
+  });
+}
 
 /**
  * Electron's development security warnings are wrong for a browser.
@@ -368,6 +376,7 @@ async function boot() {
       THEME: config.theme === 'system' ? '' : config.theme,
       APPEARANCE: config.appearance,
       APP_VERSION: app.getVersion(),
+      HOME_SEARCH_URL: searchUrlFor(config.searchEngine, ''),
       CHROMIUM: process.versions.chrome,
       ELECTRON: process.versions.electron,
       NODE: process.versions.node,
@@ -591,9 +600,9 @@ async function configureSession(settings: SettingsStore,sites:SitePermissions) {
 
   // A bad certificate is not something to click through casually: refuse it and
   // let did-fail-load render the explanation page.
-  app.on('certificate-error', (event, _wc, url, error, _cert, callback) => {
+  app.on('certificate-error', (event, _wc, _url, _error, _cert, callback) => {
     event.preventDefault();
-    console.warn(`[security] rejected certificate for ${url}: ${error}`);
+    console.warn('[security] rejected a website certificate');
     callback(false);
   });
 

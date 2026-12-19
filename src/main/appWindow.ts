@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { BaseWindow, WebContentsView, screen } from 'electron';
+import { app, BaseWindow, WebContentsView, screen } from 'electron';
 import type { Settings, WindowState } from '../shared/types';
 import { CH } from '../shared/ipc';
 import type { HistoryStore } from './history';
@@ -145,13 +145,16 @@ export class AppWindow {
 
     // A thrown exception in the shell silently kills the browser chrome — no
     // tab strip, no buttons — with nothing visible anywhere. Surface it.
-    this.shell.webContents.on('console-message', (event) => {
-      if (event.level === 'error' || event.level === 'warning') {
-        console.error(`[shell:${event.level}] ${event.message} (${event.sourceId}:${event.lineNumber})`);
-      }
-    });
+    if (!app.isPackaged) {
+      this.shell.webContents.on('console-message', (event) => {
+        if (event.level === 'error' || event.level === 'warning') {
+          console.error(`[shell:${event.level}] ${event.message} (${event.sourceId}:${event.lineNumber})`);
+        }
+      });
+    }
     this.shell.webContents.on('preload-error', (_e, preloadPath, error) => {
-      console.error(`[shell] preload failed: ${preloadPath}`, error);
+      if (app.isPackaged) console.error('[shell] preload failed');
+      else console.error(`[shell] preload failed: ${preloadPath}`, error);
     });
     this.shell.webContents.on('render-process-gone', (_e, details) => {
       console.error('[shell] renderer process gone:', details.reason);

@@ -35,6 +35,34 @@ export interface WindowState {
   bookmarksBarVisible: boolean;
 }
 
+export interface SavedWorkspace {
+  id: string;
+  name: string;
+  pages: { url: string; title: string }[];
+  activeIndex: number;
+}
+
+export interface ScheduledTaskInput {
+  name: string;
+  url: string;
+  prompt: string;
+  cadence: 'once' | 'hourly' | 'daily';
+  firstAt: number;
+}
+
+export interface ScheduledTaskRun {
+  at: number;
+  state: 'running' | 'finished' | 'failed' | 'interrupted' | 'missed';
+  chatId?: string;
+}
+
+export interface ScheduledTask extends ScheduledTaskInput {
+  id: string;
+  enabled: boolean;
+  nextAt: number | null;
+  runs: ScheduledTaskRun[];
+}
+
 /* ------------------------------------------------------------------ chat -- */
 
 export type ToolCallStatus = 'running' | 'ok' | 'error' | 'denied';
@@ -255,7 +283,7 @@ export interface Settings {
   };
   homepage: string;
   browserNetwork?:{mode:'system'|'direct'|'pac'|'manual';pacUrl:string;proxy:string;integratedDomains:string};
-  searchEngine: 'google' | 'duckduckgo' | 'bing';
+  searchEngine: 'google' | 'bing';
   theme: 'dark' | 'light' | 'system';
   appearance: 'classic' | 'playful' | 'blossom' | 'ocean' | 'forest' | 'ember' | 'slate' | 'dune' | 'orchid' | 'graphite';
   assistantZoom: number;

@@ -624,7 +624,7 @@ app.whenReady().then(async () => {
     // the hashed script executed rather than merely that something rendered.
     // `about` has no inline script, so its own static text is the marker.
     const ranMarker: Record<string, string> = {
-      home: 'Ask about this page',
+      home: 'Open a website and select Assistant',
       about: 'Nabsun',
       // Rendered from the JSON fixture, so this proves the payload survived
       // substitution and parsed — not merely that the page loaded.
@@ -665,6 +665,11 @@ app.whenReady().then(async () => {
       // A policy that blocked everything would also produce no violations, so
       // prove the page's own code actually ran.
       const text = String(await cspTab.wc.executeJavaScript('document.body.innerText'));
+      if (page === 'home' || page === 'about') {
+        check(`nabsun://${page} loads the bundled brand mark under its CSP`, await cspTab.wc.executeJavaScript(
+          'document.querySelector(\'header img[src^="data:image/svg+xml,"]\')?.naturalWidth === 92',
+        ));
+      }
       if (page === 'home') {
         check('new tab search leaves focus to the browser', await cspTab.wc.executeJavaScript(
           'document.activeElement.id !== "q" && !document.getElementById("q").autofocus',
@@ -672,6 +677,189 @@ app.whenReady().then(async () => {
         check('a favourite without a thumbnail displays a site tile', await cspTab.wc.executeJavaScript(
           '!!document.querySelector(".tile .preview .glyph") && document.querySelector(".tile .name").textContent === "Fixture favourite"',
         ));
+        check('new tab search has an accessible label and visible submit button', await cspTab.wc.executeJavaScript(
+          'document.querySelector("#q").getAttribute("aria-label") === "Search the web or enter an address" && document.querySelector("#search button").textContent === "Search"',
+        ));
+        const webRequest = cspTab.wc.session.webRequest;
+        webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (_details, respond) => respond({ cancel: true }));
+        try {
+          await cspTab.wc.executeJavaScript('document.querySelector(".games-launcher").click(); true');
+          await until(() => cspTab.wc.getURL().startsWith('nabsun://games') && !cspTab.wc.isLoading(), 10_000);
+          check('Bramble Snake opens first and Hidden Pairs plays offline', await cspTab.wc.executeJavaScript(`(() => {
+            const choices = [...document.querySelectorAll('.choices button')];
+            const snakeFirst = choices.map(button => button.dataset.game).join(',') === 'snake,pairs'
+              && choices[0].getAttribute('aria-pressed') === 'true'
+              && Boolean(document.querySelector('.snake-board'));
+            const random = Math.random;
+            Math.random = () => .999999;
+            document.querySelector('[data-game=pairs]').click();
+            Math.random = random;
+            const pairs = [...document.querySelectorAll('.board button')];
+            for (let i = 0; i < 6; i++) { pairs[i].click(); pairs[i + 6].click(); }
+            const status = document.querySelector('#status');
+            return snakeFirst && pairs.length === 12 && status.textContent === 'All pairs found in 6 moves!';
+          })()`));
+          check('Bramble Snake steers and pauses with the keyboard', await cspTab.wc.executeJavaScript(`(async () => {
+            document.querySelector('[data-game=snake]').click();
+            const grid = document.querySelector('.snake-board');
+            const head = () => [...grid.children].findIndex(cell => cell.classList.contains('head'));
+            const key = key => grid.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+            const start = head();
+            key('ArrowUp');
+            await new Promise(resolve => setTimeout(resolve, 240));
+            const steered = head() < start && head() % 14 === start % 14;
+            key(' ');
+            const paused = head();
+            await new Promise(resolve => setTimeout(resolve, 240));
+            return steered && head() === paused && document.querySelector('#status').textContent === 'Paused.';
+          })()`));
+          await cspTab.wc.loadURL('nabsun://home');
+          await cspTab.wc.executeJavaScript('document.querySelector("[aria-label=\\"To-do list\\"]").click(); true');
+          await until(() => cspTab.wc.getURL().includes('view=tasks') && !cspTab.wc.isLoading(), 10_000);
+          await cspTab.wc.executeJavaScript(`(() => {
+            localStorage.setItem('nabsun.todo', '[null,{},{"id":"bad"}]');
+            document.querySelector('#task-input').value = 'Test offline task';
+            document.querySelector('#task-deadline').value = '2027-05-04';
+            document.querySelector('#task-form').requestSubmit();
+            document.querySelector('#task-list input').click();
+          })()`);
+          await cspTab.wc.loadURL('nabsun://desk?view=tasks');
+          check('to-do items and completion survive reload offline', await cspTab.wc.executeJavaScript(
+            'document.querySelector("#task-list input")?.checked && document.querySelectorAll("#task-list li").length === 1 && document.querySelector("#task-list").textContent.includes("Test offline task")',
+          ));
+          check('an optional deadline survives reload and can be cleared', await cspTab.wc.executeJavaScript(`(() => {
+            const date = document.querySelector('#task-list input[type=date]');
+            const persisted = date.value === '2027-05-04';
+            document.querySelector('.task-deadline button').click();
+            return persisted && !date.value && document.querySelector('.task-deadline summary').textContent === 'Set deadline';
+          })()`));
+          check('to-do items can be removed', await cspTab.wc.executeJavaScript(
+            'document.querySelector("#task-list button").click(); !document.querySelector("#tasks-empty").hidden',
+          ));
+          await cspTab.wc.loadURL('nabsun://home');
+          await cspTab.wc.executeJavaScript('document.querySelector("[aria-label=\\"Scratchpad\\"]").click(); true');
+          await until(() => cspTab.wc.getURL().includes('view=notes') && !cspTab.wc.isLoading(), 10_000);
+          await cspTab.wc.executeJavaScript(`(() => {
+            const note = document.querySelector('#notes');
+            note.value = 'A note saved offline';
+            note.dispatchEvent(new Event('input'));
+          })()`);
+          await cspTab.wc.loadURL('nabsun://desk?view=notes');
+          check('scratchpad notes survive reload offline', await cspTab.wc.executeJavaScript(
+            'document.querySelector("#notes").value === "A note saved offline"',
+          ));
+          check('scratchpad keeps a focused draft and caret during changes from another tab', await cspTab.wc.executeJavaScript(`(() => {
+            const note = document.querySelector('#notes');
+            note.focus();
+            note.setSelectionRange(3, 3);
+            localStorage.setItem('nabsun.scratchpad', 'From the other tab');
+            window.dispatchEvent(new StorageEvent('storage', { key:'nabsun.scratchpad', newValue:'From the other tab' }));
+            const preserved = note.value === 'A note saved offline' && note.selectionStart === 3;
+            note.blur();
+            return preserved && note.value === 'From the other tab';
+          })()`));
+          const today = await cspTab.wc.executeJavaScript(`(() => {
+            const now = new Date();
+            const key = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
+              .map(part => String(part).padStart(2, '0')).join('-');
+            localStorage.setItem('nabsun.todo', JSON.stringify([
+              { id: 'calendar-test', text: 'Review today', done: false, deadline: key }
+            ]));
+            return now.getDate();
+          })()`);
+          await cspTab.wc.loadURL('nabsun://home');
+          await cspTab.wc.executeJavaScript(`document.querySelector('a[href="nabsun://desk?view=calendar"]').click(); true`);
+          await until(() => cspTab.wc.getURL().includes('view=calendar') && !cspTab.wc.isLoading(), 10_000);
+          check('offline calendar shows today’s to-do deadlines and can change months', await cspTab.wc.executeJavaScript(`(() => {
+            const month = document.querySelector('#month').textContent;
+            const dueToday = document.querySelector('[aria-current="date"][data-due]')?.textContent === '${today}';
+            const task = document.querySelector('#calendar-tasks li')?.textContent;
+            document.querySelector('#next-month').click();
+            const moved = document.querySelector('#month').textContent !== month;
+            document.querySelector('#today').click();
+            return dueToday && task === 'Review today' && moved && document.querySelector('#month').textContent === month;
+          })()`));
+          await cspTab.wc.executeJavaScript(`(() => {
+            const form = document.querySelector('#calendar-form');
+            const title = document.querySelector('#calendar-title');
+            title.value = 'Dentist appointment';
+            document.querySelector('#calendar-time').value = '09:30';
+            form.requestSubmit();
+            title.value = 'Pick up groceries';
+            document.querySelector('#calendar-kind').value = 'reminder';
+            form.requestSubmit();
+          })()`);
+          await cspTab.wc.loadURL('nabsun://desk?view=calendar');
+          check('calendar saves appointments and reminders alongside deadlines offline', await cspTab.wc.executeJavaScript(`(() => {
+            const entries = document.querySelector('#calendar-entries');
+            return entries.childElementCount === 2 && entries.textContent.includes('Dentist appointment')
+              && entries.textContent.includes('Pick up groceries') && entries.textContent.includes('Reminder')
+              && document.querySelector('#calendar-tasks li')?.textContent === 'Review today';
+          })()`));
+          check('calendar entries can be edited and removed', await cspTab.wc.executeJavaScript(`(() => {
+            document.querySelector('[aria-label="Edit Dentist appointment"]').click();
+            const time = document.querySelector('#calendar-time');
+            const retainedTime = time.value === '09:30';
+            document.querySelector('#calendar-title').value = 'Dentist follow-up';
+            document.querySelector('#calendar-form').requestSubmit();
+            document.querySelector('[aria-label="Remove Pick up groceries"]').click();
+            const entries = document.querySelector('#calendar-entries');
+            return retainedTime && entries.childElementCount === 1 && entries.textContent.includes('Dentist follow-up');
+          })()`));
+
+          await cspTab.wc.loadURL('nabsun://home');
+          await cspTab.wc.executeJavaScript(`document.querySelector('a[href="nabsun://desk?view=timer"]').click(); true`);
+          await until(() => cspTab.wc.getURL().includes('view=timer') && !cspTab.wc.isLoading(), 10_000);
+          check('offline Pomodoro starts at 25 minutes', await cspTab.wc.executeJavaScript(`(() => {
+            const ready = document.querySelector('#timer-display').textContent === '25:00';
+            document.querySelector('#timer-toggle').click();
+            return ready && document.querySelector('#timer-toggle').textContent === 'Pause';
+          })()`));
+          await cspTab.wc.loadURL('nabsun://desk?view=timer');
+          check('offline Pomodoro keeps running across navigation and can switch to a five-minute break', await cspTab.wc.executeJavaScript(`(() => {
+            const running = document.querySelector('#timer-toggle').textContent === 'Pause';
+            document.querySelector('[data-mode="break"]').click();
+            return running && document.querySelector('#timer-display').textContent === '05:00'
+              && document.querySelector('#timer-toggle').textContent === 'Start';
+          })()`));
+          await cspTab.wc.executeJavaScript(`localStorage.setItem('nabsun.pomodoro', JSON.stringify({
+            mode: 'break', remaining: 240000, endsAt: null
+          }))`);
+          await cspTab.wc.loadURL('nabsun://desk?view=timer');
+          check('Pomodoro restores a paused countdown', await cspTab.wc.executeJavaScript(
+            `document.querySelector('#timer-display').textContent === '04:00' &&
+              document.querySelector('#timer-toggle').textContent === 'Resume'`,
+          ));
+          check('paused Pomodoro does not keep rewriting its controls', await cspTab.wc.executeJavaScript(`new Promise(resolve => {
+            let changes = 0;
+            const watcher = new MutationObserver(records => { changes += records.length; });
+            watcher.observe(document.querySelector('.timer-modes'), { attributes: true, subtree: true });
+            setTimeout(() => { watcher.disconnect(); resolve(changes === 0); }, 650);
+          })`));
+          await cspTab.wc.executeJavaScript(`localStorage.setItem('nabsun.pomodoro', JSON.stringify({
+            mode: 'break', remaining: 300000, endsAt: Date.now() - 1000
+          }))`);
+          await cspTab.wc.loadURL('nabsun://desk?view=timer');
+          check('Pomodoro reports a countdown that completed while the tab was away', await cspTab.wc.executeJavaScript(
+            `document.querySelector('#timer-display').textContent === '00:00' &&
+              document.querySelector('#status').textContent === 'Break complete.'`,
+          ));
+
+          const bounds = cspTab.view.getBounds();
+          cspTab.view.setBounds({ ...bounds, width: 320 });
+          try {
+            for (const route of ['home', 'games', 'desk?view=tasks', 'desk?view=notes', 'desk?view=calendar', 'desk?view=timer']) {
+              await cspTab.wc.loadURL(`nabsun://${route}`);
+              const size = await cspTab.wc.executeJavaScript('({ width: innerWidth, content: document.documentElement.scrollWidth })');
+              check(`nabsun://${route} fits a narrow browser pane`, size.width === 320 && size.content <= size.width,
+                `pane ${size.width}px, content ${size.content}px`);
+            }
+          } finally {
+            cspTab.view.setBounds(bounds);
+          }
+        } finally {
+          webRequest.onBeforeRequest(null);
+        }
       }
       check(
         `nabsun://${page} still renders under it`,
@@ -779,17 +967,34 @@ app.whenReady().then(async () => {
 
     /* --------------------------------------------------------------- zoom */
 
+    const originalScale = await tab.wc.executeJavaScript('devicePixelRatio');
     tabs.zoom(tab.id, 'in');
     const zoomedIn = tab.wc.getZoomLevel();
     tabs.zoom(tab.id, 'in');
     check('zoom in steps up', tab.wc.getZoomLevel() > zoomedIn, `${zoomedIn} -> ${tab.wc.getZoomLevel()}`);
+    check('page zoom actually scales the renderer', await tab.wc.executeJavaScript(`(async () => {
+      const deadline = Date.now() + 1500;
+      while (devicePixelRatio <= ${originalScale} && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+      return devicePixelRatio > ${originalScale};
+    })()`));
     tabs.zoom(tab.id, 'reset');
-    check('zoom reset returns to 100%', tab.wc.getZoomLevel() === 0, String(tab.wc.getZoomLevel()));
+    check('zoom reset returns the rendered page to 100%', await tab.wc.executeJavaScript(`(async () => {
+      const deadline = Date.now() + 1500;
+      while (Math.abs(devicePixelRatio - ${originalScale}) >= 0.01 && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+      return Math.abs(devicePixelRatio - ${originalScale}) < 0.01;
+    })()`) && tab.wc.getZoomLevel() === 0);
 
     /* ---------------------------------------------------------- tab model */
 
     const second = tabs.create(`${origin}/page2`);
     await until(() => !second.wc.isLoading());
+    tabs.zoom(tab.id, 'in');
+    check('zoom stays local to the tab, even on the same website', second.wc.getZoomLevel() === 0);
+    tabs.zoom(tab.id, 'reset');
     const third = tabs.create(`${origin}/`, { background: true });
     check('tabs open and stay tracked', tabs.all.length === 3, String(tabs.all.length));
 
@@ -1111,6 +1316,9 @@ app.whenReady().then(async () => {
     await chrome.webContents.loadFile(
       path.join(__dirname, '..', 'renderer', 'shell', 'index.html'),
     );
+    check('Settings header loads the same bundled brand mark', await chrome.webContents.executeJavaScript(
+      'document.querySelector(".workspace-logo")?.naturalWidth === 92',
+    ));
     const regions = (await chrome.webContents.executeJavaScript(`
       (() => {
         const out = {};

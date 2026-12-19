@@ -7,6 +7,8 @@ import { BookmarksView, PasswordsView } from './vault';
 import { ChatView } from './chat';
 import { SettingsView } from './settings';
 import { OnboardingView } from './onboarding';
+import { SavedWorkspacesView } from './savedWorkspaces';
+import { ScheduledTasksView } from './scheduledTasks';
 import { startUpdateChecks } from './updates';
 
 const assistantWindow = new URLSearchParams(location.search).get('assistant') === '1';
@@ -493,6 +495,8 @@ type ViewName =
   | 'downloads'
   | 'extensions'
   | 'bookmarks'
+  | 'saved-workspaces'
+  | 'scheduled-tasks'
   | 'passwords';
 
 const selectedSessionIds = new Set<string>();
@@ -517,6 +521,8 @@ function showView(name: ViewName) {
   $(`#view-${name}`).classList.add('active');
   if (name === 'extensions') void extensionsView.render();
   if (name === 'bookmarks') void bookmarksView.render();
+  if (name === 'saved-workspaces') void savedWorkspacesView.render();
+  if (name === 'scheduled-tasks') void scheduledTasksView.render();
   if (name === 'passwords') void passwordsView.render();
   if (name === 'history') void renderSessions();
 }
@@ -684,8 +690,23 @@ async function renderSessions() {
 
 /* ------------------------------------------------------------------ boot -- */
 
-const chat = new ChatView(() => void renderSessions(), assistantWindow);
+const chat = new ChatView(() => void renderSessions(), assistantWindow, () => {
+  if (assistantWindow) window.nabsun.ready();
+});
 const bookmarksView = new BookmarksView(() => showView('bookmarks'));
+const savedWorkspacesView = new SavedWorkspacesView($('#saved-workspaces-body'), text => {
+  if ($<HTMLTextAreaElement>('#prompt').value.trim()) return false;
+  showView('chat');
+  chat.ask(text);
+  return true;
+});
+const scheduledTasksView = new ScheduledTasksView($('#scheduled-tasks-body'), async id => {
+  if ($<HTMLTextAreaElement>('#prompt').value.trim()) return false;
+  await chat.open(id);
+  if (chat.currentSessionId !== id) return false;
+  showView('chat');
+  return true;
+});
 const passwordsView = new PasswordsView();
 const extensionsView = new ExtensionsView();
 const workflowsView = assistantWindow ? null : new WorkflowsView($('#workflows-body'));
@@ -771,6 +792,10 @@ function wireSidebarButtons() {
   $('#history-btn').addEventListener('click', () => showView('history'));
   $('#extensions-btn').addEventListener('click', () => showView('extensions'));
   $('#bookmarks-btn').addEventListener('click', () => showView('bookmarks'));
+  $('#saved-workspaces-btn').addEventListener('click', () => showView('saved-workspaces'));
+  $('#assistant-saved-workspaces').addEventListener('click', () => showView('saved-workspaces'));
+  $('#scheduled-tasks-btn').addEventListener('click', () => showView('scheduled-tasks'));
+  $('#workspace-schedules-btn').addEventListener('click', () => showView('scheduled-tasks'));
   $('#passwords-btn').addEventListener('click', () => showView('passwords'));
   $('#browser-settings-btn').addEventListener('click', () => showView('settings'));
   $('#workspace-close').addEventListener('click', closeWorkspace);
@@ -884,7 +909,7 @@ window.nabsun.onCommand((command, arg) => {
       for (const name of ['settings', 'onboarding', 'workflows', 'activity']) {
         $(`#view-${name}`).classList.toggle('active', name === arg);
       }
-      if (arg === 'settings') settingsRender = settingsView.render();
+      if (arg === 'settings') settingsRender = settingsView.render(false);
       if (arg === 'onboarding') {
         onboarding.render(settings ?? undefined);
         if (openOnboardingGuide) onboarding.openGuide();
@@ -990,21 +1015,42 @@ async function boot() {
   wireDownloads();
   wireExtensions();
 
-  settings = await window.nabsun.settings.get();
-  applyTheme(settings.theme);
-  applyVerbose(settings.verbose);
   $('#approval-mode-button').addEventListener('click', () => window.nabsun.window.openWorkspace('settings', 'approvals'));
 
-  if (assistantWindow) await chat.start();
-  window.nabsun.ready();
-  if (!assistantWindow && needsSetupPrompt(settings)) {
-    showView('onboarding');
+  const finishStartup = async () => {
+    settings = await window.nabsun.settings.get();
+    applyTheme(settings.theme);
+    applyVerbose(settings.verbose);
+    if (assistantWindow) {
+      if (!chat.currentSessionId) await chat.start();
+    } else window.nabsun.ready();
+    if (!assistantWindow && needsSetupPrompt(settings)) showView('onboarding');
+    // Optional browser data must not delay or prevent the first-use activities.
+    try {
+      await refreshBookmarks();
+      await bookmarksView.refresh();
+    } catch (error) { console.warn('Bookmarks could not be loaded.', error); }
+  };
+
+  if (assistantWindow) {
+    const status = $('#assistant-startup-status');
+    const retry = $<HTMLButtonElement>('#assistant-startup-retry');
+    const openAssistant = async () => {
+      retry.hidden = true;
+      status.textContent = 'Opening the assistant…';
+      try {
+        await finishStartup();
+      } catch (error) {
+        console.warn('Could not open the assistant.', error);
+        status.textContent = 'Could not open the assistant.';
+        retry.hidden = false;
+      }
+    };
+    retry.addEventListener('click', () => void openAssistant());
+    await openAssistant();
+  } else {
+    await finishStartup();
   }
-  // Optional browser data must not delay or prevent the first-use activities.
-  try {
-    await refreshBookmarks();
-    await bookmarksView.refresh();
-  } catch (error) { console.warn('Bookmarks could not be loaded.', error); }
 }
 
 void boot();

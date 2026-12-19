@@ -27,6 +27,22 @@ const api: ShellApi = {
 
   ready: () => ipcRenderer.send(CH.shellReady),
 
+  scheduledTasks: {
+    list: () => ipcRenderer.invoke(CH.scheduledTasksList),
+    save: (input, id) => ipcRenderer.invoke(CH.scheduledTaskSave, input, id),
+    setEnabled: (id, enabled) => ipcRenderer.invoke(CH.scheduledTaskEnable, id, enabled),
+    remove: (id) => ipcRenderer.invoke(CH.scheduledTaskRemove, id),
+    stop: (id) => ipcRenderer.invoke(CH.scheduledTaskStop, id),
+    onChanged: cb => on(CH.scheduledTasksChanged, cb),
+  },
+  savedWorkspaces: {
+    list: () => ipcRenderer.invoke(CH.savedWorkspaceList),
+    candidates: () => ipcRenderer.invoke(CH.savedWorkspaceCandidates),
+    save: (name, ids) => ipcRenderer.invoke(CH.savedWorkspaceSave, name, ids),
+    rename: (id, name) => ipcRenderer.invoke(CH.savedWorkspaceRename, id, name),
+    remove: (id) => ipcRenderer.invoke(CH.savedWorkspaceRemove, id),
+    open: (id) => ipcRenderer.invoke(CH.savedWorkspaceOpen, id),
+  },
   tabs: {
     create: (url, opts) => ipcRenderer.invoke(CH.tabNew, url, opts),
     close: (id) => ipcRenderer.send(CH.tabClose, id),
@@ -171,7 +187,7 @@ const api: ShellApi = {
   },
 
   agentExtensions: {
-    list: () => ipcRenderer.invoke(CH.agentExtList),
+    list: (includeVersions) => ipcRenderer.invoke(CH.agentExtList, includeVersions),
     activate: (id) => ipcRenderer.invoke(CH.agentExtActivate, id),
   },
 

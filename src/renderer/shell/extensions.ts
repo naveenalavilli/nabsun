@@ -60,7 +60,6 @@ export class AssistantsView {
 
   startSignIn(id: ProviderId) {
     if (this.connections.get(id)?.busy) return;
-    ++this.generation;
     this.accountErrors.delete(id);
     this.connections.set(id, { busy: true, message: 'Preparing your connection...' });
     this.paint();
@@ -81,7 +80,7 @@ export class AssistantsView {
     const generation = ++this.generation;
     let agents: AgentExtension[];
     try {
-      agents = await window.nabsun.agentExtensions.list();
+      agents = await window.nabsun.agentExtensions.list(false);
     } catch {
       if (generation !== this.generation) return;
       if (!this.root) return;
@@ -104,6 +103,7 @@ export class AssistantsView {
         status = { provider: id, supported: true, connected: false, detail: error };
       }
       if (generation !== this.generation) return;
+      if (this.connections.get(id)?.busy) return;
       if (error) this.accountErrors.set(id, error); else this.accountErrors.delete(id);
       this.accounts.set(id, status);
       this.paint();
@@ -193,7 +193,8 @@ export class AssistantsView {
     const connected = this.accounts.get(agent.id)?.connected ?? false;
     const busy = state?.busy ?? false;
     const text = state?.error || this.accountErrors.get(agent.id) ||
-      (busy ? state?.message : undefined) || (connected ? `${accountName} connected` : 'Not connected');
+      (busy ? state?.message : undefined) || (connected ? `${accountName} connected`
+        : this.accounts.has(agent.id) ? 'Not connected' : 'Checking connection…');
     box.append(el('div', { className: 'status-line', role: 'status', ariaLive: 'polite' }, [
       el('span', { className: `dot ${state?.error || this.accountErrors.has(agent.id) ? 'off' : connected ? 'on' : ''}` }),
       el('span', { textContent: text }),

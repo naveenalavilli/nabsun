@@ -62,6 +62,22 @@ when the user opens Technical details.
 Internal `nabsun://` pages are registered on the persistent tab session.
 Chrome extensions also load into that session and are restored from settings.
 
+Website zoom uses isolated per-tab zoom. A passive page preload handles
+modified wheel gestures when native zoom has not applied and the website
+has not canceled the gesture. Password and selection helpers run only in
+the main frame.
+
+Saved workspaces and scheduled tasks use profile-local JSON stores. A saved
+workspace holds an ordered list of website URLs and titles. The scheduler runs
+one task at a time, records a bounded run history, and advances recurring
+schedules after a missed run. A scheduled chat is pinned to its own tab and
+starting origin. It uses a restricted browser tool list under a fixed time
+and step budget, with explicit approval required for actions that can change
+the page.
+
+The New Tab shortcuts open bundled offline desk and games pages. The desk
+stores to-dos, notes, and calendar entries locally in the browser profile.
+
 ## Page tools
 
 `src/page/agent-bridge.ts` produces an accessibility-derived page outline.
@@ -344,10 +360,13 @@ cannot be confirmed. The website form uses the same endpoint.
 **Help → Automatic crash reports** stores an explicit opt-in in the local
 profile. With consent enabled, the Electron main process sends the app
 version, platform, and reason when a renderer crashes, runs out of memory, or
-exits abnormally. It attempts at most one submission per minute, with a
-five-second timeout and no retry queue. Reports omit memory dumps, URLs, files,
-and chat content. This hook does not cover main-process crashes. Turning off
-consent stops future submissions.
+exits abnormally. It records at most one event per minute and keeps up to 20
+unsent reports in the profile for up to seven days while the app is running.
+Each request has a five-second timeout. Temporary failures retry after a delay,
+including after restart. A random identifier per report lets the server
+acknowledge retries without recording duplicates. Reports omit memory dumps,
+URLs, files, and chat content. This hook does not cover main-process crashes.
+Turning off consent cancels active delivery and clears unsent reports.
 
 The HTTPS function in the website repository validates submissions and writes
 accepted reports to the private Firestore `desktopFeedback` collection.

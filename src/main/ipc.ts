@@ -7,12 +7,13 @@ import {readJson} from './data/storage';
 import type {Workflow} from '../shared/workflows';
 import fs from 'node:fs';
 import path from 'node:path';
+import { once } from 'node:events';
 import { app, dialog, session, shell } from 'electron';
 import { pathToFileURL } from 'node:url';
 import { uiIpc } from './uiSecurity';
 import { UpdateChecker, RELEASE_PAGE } from './updates';
 import { CH } from '../shared/ipc';
-import { approvalMode, approvalSettings } from '../shared/assistantSettings';
+import { approvalMode, approvalSettings, needsUsageAgreement } from '../shared/assistantSettings';
 import type {
   ApprovalDecision,
   Bookmark,
@@ -29,6 +30,8 @@ import type {
 import { CLI_PROVIDERS } from '../shared/types';
 import { DEFAULT_SETTINGS, NoSecureStorageError } from './store';
 import { SoulStore, soulPath } from './soul';
+import { SavedWorkspaces } from './savedWorkspaces';
+import { ScheduledTasks } from './scheduledTasks';
 import type { Agent } from './ai/agent';
 import { PromptQueue } from './ai/promptQueue';
 import type { ApprovalManager } from './ai/approvals';
@@ -176,6 +179,70 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.on(CH.winClose, () => win.window.close());
   ipcMain.on(CH.sidebarToggle, (_e, open?: boolean) => {voice.stop();win.toggleSidebar(open)});
   ipcMain.on(CH.sidebarResize, (_e, width: number) => win.resizeSidebar(width));
+  const savedWorkspaces = new SavedWorkspaces();
+  ipcMain.handle(CH.savedWorkspaceList, () => savedWorkspaces.list());
+  ipcMain.handle(CH.savedWorkspaceCandidates, () => savedWorkspaces.candidates(win.tabs));
+  ipcMain.handle(CH.savedWorkspaceSave, (_e, name: unknown, ids: unknown) => savedWorkspaces.save(name, ids, win.tabs));
+  ipcMain.handle(CH.savedWorkspaceRename, (_e, id: unknown, name: unknown) => savedWorkspaces.rename(id, name));
+  ipcMain.handle(CH.savedWorkspaceRemove, (_e, id: unknown) => savedWorkspaces.remove(id));
+  ipcMain.handle(CH.savedWorkspaceOpen, (_e, id: unknown) => savedWorkspaces.open(id, win.tabs));
+
+  const scheduledTasks = new ScheduledTasks({
+    canRun: () => !win.window.isDestroyed() && !needsUsageAgreement(settings.get()),
+    changed: () => win.send(CH.scheduledTasksChanged, undefined),
+    run: async (task, signal, linkChat) => {
+      const chat = sessions.create();
+      chat.title = `Scheduled: ${task.name}`;
+      sessions.save(chat);
+      linkChat(chat.id);
+      const tab = win.tabs.create(task.url, { background: true });
+      const contents = tab.liveWc;
+      const closed = new AbortController();
+      const onDestroyed = () => closed.abort();
+      contents?.once('destroyed', onDestroyed);
+      const runSignal = AbortSignal.any([signal, closed.signal]);
+      const cancel = () => agent.cancelTask(chat.id);
+      runSignal.addEventListener('abort', cancel, { once: true });
+      try {
+        runSignal.throwIfAborted();
+        if (!contents) throw Error('Could not open the scheduled website.');
+        if (contents.isLoading()) {
+          await once(contents, 'did-stop-loading', { signal: AbortSignal.any([runSignal, AbortSignal.timeout(15_000)]) });
+        }
+        runSignal.throwIfAborted();
+        const url = tab.liveWc?.getURL();
+        if (!url || !/^https?:\/\//i.test(url) || tab.error) throw Error('Could not load the scheduled website.');
+        await agent.send(chat.id, task.prompt, {
+          scheduled: true, tabId: tab.id, attachPage: true,
+          budget: { steps: 20, tokens: 48_000, timeMs: 5 * 60_000 },
+        });
+        const reply = sessions.load(chat.id)?.messages.at(-1);
+        return reply?.stopReason === 'end_turn' &&
+          !reply.blocks.some(block => block.type === 'tool_call' && block.status !== 'ok');
+      } finally {
+        runSignal.removeEventListener('abort', cancel);
+        contents?.removeListener('destroyed', onDestroyed);
+        if (win.tabs.activeTabId !== tab.id) win.tabs.close(tab.id);
+      }
+    },
+  });
+  ipcMain.handle(CH.scheduledTasksList, () => scheduledTasks.list());
+  ipcMain.handle(CH.scheduledTaskSave, (_e, input: unknown, id?: unknown) => scheduledTasks.save(input, id));
+  ipcMain.handle(CH.scheduledTaskEnable, (_e, id: unknown, enabled: unknown) => scheduledTasks.setEnabled(id, enabled));
+  ipcMain.handle(CH.scheduledTaskRemove, (_e, id: unknown) => scheduledTasks.remove(id));
+  ipcMain.handle(CH.scheduledTaskStop, (_e, id: unknown) => scheduledTasks.stop(id));
+  const stopSchedules = () => scheduledTasks.close();
+  app.once('before-quit', stopSchedules);
+  win.window.once('closed', () => {
+    app.removeListener('before-quit', stopSchedules);
+    stopSchedules();
+  });
+  try {
+    scheduledTasks.start();
+  } catch (error) {
+    console.error('[scheduled tasks] Could not start the scheduler:', error);
+  }
+
   ipcMain.on(CH.starterPrompt, (_e, prompt: unknown) => {
     if (typeof prompt === 'string' && prompt.length <= 2000) win.showAssistantCommand({ command: 'prefill-prompt', arg: prompt });
   });
@@ -199,7 +266,7 @@ export function registerIpc(deps: IpcDeps): void {
     if (name === 'assistants') {
       win.openWorkspace('settings');
       win.send(CH.overlayCommand, { command: 'reveal-settings', arg: 'assistant-choice' });
-    } else if (['chat', 'history', 'settings', 'extensions', 'bookmarks', 'passwords', 'downloads', 'onboarding'].includes(name)) {
+    } else if (['chat', 'history', 'settings', 'extensions', 'bookmarks', 'passwords', 'downloads', 'onboarding', 'saved-workspaces', 'scheduled-tasks'].includes(name)) {
       win.showAssistantCommand({ command: 'show-view', arg: name });
     }
   });
@@ -346,6 +413,7 @@ export function registerIpc(deps: IpcDeps): void {
     promptQueue.clear(id);
     agent.cancelScope(id,'Stopped because this chat was deleted.');
     sessions.remove(id);
+    agent.forgetRecording(id);
     win.send(CH.localFolderChanged,{sessionId:id});
   });
   ipcMain.handle(CH.sessionRename, (_e, id: string, title: string) => sessions.rename(id, title));
@@ -659,13 +727,13 @@ export function registerIpc(deps: IpcDeps): void {
 
   /* ---------------------------------------------------- agent extensions */
 
-  ipcMain.handle(CH.agentExtList, () =>
-    listAgentExtensions(settings.get(), providers, secrets),
+  ipcMain.handle(CH.agentExtList, (_e, includeVersions?: boolean) =>
+    listAgentExtensions(settings.get(), providers, secrets, includeVersions !== false),
   );
 
   ipcMain.handle(CH.agentExtActivate, (_e, id: ProviderId) => {
     settings.set({ provider: id });
-    return listAgentExtensions(settings.get(), providers, secrets);
+    return listAgentExtensions(settings.get(), providers, secrets, false);
   });
 
   /* -------------------------------------------------------------- accounts */
@@ -765,7 +833,10 @@ export function registerIpc(deps: IpcDeps): void {
 
     const ses = session.fromPartition('persist:nabsun');
     if (request.cookies) {
-      await ses.clearStorageData({ storages: ['cookies', 'localstorage', 'indexdb'] });
+      await ses.clearData({
+        dataTypes: ['cookies', 'localStorage', 'indexedDB'],
+        excludeOrigins: ['nabsun://desk'],
+      });
     }
     if (request.cache) await ses.clearCache();
 

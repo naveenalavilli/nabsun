@@ -51,7 +51,10 @@ export class SettingsView {
   private feedbackMessage = '';
   private root = document.querySelector<HTMLElement>('#settings-body')!;
   private settings: Settings | null = null;
-  private credentials: ProviderStatus[] = [];
+  private credentials: ProviderStatus[] | null = null;
+  private credentialsCheckFailed = false;
+  private renderGeneration = 0;
+  private refreshAssistantDetails?: () => void;
   private localModelStatus: LocalModelStatus | null = null;
   private paintAbort = new AbortController();
   private activeCategory = 'overview';
@@ -61,7 +64,7 @@ export class SettingsView {
   private approvalSave: Promise<void> = Promise.resolve();
   private integrationSave:Promise<void>=Promise.resolve();
   private assistantsView: AssistantsView | null = null;
-  private assistantsRoot: HTMLElement | null = null;
+  private assistantsRoot: HTMLDivElement | null = null;
   private setIntegrationControl(key:'plugins'|'mcp'|'extensions',value:boolean){
     this.integrationSave=this.integrationSave.then(async()=>{
       const current=this.settings;if(!current)return;
@@ -84,19 +87,35 @@ export class SettingsView {
   ) {
     window.nabsun.localModel.onStatus(status => {
       this.localModelStatus = status;
-      if (this.settings) this.paint();
+      this.refreshAssistantDetails?.();
     });
   }
 
-  async render(): Promise<void> {
+  async render(waitForDetails = true): Promise<void> {
+    const generation = ++this.renderGeneration;
     try {
-      [this.settings, this.credentials, this.localModelStatus] = await Promise.all([
-        window.nabsun.settings.get(),
-        window.nabsun.settings.credentialStatus(),
-        window.nabsun.localModel.status(),
-      ]);
+      const settings = await window.nabsun.settings.get();
+      if (generation !== this.renderGeneration) return;
+      this.settings = settings;
       this.paint();
+      const refreshCredentials = (value: ProviderStatus[] | null) => {
+        if (generation !== this.renderGeneration) return;
+        if (value) this.credentials = value;
+        this.credentialsCheckFailed = value === null;
+        this.refreshAssistantDetails?.();
+      };
+      const details = Promise.all([
+        window.nabsun.settings.credentialStatus().then(refreshCredentials, () => refreshCredentials(null)),
+        window.nabsun.localModel.status().then(status => {
+          if (generation !== this.renderGeneration) return;
+          this.localModelStatus = status;
+          this.refreshAssistantDetails?.();
+        }, () => { /* Keep the last known download status. */ }),
+      ]);
+      if (waitForDetails) await details;
+      else void details.catch(error => console.warn('Could not refresh assistant options.', error));
     } catch {
+      if (generation !== this.renderGeneration) return;
       const error = el('p', { className: 'settings-save-error', textContent: 'Could not load settings. Please try again.' });
       error.setAttribute('role', 'alert');
       const retry = el('button', { className: 'ghost', textContent: 'Try again' });
@@ -161,7 +180,8 @@ export class SettingsView {
       el('p', { className: 'settings-lead', textContent: 'Choose your assistant and how much it can do. Everything saves automatically.' }));
     const welcome = el('button', { className: 'setup-banner', textContent: 'Take the 3-step tour \u2192' });
     welcome.addEventListener('click', () => window.dispatchEvent(new CustomEvent('nabsun:welcome', { detail: { guide: true } })));
-    overview.append(this.readiness(s, () => select('model', true)), welcome);
+    let readiness = this.readiness(s, () => select('model', true));
+    overview.append(readiness, welcome);
     const cards = el('div', { className: 'settings-cards' });
     const activityBody = el('div', { className: 'data-page settings-activity' });
     const activityView = new ActivityView(activityBody, false);
@@ -223,7 +243,46 @@ export class SettingsView {
     mount('overview', overview);
     mount('updates', updatesSection());
     mount('appearance', appearanceSelector(s, next => { this.settings = next; this.onChanged(next); }));
-    mount('model', this.modelSection(s));
+    let model = this.modelSection(s);
+    mount('model', model);
+    let draftEdited = false;
+    let refreshPending = false;
+    const trackModelEdits = () => {
+      model.addEventListener('input', event => {
+        if (event.target instanceof HTMLElement && event.target.matches('textarea, input:not([type=checkbox]):not([type=radio])')) {
+          draftEdited = true;
+        }
+      });
+      model.addEventListener('focusout', event => {
+        if (!refreshPending || draftEdited || (event.relatedTarget instanceof Node && model.contains(event.relatedTarget))) return;
+        // Let the control's change or click handler finish before replacing it.
+        window.setTimeout(() => {
+          if (model.isConnected && refreshPending && !draftEdited) this.refreshAssistantDetails?.();
+        }, 0);
+      });
+    };
+    trackModelEdits();
+    this.refreshAssistantDetails = () => {
+      if (!this.settings) return;
+      const nextReadiness = this.readiness(this.settings, () => select('model', true));
+      readiness.replaceWith(nextReadiness);
+      readiness = nextReadiness;
+      const focused = document.activeElement instanceof HTMLElement && model.contains(document.activeElement)
+        ? document.activeElement : null;
+      const warning = model.querySelector<HTMLElement>('#assistant-options-warning');
+      if (warning) warning.hidden = !this.credentialsCheckFailed;
+      if (draftEdited || focused?.matches('input, textarea, select, button')) {
+        refreshPending = true;
+        return;
+      }
+      refreshPending = false;
+      const nextModel = this.modelSection(this.settings, this.assistantsRoot ?? undefined);
+      model.replaceWith(nextModel);
+      model = nextModel;
+      trackModelEdits();
+      const focusTarget = focused?.isConnected ? focused : focused?.id ? document.getElementById(focused.id) : null;
+      focusTarget?.focus({ preventScroll: true });
+    };
     mount('assistant', this.behaviourSection(s, () => openActivity('assistant')));
     mount('browsing', this.browsingSection(s));
     mount('about', this.aboutSection(() => select('updates', true), () => openActivity('about'), () => select('feedback', true)));
@@ -258,6 +317,10 @@ export class SettingsView {
       status.textContent = `${label} · ${message}`;
       setup.hidden = !action;
     };
+    if (this.credentialsCheckFailed || !this.credentials) {
+      if (this.credentialsCheckFailed) show('Connection issue', 'Could not check assistant setup.');
+      return el('fieldset', {}, [heading, status, setup]);
+    }
     const current = this.credentials.find(item => item.id === settings.provider);
     if (current?.kind === 'local') {
       if (current.hasCredentials || this.localModelStatus?.state === 'ready') show('Ready', 'Local setup is complete.', false);
@@ -361,11 +424,14 @@ export class SettingsView {
     );
   }
 
-  private modelSection(s: Settings): HTMLElement {
+  private modelSection(s: Settings, connections = el('div', { className: 'assistant-connections-settings' })): HTMLElement {
     const section = el('div', { id: 'assistant-choice-settings', tabIndex: -1 });
     const set = el('fieldset');
     set.append(el('legend', { textContent: 'Current assistant' }));
-    const connections = el('div', { className: 'assistant-connections-settings' });
+    set.append(el('p', {
+      id: 'assistant-options-warning', role: 'status', hidden: !this.credentialsCheckFailed || !this.credentials,
+      textContent: 'Could not refresh assistant status. The options below reflect the last check.',
+    }));
     this.assistantsRoot = connections;
     const companyAi = el('fieldset', { id: 'company-ai-settings', tabIndex: -1 }, [
       el('legend', { textContent: 'Use your company’s AI' }),
@@ -376,6 +442,16 @@ export class SettingsView {
     companyAi.append(chooseConnection);
     section.append(el('p', { className: 'hint assistant-selection-summary', textContent: `In use · ${assistantSelection(s)}` }), connections, companyAi, set);
 
+    if (!this.credentials) {
+      set.append(el('p', { role: 'status', textContent: this.credentialsCheckFailed
+        ? 'Could not load assistant options.' : 'Loading assistant options…' }));
+      if (this.credentialsCheckFailed) {
+        const retry = el('button', { type: 'button', className: 'ghost', textContent: 'Try again' });
+        retry.addEventListener('click', () => void this.render());
+        set.append(retry);
+      }
+      return section;
+    }
     const providerSelect = el('select', { id: 'assistant-provider' });
     for (const p of this.credentials) {
       const account = ASSISTANT_ACCOUNT_NAMES[p.id];
@@ -867,8 +943,8 @@ export class SettingsView {
     set.append(field('Homepage', home));
 
     const engine = el('select');
-    for (const name of ['duckduckgo', 'google', 'bing'] as const) {
-      engine.append(el('option', { value: name, textContent: name, selected: s.searchEngine === name }));
+    for (const [name, label] of [['google', 'Google'], ['bing', 'Bing']] as const) {
+      engine.append(el('option', { value: name, textContent: label, selected: s.searchEngine === name }));
     }
     engine.addEventListener('change', () => {
       void this.patch({ searchEngine: engine.value as Settings['searchEngine'] });
@@ -1331,8 +1407,7 @@ export class SettingsView {
   }
 
   private aboutSection(openUpdates: () => void, openActivity: () => void, openFeedback: () => void): HTMLElement {
-    const iconSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><path fill="#ff5b2c" d="M11 31a13 13 0 0 1 26 0Z"/><path d="M7 36h34M5 26h5m28 0h5M11 15l4 4m18 0 4-4M24 8v6" fill="none" stroke="#ff5b2c" stroke-width="3" stroke-linecap="round"/></svg>';
-    const icon = el('img', { className: 'about-icon', alt: '', src: `data:image/svg+xml,${encodeURIComponent(iconSvg)}` });
+    const icon = el('img', { className: 'about-icon', alt: '', src: '../../pages/brand-mark.svg' });
     const website = el('button', { type: 'button', className: 'primary', textContent: 'Visit nabsun.com' });
     website.addEventListener('click', () => void window.nabsun.tabs.create('https://nabsun.com'));
     const updates = el('button', { type: 'button', className: 'ghost', textContent: 'App updates' });
@@ -1346,6 +1421,7 @@ export class SettingsView {
         el('legend', { textContent: 'Nabsun' }),
         el('div', { className: 'about-header' }, [icon, el('div', {}, [
           el('p', { className: 'about-version', textContent: `Version ${appVersion}` }),
+          el('p', { className: 'hint', textContent: 'Nabsun is patent pending.' }),
           el('p', { textContent: 'Browse with an AI assistant that can fill in forms, work with files you share, and help you get things done on the web.' }),
         ])]),
         el('div', { className: 'about-actions' }, [website, updates]),

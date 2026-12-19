@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="92" height="58" viewBox="4 16 92 58">
+  <defs>
+    <linearGradient id="rays" gradientUnits="userSpaceOnUse" x1="0" y1="17" x2="0" y2="109">
+      <stop offset="0" stop-color="#ffb817"/>
+      <stop offset="1" stop-color="#ff6c0c"/>
+    </linearGradient>
+    <linearGradient id="sun" gradientUnits="userSpaceOnUse" x1="0" y1="34.5" x2="0" y2="64">
+      <stop offset="0" stop-color="#ffc618"/>
+      <stop offset="1" stop-color="#ff5b0c"/>
+    </linearGradient>
+    <linearGradient id="horizon" gradientUnits="userSpaceOnUse" x1="0" y1="64" x2="0" y2="72">
+      <stop offset="0" stop-color="#ffc13b"/>
+      <stop offset="1" stop-color="#e84913"/>
+    </linearGradient>
+    <radialGradient id="glint" cx="40" cy="46" r="16" gradientUnits="userSpaceOnUse"
+      gradientTransform="translate(40 46) scale(1 .5625) translate(-40 -46)">
+      <stop offset="0" stop-color="#ffeb78" stop-opacity=".65"/>
+      <stop offset="1" stop-color="#ffeb78" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="sun-outline">
+      <path d="M21.5 64a28.5 28.5 0 0 1 57 0Z"/>
+    </clipPath>
+  </defs>
+  <path d="M18.82 45 12.76 41.5M32 31.82 28.5 25.76M50 27v-7M68 31.82l3.5-6.06M81.18 45l6.06-3.5"
+    fill="none" stroke="url(#rays)" stroke-width="6.2" stroke-linecap="round"/>
+  <path d="M21.5 64a28.5 28.5 0 0 1 57 0Z" fill="url(#sun)"/>
+  <rect x="21.5" y="30" width="57" height="34" fill="url(#glint)" clip-path="url(#sun-outline)"/>
+  <path d="M10 68h80" stroke="url(#horizon)" stroke-width="8" stroke-linecap="round"/>
+</svg>

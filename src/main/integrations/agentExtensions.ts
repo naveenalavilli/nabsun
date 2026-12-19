@@ -127,6 +127,7 @@ export async function listAgentExtensions(
   settings: Settings,
   providers: Map<ProviderId, Provider>,
   secrets: SecretStore,
+  includeVersions = true,
 ): Promise<AgentExtension[]> {
   return Promise.all(CATALOG.map(async (entry) => {
     const provider = providers.get(entry.id);
@@ -139,7 +140,7 @@ export async function listAgentExtensions(
       // "Installed" means the binary is actually on this machine.
       const binary = provider?.binaryPath ?? null;
       installed = Boolean(binary);
-      const version = binary ? await cliVersion(entry.id, provider) : null;
+      const version = binary && includeVersions ? await cliVersion(entry.id, provider) : null;
       detail = binary ? (version ? `Version ${version}` : 'Ready on this device') : 'Set up automatically when you connect';
     } else if (entry.kind === 'local') {
       installed = true;
