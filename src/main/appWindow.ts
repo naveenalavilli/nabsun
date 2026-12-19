@@ -50,6 +50,7 @@ export class AppWindow {
 
   private shellReady = false;
   private disposed = false;
+  private quitting = false;
   private lastWindowState: WindowState | null = null;
   private lastContentRect = { x: 0, y: 0, width: 0, height: 0 };
   private readonly onTabsUpdated = () => {
@@ -129,6 +130,8 @@ export class AppWindow {
     this.assistant.setMenuBarVisibility(false);
     lockUiNavigation(this.assistant.webContents);
     this.assistant.on('close', event => {
+      // A refused close would cancel the quit, and with it a system shutdown.
+      if (this.quitting) return;
       // Keep the renderer and pending approval cards alive when hidden.
       event.preventDefault();
       this.toggleSidebar(false);
@@ -194,9 +197,11 @@ export class AppWindow {
       this.tabs.off('update', this.onTabsUpdated);
       this.assistantCommands = [];
       this.assistantMessages = [];
-      const assistantContents = this.assistant.webContents;
-      if (!this.assistant.isDestroyed()) this.assistant.destroy();
-      if (assistantContents && !assistantContents.isDestroyed()) assistantContents.close();
+      if (!this.assistant.isDestroyed()) {
+        const assistantContents = this.assistant.webContents;
+        this.assistant.destroy();
+        if (!assistantContents.isDestroyed()) assistantContents.close();
+      }
       this.tabs.destroyAll();
       this.hideExtensionPopup();
       // BaseWindow does not own the lifetime of its WebContentsViews.
@@ -261,6 +266,11 @@ export class AppWindow {
       this.assistant.view.setBounds({ x: 0, y: 0, width: assistantWidth, height: assistantHeight });
     }
     this.pushState();
+  }
+
+  /** From here on the assistant window closes for real instead of hiding. */
+  prepareToQuit() {
+    this.quitting = true;
   }
 
   openWorkspace(name: 'settings' | 'onboarding' | 'workflows' | 'activity' | null) {
