@@ -11,6 +11,12 @@ are marked accordingly, and their behavior may differ from the current product.
 
 ## Unreleased
 
+## 1.0.14-rc.3 - Release candidate
+
+- On Mac, exit fullscreen before hiding a closed browser window so its fullscreen space clears.
+- Keep Assistant choice steady during a local AI download. Progress updates in place and preserves focus and unsaved settings.
+- Includes the macOS shutdown and quit fixes from rc.2.
+
 ## 1.0.14-rc.2 - Release candidate
 
 - Fix a quit path that could block macOS shutdown, restart, or sign-out while Nabsun was open.

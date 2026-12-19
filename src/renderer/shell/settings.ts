@@ -55,7 +55,10 @@ export class SettingsView {
   private credentialsCheckFailed = false;
   private renderGeneration = 0;
   private refreshAssistantDetails?: () => void;
+  private refreshReadiness?: () => void;
+  private updateLocalModelControls?: () => void;
   private localModelStatus: LocalModelStatus | null = null;
+  private localModelRevision = 0;
   private paintAbort = new AbortController();
   private activeCategory = 'overview';
   private searchQuery = '';
@@ -86,9 +89,16 @@ export class SettingsView {
     private readonly onPractice?: () => Promise<void>,
   ) {
     window.nabsun.localModel.onStatus(status => {
-      this.localModelStatus = status;
-      this.refreshAssistantDetails?.();
+      this.updateLocalModelStatus(status);
     });
+  }
+
+  private updateLocalModelStatus(status: LocalModelStatus) {
+    const wasReady = this.localModelStatus?.state === 'ready';
+    this.localModelRevision++;
+    this.localModelStatus = status;
+    this.updateLocalModelControls?.();
+    if (wasReady !== (status.state === 'ready')) this.refreshReadiness?.();
   }
 
   async render(waitForDetails = true): Promise<void> {
@@ -104,12 +114,12 @@ export class SettingsView {
         this.credentialsCheckFailed = value === null;
         this.refreshAssistantDetails?.();
       };
+      const localModelRevision = this.localModelRevision;
       const details = Promise.all([
         window.nabsun.settings.credentialStatus().then(refreshCredentials, () => refreshCredentials(null)),
         window.nabsun.localModel.status().then(status => {
-          if (generation !== this.renderGeneration) return;
-          this.localModelStatus = status;
-          this.refreshAssistantDetails?.();
+          if (generation !== this.renderGeneration || localModelRevision !== this.localModelRevision) return;
+          this.updateLocalModelStatus(status);
         }, () => { /* Keep the last known download status. */ }),
       ]);
       if (waitForDetails) await details;
@@ -262,11 +272,15 @@ export class SettingsView {
       });
     };
     trackModelEdits();
-    this.refreshAssistantDetails = () => {
+    this.refreshReadiness = () => {
       if (!this.settings) return;
       const nextReadiness = this.readiness(this.settings, () => select('model', true));
       readiness.replaceWith(nextReadiness);
       readiness = nextReadiness;
+    };
+    this.refreshAssistantDetails = () => {
+      if (!this.settings) return;
+      this.refreshReadiness?.();
       const focused = document.activeElement instanceof HTMLElement && model.contains(document.activeElement)
         ? document.activeElement : null;
       const warning = model.querySelector<HTMLElement>('#assistant-options-warning');
@@ -425,6 +439,7 @@ export class SettingsView {
   }
 
   private modelSection(s: Settings, connections = el('div', { className: 'assistant-connections-settings' })): HTMLElement {
+    this.updateLocalModelControls = undefined;
     const section = el('div', { id: 'assistant-choice-settings', tabIndex: -1 });
     const set = el('fieldset');
     set.append(el('legend', { textContent: 'Current assistant' }));
@@ -536,45 +551,74 @@ export class SettingsView {
     // Local AI needs no key and no model list; its optional weights can be
     // missing, while the advanced controls still affect RAM and startup.
     if (current?.kind === 'local') {
-      const modelStatus = this.localModelStatus;
-      const ready = modelStatus?.state === 'ready' || current.hasCredentials;
-      const status = el('div', { className: 'status-line' }, [
-        el('span', { className: `dot ${ready ? 'on' : modelStatus?.state === 'failed' ? 'off' : ''}` }),
-        el('span', { textContent: ready ? 'Ready' : modelStatus?.state === 'downloading' ? 'Downloading' : modelStatus?.state === 'verifying' ? 'Verifying' : 'Ready to download' }),
-        el('span', { className: 'muted', textContent: ready
-          ? modelStatus?.source === 'custom' ? 'Using your model file' : modelStatus?.source === 'bundled' ? 'Using the model included by an earlier build' : 'Downloaded local model'
-          : modelStatus?.error ?? '' }),
-      ]);
+      const dot = el('span');
+      const label = el('span');
+      const detail = el('span', { className: 'muted' });
+      const status = el('div', { className: 'status-line' }, [dot, label, detail]);
+      const statusField = field('Status', status);
+      const statusHint = el('div', { className: 'hint' });
+      statusField.append(statusHint);
 
       const modelControl = el('div', { className: 'local-model-settings' });
-      if (modelStatus?.state === 'downloading' || modelStatus?.state === 'verifying') {
-        const percent = Math.min(100, Math.floor(modelStatus.downloadedBytes / modelStatus.totalBytes * 100));
-        modelControl.append(el('progress', { max: 100, value: modelStatus.state === 'verifying' ? 100 : percent }));
-        modelControl.append(el('span', { className: 'hint', textContent: modelStatus.state === 'verifying' ? 'Verifying the pinned SHA-256 checksum…' : `${percent}% of ${(modelStatus.totalBytes / 1_000_000_000).toFixed(1)} GB` }));
-        const cancel = el('button', { className: 'ghost', textContent: 'Cancel download' });
-        cancel.addEventListener('click', () => window.nabsun.localModel.cancel());
-        modelControl.append(cancel);
-      } else if (!ready) {
-        const download = el('button', { className: 'primary', textContent: modelStatus?.downloadedBytes ? 'Resume local AI download' : 'Download local AI (1.3 GB)' });
-        download.addEventListener('click', () => {
-          download.disabled = true;
-          void window.nabsun.localModel.download().then(() => this.render()).catch(() => { download.disabled = false; });
+      const progress = el('progress', { max: 100, ariaLabel: 'Local AI download progress' });
+      const progressText = el('span', { className: 'hint' });
+      const cancel = el('button', { className: 'ghost', textContent: 'Cancel download' });
+      cancel.addEventListener('click', () => window.nabsun.localModel.cancel());
+      const download = el('button', { className: 'primary' });
+      download.addEventListener('click', () => {
+        download.disabled = true;
+        const revision = this.localModelRevision;
+        void window.nabsun.localModel.download().then(status => {
+          if (revision === this.localModelRevision) this.updateLocalModelStatus(status);
+          download.disabled = false;
+        }).catch(() => { download.disabled = false; });
+      });
+      const remove = el('button', { className: 'ghost', textContent: 'Remove downloaded model' });
+      remove.addEventListener('click', () => {
+        if (remove.textContent === 'Remove downloaded model') {
+          remove.textContent = 'Remove 1.3 GB model?';
+          return;
+        }
+        remove.disabled = true;
+        void window.nabsun.localModel.remove().then(() => this.render()).catch(() => {
+          remove.disabled = false;
+          this.saveError = 'Could not remove the local model. Close any local AI task and try again.';
+          this.paint();
         });
-        modelControl.append(download);
-      } else if (modelStatus?.source === 'managed') {
-        const remove = el('button', { className: 'ghost', textContent: 'Remove downloaded model' });
-        let confirmed = false;
-        remove.addEventListener('click', () => {
-          if (!confirmed) { confirmed = true; remove.textContent = 'Remove 1.3 GB model?'; return; }
-          remove.disabled = true;
-          void window.nabsun.localModel.remove().then(() => this.render()).catch(() => {
-            remove.disabled = false;
-            this.saveError = 'Could not remove the local model. Close any local AI task and try again.';
-            this.paint();
-          });
-        });
-        modelControl.append(remove);
-      }
+      });
+
+      let visibleControl: HTMLElement | undefined;
+      this.updateLocalModelControls = () => {
+        const modelStatus = this.localModelStatus;
+        const downloading = modelStatus?.state === 'downloading' || modelStatus?.state === 'verifying';
+        const ready = modelStatus ? modelStatus.state === 'ready' : current.hasCredentials;
+        dot.className = `dot ${ready ? 'on' : modelStatus?.state === 'failed' ? 'off' : ''}`;
+        label.textContent = ready ? 'Ready' : modelStatus?.state === 'downloading' ? 'Downloading'
+          : modelStatus?.state === 'verifying' ? 'Verifying' : 'Ready to download';
+        detail.textContent = ready
+          ? modelStatus?.source === 'custom' ? 'Using your model file' : modelStatus?.source === 'bundled' ? 'Using the model included by an earlier build' : 'Downloaded local model'
+          : modelStatus?.error ?? '';
+        statusHint.textContent = ready
+          ? 'Answers are generated on your computer. Your questions and included page text are not sent to an online AI service. Browsing websites still uses the internet.'
+          : 'Download AI to use it on this computer, or choose an assistant above.';
+
+        const nextControl = downloading ? progress : !ready ? download : modelStatus?.source === 'managed' ? remove : undefined;
+        if (nextControl !== visibleControl) {
+          visibleControl = nextControl;
+          modelControl.replaceChildren(...(downloading ? [progress, progressText, cancel] : nextControl ? [nextControl] : []));
+        }
+        if (downloading) {
+          const percent = modelStatus.state === 'verifying' ? 100
+            : Math.min(100, Math.floor(modelStatus.downloadedBytes / modelStatus.totalBytes * 100));
+          progress.value = percent;
+          const text = modelStatus.state === 'verifying' ? 'Checking the downloaded file…'
+            : `${percent}% of ${(modelStatus.totalBytes / 1_000_000_000).toFixed(1)} GB`;
+          if (progressText.textContent !== text) progressText.textContent = text;
+        } else if (!ready) {
+          download.textContent = modelStatus?.downloadedBytes ? 'Resume local AI download' : 'Download local AI (1.3 GB)';
+        }
+      };
+      this.updateLocalModelControls();
 
       const localInput = (
         key: 'serverPath' | 'modelPath',
@@ -607,17 +651,7 @@ export class SettingsView {
       };
 
       set.append(
-        field(
-          'Status',
-          status,
-          ready
-            // Scoped to inference on purpose. The browser still browses:
-            // navigation, search, fetch_url and any enabled integration all
-            // reach the network, and claiming otherwise here would be read as a
-            // guarantee about the whole application.
-            ? 'Answers are generated on your computer. Your questions and included page text are not sent to an online AI service. Browsing websites still uses the internet.'
-            : 'Download AI to use it on this computer, or choose an assistant above.',
-        ),
+        statusField,
         field('AI download', modelControl, 'Local AI is best for short, simple tasks and may respond slowly on computers with less memory or a slower processor.'),
         field(
           'When to switch',
