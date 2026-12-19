@@ -204,7 +204,9 @@ assistant to compare information across its tabs.
 Open **Scheduled tasks** from Assistant options to schedule a one-time, hourly, or daily
 assistant task for a website. Nabsun must be open when the task is due. Each run
 uses its own tab and chat. Actions that change the page require your approval.
-Check the run history for results or missed runs.
+Tasks wait for a run already in progress. If you reopen Nabsun within five
+minutes of a scheduled time, the task can still run. Check the run history
+for results or missed runs.
 
 New Tab has shortcuts to a to-do list with optional deadlines, a scratchpad, a
 calendar for local entries and to-do deadlines, a Pomodoro timer, and two offline

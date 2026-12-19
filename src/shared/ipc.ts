@@ -470,7 +470,7 @@ export interface ShellApi {
   };
 
   agentExtensions: {
-    list(includeVersions?: boolean): Promise<AgentExtension[]>;
+    list(): Promise<AgentExtension[]>;
     /** Makes this backend the one the assistant uses. */
     activate(id: ProviderId): Promise<AgentExtension[]>;
   };

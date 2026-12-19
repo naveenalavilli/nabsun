@@ -54,6 +54,7 @@ export class ScheduledTasks {
   private ticker?: ReturnType<typeof setInterval>;
   private active?: { id: string; controller: AbortController };
   private pendingResult?: { id: string; state: ScheduledTaskRun['state'] };
+  private recentRun?: { since: number; endedAt: number };
 
   constructor(private readonly deps: {
     run(task: ScheduledTask, signal: AbortSignal, linkChat: (id: string) => void): Promise<boolean>;
@@ -79,7 +80,7 @@ export class ScheduledTasks {
     const now = this.now();
     const tasks = this.list().map(task => {
       const runs = task.runs.map(run => run.state === 'running' ? { ...run, state: 'interrupted' as const } : run);
-      if (!task.enabled || task.nextAt === null || task.nextAt > now) return { ...task, runs };
+      if (!task.enabled || task.nextAt === null || now - task.nextAt < GRACE) return { ...task, runs };
       const nextAt = nextTime(task, now);
       const missed: ScheduledTaskRun = { at: task.nextAt, state: 'missed' };
       return { ...task, nextAt, enabled: nextAt !== null, runs: [missed, ...runs].slice(0, 10) };
@@ -94,6 +95,7 @@ export class ScheduledTasks {
   close() {
     clearInterval(this.ticker);
     this.ticker = undefined;
+    this.recentRun = undefined;
     this.active?.controller.abort();
   }
 
@@ -139,11 +141,18 @@ export class ScheduledTasks {
     const now = this.now();
     const due = this.list().filter(task => task.enabled && task.nextAt !== null && task.nextAt <= now && task.runs[0]?.state !== 'running')
       .sort((a, b) => a.nextAt! - b.nextAt!);
-    if (!due.length) return;
+    // Carry the grace window across consecutive runs so tasks delayed by
+    // the scheduler can still run, without reviving occurrences missed earlier.
+    const prior = this.recentRun;
+    const availableSince = prior && now - prior.endedAt < GRACE ? prior.since : now;
+    if (!due.length) {
+      this.recentRun = undefined;
+      return;
+    }
     const missed = new Map<string, ScheduledTask>();
     const available = this.deps.canRun();
     const ready = due.find(task => {
-      if (available && now - task.nextAt! < GRACE) return true;
+      if (available && availableSince - task.nextAt! < GRACE) return true;
       const nextAt = nextTime(task, now);
       const run: ScheduledTaskRun = { at: task.nextAt!, state: 'missed' };
       missed.set(task.id, { ...task, enabled: nextAt !== null, nextAt, runs: [run, ...task.runs].slice(0, 10) });
@@ -165,6 +174,7 @@ export class ScheduledTasks {
       if (!controller.signal.aborted) console.error('[scheduled tasks] Run failed:', error);
     } finally {
       this.active = undefined;
+      this.recentRun = { since: availableSince, endedAt: this.now() };
       this.pendingResult = { id: ready.id, state: controller.signal.aborted ? 'interrupted' : finished ? 'finished' : 'failed' };
       this.flushResult();
     }

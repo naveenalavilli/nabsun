@@ -89,6 +89,29 @@ async function main() {
   scheduler.remove(scheduler.list()[0].id);
   console.log('PASS restart marks an in-flight run interrupted and retains the next daily occurrence');
 
+  const started: string[] = [];
+  const queued = new ScheduledTasks({
+    ...deps,
+    run: async task => {
+      started.push(task.name);
+      now += 5 * 60_000 + 15_000;
+      return true;
+    },
+  });
+  queued.save(input('During the second run', 'once', 6 * 60_000));
+  queued.save(input('Second simultaneous task'));
+  queued.save(input('First simultaneous task'));
+  now += 1_000;
+  queued.start();
+  await queued.tick();
+  await queued.tick();
+  await queued.tick();
+  queued.close();
+  assert.deepEqual(started, ['First simultaneous task', 'Second simultaneous task', 'During the second run']);
+  assert.ok(queued.list().every(task => task.runs[0]?.state === 'finished'));
+  for (const task of queued.list()) queued.remove(task.id);
+  console.log('PASS recently due tasks survive restart and wait through consecutive long runs without being marked missed');
+
   const batch = new ScheduledTasks({ ...deps, run: async () => { throw Error('Unexpected replay'); } });
   for (let index = 0; index < 50; index++) batch.save(input(`Missed ${index}`, 'daily'));
   assert.throws(() => batch.save(input('Too many')), /Remove a scheduled task/);

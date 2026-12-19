@@ -62,15 +62,17 @@ when the user opens Technical details.
 Internal `nabsun://` pages are registered on the persistent tab session.
 Chrome extensions also load into that session and are restored from settings.
 
-Website zoom uses isolated per-tab zoom. A passive page preload handles
-modified wheel gestures when native zoom has not applied and the website
-has not canceled the gesture. Password and selection helpers run only in
-the main frame.
+Website zoom uses isolated per-tab zoom. The tab handles Electron's
+`zoom-changed` event. A passive page preload covers hosts that do not emit
+that event, and lets websites consume the gesture. The tab coalesces the
+two input paths so one gesture does not zoom twice. Password and selection
+helpers run only in the main frame.
 
 Saved workspaces and scheduled tasks use profile-local JSON stores. A saved
 workspace holds an ordered list of website URLs and titles. The scheduler runs
-one task at a time, records a bounded run history, and advances recurring
-schedules after a missed run. A scheduled chat is pinned to its own tab and
+one task at a time and preserves due tasks through consecutive active runs.
+It uses a five-minute grace period, including after startup, and advances
+recurring schedules after a missed run. A scheduled chat is pinned to its own tab and
 starting origin. It uses a restricted browser tool list under a fixed time
 and step budget, with explicit approval required for actions that can change
 the page.

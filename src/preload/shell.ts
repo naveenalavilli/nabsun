@@ -187,7 +187,7 @@ const api: ShellApi = {
   },
 
   agentExtensions: {
-    list: (includeVersions) => ipcRenderer.invoke(CH.agentExtList, includeVersions),
+    list: () => ipcRenderer.invoke(CH.agentExtList),
     activate: (id) => ipcRenderer.invoke(CH.agentExtActivate, id),
   },
 

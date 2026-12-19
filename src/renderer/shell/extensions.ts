@@ -80,7 +80,7 @@ export class AssistantsView {
     const generation = ++this.generation;
     let agents: AgentExtension[];
     try {
-      agents = await window.nabsun.agentExtensions.list(false);
+      agents = await window.nabsun.agentExtensions.list();
     } catch {
       if (generation !== this.generation) return;
       if (!this.root) return;

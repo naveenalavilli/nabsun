@@ -1,9 +1,5 @@
 ﻿import type { AgentExtension, ProviderId, Settings } from '../../shared/types';
-import { spawn } from 'node:child_process';
-import os from 'node:os';
-import { stopCliProcess } from './nativeCli';
 import type { Provider } from '../ai/provider';
-import { launcherEnv, type Launcher } from '../ai/providers/cli';
 import type { SecretStore } from '../store';
 
 /**
@@ -91,43 +87,10 @@ const CATALOG: Omit<AgentExtension, 'installed' | 'active' | 'detail'>[] = [
   },
 ];
 
-/**
- * Cached `--version` output. A stale CLI is a common and confusing failure â€”
- * an old Codex is rejected outright by newer accounts â€” so the panel shows the
- * version rather than leaving the user to guess.
- */
-const versionCache = new Map<ProviderId, { key: string; value: Promise<string | null>; at: number }>();
-const VERSION_TTL_MS = 60_000;
-
-function cliVersion(id: ProviderId, provider: Provider | undefined): Promise<string | null> {
-  const launcher = (provider as { launcher?: Launcher | null } | undefined)?.launcher;
-  if (!launcher) return Promise.resolve(null);
-  const key = JSON.stringify(launcher);
-  const cached = versionCache.get(id);
-  if (cached?.key === key && Date.now() - cached.at < VERSION_TTL_MS) return cached.value;
-  const value = new Promise<string | null>(resolve => {
-    const child = spawn(launcher.command, [...launcher.args, '--version'], {
-      cwd: os.tmpdir(), windowsHide: true, detached: process.platform !== 'win32',
-      env: { ...process.env, ...launcherEnv(launcher) },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    let text = '';
-    const timer = setTimeout(() => stopCliProcess(child), 5000);
-    const finish = (ok: boolean) => { clearTimeout(timer); resolve(ok ? /([0-9]+\.[0-9]+\.[0-9]+)/.exec(text)?.[1] ?? null : null); };
-    const collect = (chunk: Buffer) => { text = (text + chunk.toString('utf8')).slice(-2048); };
-    child.stdout.on('data', collect); child.stderr.on('data', collect);
-    child.on('error', () => finish(false));
-    child.on('close', code => finish(code === 0));
-  }).catch(() => null);
-  versionCache.set(id, { key, value, at: Date.now() });
-  return value;
-}
-
 export async function listAgentExtensions(
   settings: Settings,
   providers: Map<ProviderId, Provider>,
   secrets: SecretStore,
-  includeVersions = true,
 ): Promise<AgentExtension[]> {
   return Promise.all(CATALOG.map(async (entry) => {
     const provider = providers.get(entry.id);
@@ -140,8 +103,7 @@ export async function listAgentExtensions(
       // "Installed" means the binary is actually on this machine.
       const binary = provider?.binaryPath ?? null;
       installed = Boolean(binary);
-      const version = binary && includeVersions ? await cliVersion(entry.id, provider) : null;
-      detail = binary ? (version ? `Version ${version}` : 'Ready on this device') : 'Set up automatically when you connect';
+      detail = binary ? 'Ready on this device' : 'Set up automatically when you connect';
     } else if (entry.kind === 'local') {
       installed = true;
       detail = settings.baseUrls.ollama;

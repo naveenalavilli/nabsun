@@ -197,10 +197,20 @@ async function main() {
     `), true);
     failStartup?.();
     await until(() => startupUI.executeJavaScript('!document.querySelector("#assistant-startup-retry").hidden'));
-    await startupUI.executeJavaScript('document.querySelector("#new-chat").click()');
+    await startupUI.executeJavaScript(`(() => {
+      const files = document.querySelector('#attached-files');
+      const replace = files.replaceChildren;
+      files.replaceChildren = function (...args) {
+        this.replaceChildren = replace;
+        throw new Error('Fixture failure after the session ID is assigned');
+      };
+      document.querySelector('#assistant-startup-retry').click();
+    })()`);
+    await until(() => startupUI.executeJavaScript('!document.querySelector("#assistant-startup-retry").hidden'));
+    await startupUI.executeJavaScript('document.querySelector("#assistant-startup-retry").click()');
     await until(() => startupUI.executeJavaScript('!!document.querySelector(".chat-welcome") && !document.querySelector("#view-chat").classList.contains("assistant-starting")'));
     await until(() => startupUI.executeJavaScript('document.querySelector(".welcome-sun img")?.naturalWidth === 92'));
-    console.log('PASS assistant startup shows progress and recovers through New chat');
+    console.log('PASS assistant startup retries after a partial chat open without creating a second chat');
     const sessionCount = () => fs.readdirSync(path.join(tmp, 'sessions')).filter(name => name.endsWith('.json')).length;
     await until(() => win.window.contentView.children.includes(win.assistant.view) && sessionCount() === 1);
     assert.equal(win.state.assistantDetached, false, 'assistant starts attached by default');

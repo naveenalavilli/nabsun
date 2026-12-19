@@ -967,6 +967,41 @@ app.whenReady().then(async () => {
 
     /* --------------------------------------------------------------- zoom */
 
+    tabs.activate(tab.id);
+    await tab.wc.loadURL(`${origin}/`);
+    const wheelScale = tab.wc.getZoomFactor();
+    window.show();
+    window.focus();
+    tab.wc.focus();
+    tab.wc.debugger.attach();
+    const wheel = (deltaY: number) => Promise.race([
+      tab.wc.debugger.sendCommand('Input.dispatchMouseEvent', {
+        type: 'mouseWheel', x: 40, y: 50, deltaX: 0, deltaY, modifiers: 2,
+      }),
+      delay(2500).then(() => { throw Error('The test page did not acknowledge wheel input'); }),
+    ]);
+    try {
+      await wheel(-120);
+      check('an unhandled Ctrl+wheel zooms the page in', await until(() => tab.wc.getZoomFactor() > wheelScale, 2000));
+      await delay(150);
+      await wheel(120);
+      check('an unhandled Ctrl+wheel zooms the page out', await until(() => Math.abs(tab.wc.getZoomFactor() - wheelScale) < 0.001, 2000));
+      await delay(150);
+      await tab.wc.executeJavaScript(`window.addEventListener('wheel', event => {
+        event.preventDefault();
+        document.body.dataset.wheelHandled = String(event.defaultPrevented);
+      }, { once: true, passive: false })`);
+      await wheel(-120);
+      await delay(250);
+      check('a website can consume Ctrl+wheel without zooming the tab',
+        await tab.wc.executeJavaScript("document.body.dataset.wheelHandled === 'true'") &&
+        Math.abs(tab.wc.getZoomFactor() - wheelScale) < 0.001);
+    } finally {
+      if (tab.wc.debugger.isAttached()) tab.wc.debugger.detach();
+      window.hide();
+      tabs.zoom(tab.id, 'reset');
+    }
+
     const originalScale = await tab.wc.executeJavaScript('devicePixelRatio');
     tabs.zoom(tab.id, 'in');
     const zoomedIn = tab.wc.getZoomLevel();

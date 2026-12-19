@@ -142,7 +142,7 @@ export class CrashReportQueue {
             diagnostics: { version: report.diagnostics.version, platform: report.diagnostics.platform },
           }),
         });
-        if (response.status === 201) accepted = await acknowledged(response);
+        if (response.ok) accepted = await acknowledged(response);
         else {
           quotaLimited = response.status === 429;
           permanentlyRejected = [400, 413, 415].includes(response.status);
@@ -228,9 +228,16 @@ export async function toggleCrashReporting(): Promise<void> {
       fs.mkdirSync(path.dirname(consentFile()), { recursive: true });
       fs.writeFileSync(consentFile(), 'enabled', { mode: 0o600 });
     }
-    queue?.refreshConsent();
   } catch {
     dialog.showErrorBox('Automatic crash reports', 'Could not save your preference.');
+    return;
+  }
+  try {
+    queue?.refreshConsent();
+  } catch {
+    dialog.showErrorBox('Automatic crash reports', enabled
+      ? 'Crash reporting is off. Nabsun could not remove unsent reports from this device.'
+      : 'Crash reporting is on. Nabsun could not start checking for unsent reports.');
   }
 }
 

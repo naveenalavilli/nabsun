@@ -425,18 +425,22 @@ export class TabManager extends EventEmitter {
   private wire(tab: Tab) {
     const wc = tab.wc;
     const update = () => this.emitUpdate();
-    // Let Chromium handle wheel zoom after the page has a chance to consume the
-    // event. Isolated mode also applies keyboard zoom without affecting other tabs.
+    // Isolated mode applies zoom without affecting other tabs on the same site.
     wc.setZoomMode('isolated');
     let lastWheelZoom = -Infinity;
-    wc.ipc.on('page:wheel-zoom', (_event, direction: unknown, initialZoom: unknown) => {
+    const applyWheelZoom = (direction: 'in' | 'out') => {
       if (this.activeId !== tab.id || !this.contentVisible || this.disposed || wc.isDestroyed()) return;
-      if ((direction !== 'in' && direction !== 'out') || typeof initialZoom !== 'number' || !Number.isFinite(initialZoom)) return;
       const now = performance.now();
-      // Some Electron hosts handle the gesture natively. Avoid a second zoom step.
-      if (Math.abs(wc.getZoomFactor() - initialZoom) > 0.001 || now - lastWheelZoom < 105) return;
+      if (now - lastWheelZoom < 105) return;
       lastWheelZoom = now;
       this.zoom(tab.id, direction);
+    };
+    wc.on('zoom-changed', (_event, direction) => applyWheelZoom(direction));
+    wc.ipc.on('page:wheel-zoom', (_event, direction: unknown, initialZoom: unknown) => {
+      if (wc.isDestroyed()) return;
+      if ((direction !== 'in' && direction !== 'out') || typeof initialZoom !== 'number' || !Number.isFinite(initialZoom)) return;
+      // The preload covers hosts that do not emit the native wheel event.
+      if (Math.abs(wc.getZoomFactor() - initialZoom) <= 0.001) applyWheelZoom(direction);
     });
     wc.on('before-input-event', (event, input) => {
       if (isDevToolsShortcut(input)) {

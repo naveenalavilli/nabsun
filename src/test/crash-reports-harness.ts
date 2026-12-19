@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { app, BrowserWindow } from 'electron';
-import { CrashReportQueue, installCrashReporting } from '../main/crashReports';
+import { app, BrowserWindow, dialog } from 'electron';
+import { CrashReportQueue, installCrashReporting, toggleCrashReporting } from '../main/crashReports';
 
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'nabsun-crash-reports-'));
 app.setPath('userData', profile);
@@ -39,7 +39,7 @@ async function main() {
       res.statusCode = status;
       res.setHeader('content-type', 'application/json');
       if (status === 302) res.setHeader('location', '/redirected');
-      res.end(JSON.stringify({ ok: status === 201, ...(oversizedAck ? { padding: 'x'.repeat(8192) } : {}) }));
+      res.end(JSON.stringify({ ok: status === 200 || status === 201, ...(oversizedAck ? { padding: 'x'.repeat(8192) } : {}) }));
     });
   });
   server.listen(0, '127.0.0.1');
@@ -93,7 +93,7 @@ async function main() {
     await queue.flush();
     assert.equal(received.length, 2);
     clock = afterQuota;
-    status = 201;
+    status = 200;
     await queue.flush();
     assert.equal(received.length, 3);
     assert.equal(received.at(-1)?.reportId, reportId);
@@ -163,6 +163,27 @@ async function main() {
       assert.equal(received.length, 7);
       assert.equal(received.at(-1)?.reason, 'crashed');
       console.log('PASS a real isolated renderer crash reaches the delivery endpoint exactly once');
+      while (read().pending.length && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20));
+      assert.equal(read().pending.length, 0);
+      const blockedWrite = queueFile + '.tmp';
+      const showMessage = dialog.showMessageBox;
+      const showError = dialog.showErrorBox;
+      let errorMessage = '';
+      fs.mkdirSync(blockedWrite);
+      try {
+        dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false });
+        dialog.showErrorBox = (_title, content) => { errorMessage = content; };
+        await toggleCrashReporting();
+        assert.equal(fs.existsSync(consent), false);
+        assert.match(errorMessage, /Crash reporting is off/);
+        await toggleCrashReporting();
+        assert.equal(fs.existsSync(consent), false, 'cannot enable sending until the old queue is cleared');
+      } finally {
+        dialog.showMessageBox = showMessage;
+        dialog.showErrorBox = showError;
+        fs.rmdirSync(blockedWrite);
+      }
+      console.log('PASS failed outbox cleanup reports that consent was revoked and prevents sending old reports on re-enable');
     } finally {
       if (!win.isDestroyed()) win.destroy();
       globalThis.fetch = nativeFetch;

@@ -727,13 +727,13 @@ export function registerIpc(deps: IpcDeps): void {
 
   /* ---------------------------------------------------- agent extensions */
 
-  ipcMain.handle(CH.agentExtList, (_e, includeVersions?: boolean) =>
-    listAgentExtensions(settings.get(), providers, secrets, includeVersions !== false),
+  ipcMain.handle(CH.agentExtList, () =>
+    listAgentExtensions(settings.get(), providers, secrets),
   );
 
   ipcMain.handle(CH.agentExtActivate, (_e, id: ProviderId) => {
     settings.set({ provider: id });
-    return listAgentExtensions(settings.get(), providers, secrets, false);
+    return listAgentExtensions(settings.get(), providers, secrets);
   });
 
   /* -------------------------------------------------------------- accounts */

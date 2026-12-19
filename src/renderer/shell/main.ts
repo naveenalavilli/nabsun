@@ -1022,7 +1022,10 @@ async function boot() {
     applyTheme(settings.theme);
     applyVerbose(settings.verbose);
     if (assistantWindow) {
-      if (!chat.currentSessionId) await chat.start();
+      if ($('#view-chat').classList.contains('assistant-starting')) {
+        if (chat.currentSessionId) await chat.open(chat.currentSessionId);
+        if ($('#view-chat').classList.contains('assistant-starting')) await chat.start();
+      }
     } else window.nabsun.ready();
     if (!assistantWindow && needsSetupPrompt(settings)) showView('onboarding');
     // Optional browser data must not delay or prevent the first-use activities.
