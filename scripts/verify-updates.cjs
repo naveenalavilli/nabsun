@@ -138,14 +138,15 @@ async function main() {
       window.nabsun.settings.credentialStatus = () => new Promise(resolve => { finishCredentials = resolve; });
       window.nabsun.localModel.status = async () => ({ state: 'ready' });
       let painted = false;
-      let refreshed = false;
+      let refreshes = 0;
       view.paint = () => { painted = true; };
-      view.refreshAssistantDetails = () => { refreshed = true; };
+      view.refreshAssistantDetails = () => { refreshes += 1; };
       await view.render(false);
-      if (!painted || refreshed || !finishCredentials) throw Error('Settings waited for the credential probe');
+      if (!painted || !finishCredentials || view.credentials !== null) throw Error('Settings waited for the credential probe');
+      const refreshesBeforeCredentials = refreshes;
       finishCredentials([]);
       await new Promise(resolve => setTimeout(resolve, 0));
-      if (!refreshed) throw Error('Settings did not refresh after the probe finished');
+      if (!Array.isArray(view.credentials) || refreshes <= refreshesBeforeCredentials) throw Error('Settings did not refresh after the probe finished');
     })()`);
     console.log('PASS Settings renders before assistant credentials finish loading');
     await win.webContents.executeJavaScript(`(() => {
