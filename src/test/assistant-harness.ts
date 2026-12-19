@@ -611,7 +611,9 @@ async function main() {
     win.tabs.pageDevTools('toggle');
     await until(() => !hasInspector());
     await until(fullWidth);
-    const inspectorTab = win.tabs.create('about:blank');
+    const inspectorUrl = 'data:text/html,<title>Inspector fixture</title>';
+    const inspectorTab = win.tabs.create(inspectorUrl);
+    await until(() => inspectorTab.wc.getTitle() === 'Inspector fixture' && !inspectorTab.wc.isLoading());
     win.tabs.pageDevTools('detach');
     await until(() => !!inspectorTab.wc.devToolsWebContents?.getURL().startsWith('devtools://'));
     const closingInspector = inspectorTab.wc.devToolsWebContents!;
