@@ -314,7 +314,7 @@ export class LocalProvider implements Provider {
       serverPath,
       modelPath,
     };
-    console.log(`[local] ${path.basename(modelPath)} ready on 127.0.0.1:${port}`);
+    console.log('[local] engine ready');
   }
 
   /** Called on quit; a stranded llama-server would hold the weights in RAM. */

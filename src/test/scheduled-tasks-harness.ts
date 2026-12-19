@@ -1,0 +1,130 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { app } from 'electron';
+import { ScheduledTasks } from '../main/scheduledTasks';
+import type { ScheduledTaskInput } from '../shared/types';
+
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'nabsun-schedules-test-'));
+app.setPath('userData', profile);
+
+async function main() {
+  await app.whenReady();
+  let now = new Date(2026, 11, 18, 9).getTime();
+  let calls = 0;
+  let updates = 0;
+  const input = (name: string, cadence: ScheduledTaskInput['cadence'] = 'once', offset = 1_000): ScheduledTaskInput => ({
+    name, cadence, firstAt: now + offset, url: 'https://example.com/', prompt: 'Check the price.',
+  });
+  const deps = { now: () => now, canRun: () => true, changed: () => { updates++; } };
+  let finish: (() => void) | undefined;
+  const scheduler = new ScheduledTasks({
+    ...deps,
+    run: async (task, signal, link) => {
+      calls++;
+      link('chat-' + task.name);
+      return new Promise<boolean>(resolve => {
+        finish = () => resolve(true);
+        signal.addEventListener('abort', () => resolve(false), { once: true });
+      });
+    },
+  });
+  scheduler.save(input('First'));
+  scheduler.save(input('Second', 'hourly', 2_000));
+  const [second, first] = scheduler.list();
+  now += 2_000;
+  const running = scheduler.tick();
+  await Promise.all(Array.from({ length: 40 }, () => scheduler.tick()));
+  scheduler.setEnabled(second.id, false);
+  assert.throws(() => scheduler.remove(first.id), /current run/);
+  scheduler.stop(first.id);
+  await running;
+  assert.equal(scheduler.list().find(task => task.id === first.id)?.runs[0].state, 'interrupted');
+  assert.equal(calls, 1);
+  scheduler.setEnabled(second.id, true);
+  assert.equal(scheduler.list()[0].nextAt, now + 60 * 60_000);
+  scheduler.remove(first.id);
+  scheduler.remove(second.id);
+  console.log('PASS 40 overlapping ticks launch once, Stop settles the active run, and a paused hourly job resumes at the next occurrence');
+
+  const tempFile = path.join(profile, 'scheduled-tasks.json.tmp');
+  scheduler.save(input('Durable'));
+  const durable = scheduler.list()[0];
+  now += 1_000;
+  fs.mkdirSync(tempFile);
+  try {
+    await assert.rejects(scheduler.tick());
+    assert.equal(calls, 1, 'run must be claimed before execution');
+  } finally {
+    fs.rmdirSync(tempFile);
+  }
+  const settling = scheduler.tick();
+  fs.mkdirSync(tempFile);
+  try {
+    finish!();
+    await assert.rejects(settling);
+    assert.throws(() => scheduler.remove(durable.id), /current run/);
+    await assert.rejects(scheduler.tick());
+    assert.equal(calls, 2, 'retry must not launch the same task');
+  } finally {
+    fs.rmdirSync(tempFile);
+  }
+  await scheduler.tick();
+  assert.equal(scheduler.list()[0].runs[0].state, 'finished');
+  assert.equal(calls, 2);
+  scheduler.remove(durable.id);
+  console.log('PASS failed claim prevents execution, failed result retries without replaying the task');
+
+  scheduler.save(input('Interrupted at shutdown', 'daily'));
+  now += 1_000;
+  const oldRun = scheduler.tick();
+  const restarted = new ScheduledTasks({ ...deps, run: async () => { throw Error('Unexpected replay'); } });
+  restarted.start();
+  restarted.close();
+  assert.equal(restarted.list()[0].runs[0].state, 'interrupted');
+  assert.ok(restarted.list()[0].nextAt! > now);
+  scheduler.close();
+  await oldRun;
+  scheduler.remove(scheduler.list()[0].id);
+  console.log('PASS restart marks an in-flight run interrupted and retains the next daily occurrence');
+
+  const started: string[] = [];
+  const queued = new ScheduledTasks({
+    ...deps,
+    run: async task => {
+      started.push(task.name);
+      now += 5 * 60_000 + 15_000;
+      return true;
+    },
+  });
+  queued.save(input('During the second run', 'once', 6 * 60_000));
+  queued.save(input('Second simultaneous task'));
+  queued.save(input('First simultaneous task'));
+  now += 1_000;
+  queued.start();
+  await queued.tick();
+  await queued.tick();
+  await queued.tick();
+  queued.close();
+  assert.deepEqual(started, ['First simultaneous task', 'Second simultaneous task', 'During the second run']);
+  assert.ok(queued.list().every(task => task.runs[0]?.state === 'finished'));
+  for (const task of queued.list()) queued.remove(task.id);
+  console.log('PASS recently due tasks survive restart and wait through consecutive long runs without being marked missed');
+
+  const batch = new ScheduledTasks({ ...deps, run: async () => { throw Error('Unexpected replay'); } });
+  for (let index = 0; index < 50; index++) batch.save(input(`Missed ${index}`, 'daily'));
+  assert.throws(() => batch.save(input('Too many')), /Remove a scheduled task/);
+  now += 20 * 60_000;
+  const beforeBatch = updates;
+  const begin = performance.now();
+  await batch.tick();
+  const duration = performance.now() - begin;
+  assert.equal(updates - beforeBatch, 1);
+  assert.ok(batch.list().every(task => task.runs[0]?.state === 'missed' && task.nextAt! > now));
+  const idleStart = performance.now();
+  for (let index = 0; index < 100; index++) await batch.tick();
+  console.log(`PASS 50 missed schedules write once in ${duration.toFixed(2)} ms; 100 idle checks take ${(performance.now() - idleStart).toFixed(2)} ms`);
+}
+
+void main().then(() => app.exit(0), error => { console.error(error); app.exit(1); });

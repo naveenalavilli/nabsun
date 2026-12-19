@@ -66,6 +66,8 @@
       }
       main { max-width: 720px; margin: 0 auto; }
       header { margin-bottom: 24px; }
+      .about-brand { display:flex; align-items:center; gap:12px; }
+      .about-brand img { display:block; width:38px; height:auto; flex:none; }
       h1 { margin: 0; font-size: clamp(25px, 5vw, 34px); line-height: 1.2; }
       p { margin: 8px 0 0; color: var(--text-dim); }
       details {
@@ -86,7 +88,10 @@
   <body>
     <main>
       <header>
-        <h1>Nabsun technical details</h1>
+        <div class="about-brand">
+          <img src="{{BRAND_MARK}}" width="92" height="58" alt="">
+          <h1>Nabsun technical details</h1>
+        </div>
         <p>Version {{APP_VERSION}} &middot; <a href="https://nabsun.com">nabsun.com</a></p>
         <p>Use these details when troubleshooting your installation.</p>
       </header>

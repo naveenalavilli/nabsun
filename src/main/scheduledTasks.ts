@@ -1,0 +1,210 @@
+import { randomUUID } from 'node:crypto';
+import type { ScheduledTask, ScheduledTaskInput, ScheduledTaskRun } from '../shared/types';
+import { JsonStore } from './store';
+
+const HOUR = 60 * 60_000;
+const DAY = 24 * HOUR;
+const MAX_FIRST_DELAY = 366 * DAY;
+const GRACE = 5 * 60_000;
+
+function website(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length > 4096) return null;
+  try {
+    const url = new URL(value.trim());
+    return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Advance a daily schedule by calendar date to preserve local time across DST. */
+function nextTime(task: ScheduledTask, now: number): number | null {
+  if (task.cadence === 'once') return null;
+  const due = task.nextAt ?? task.firstAt;
+  if (task.cadence === 'hourly') return due + (Math.floor(Math.max(0, now - due) / HOUR) + 1) * HOUR;
+  const first = new Date(task.firstAt);
+  const next = new Date(now);
+  next.setHours(first.getHours(), first.getMinutes(), first.getSeconds(), first.getMilliseconds());
+  if (+next <= now) {
+    next.setDate(next.getDate() + 1);
+    next.setHours(first.getHours(), first.getMinutes(), first.getSeconds(), first.getMilliseconds());
+  }
+  // A nonexistent time can roll forward on the DST transition day.
+  return +next;
+}
+
+function validate(input: unknown, now: number): ScheduledTaskInput {
+  const data = input as Partial<ScheduledTaskInput> | null;
+  const name = typeof data?.name === 'string' ? data.name.trim() : '';
+  const prompt = typeof data?.prompt === 'string' ? data.prompt.trim() : '';
+  const url = website(data?.url);
+  if (!name || name.length > 80 || !prompt || prompt.length > 4000) throw Error('Enter a name and task.');
+  if (!url) throw Error('Enter a website address.');
+  const cadence = data?.cadence;
+  if (cadence !== 'once' && cadence !== 'hourly' && cadence !== 'daily') throw Error('Choose how often to run.');
+  const firstAt = data?.firstAt;
+  if (typeof firstAt !== 'number' || !Number.isFinite(firstAt) || firstAt <= now || firstAt > now + MAX_FIRST_DELAY) {
+    throw Error('Choose a start time in the next year.');
+  }
+  return { name, prompt, url, cadence, firstAt };
+}
+
+export class ScheduledTasks {
+  private readonly store = new JsonStore<{ tasks: ScheduledTask[] }>('scheduled-tasks.json', { tasks: [] });
+  private ticker?: ReturnType<typeof setInterval>;
+  private active?: { id: string; controller: AbortController };
+  private pendingResult?: { id: string; state: ScheduledTaskRun['state'] };
+  private recentRun?: { since: number; endedAt: number };
+
+  constructor(private readonly deps: {
+    run(task: ScheduledTask, signal: AbortSignal, linkChat: (id: string) => void): Promise<boolean>;
+    canRun(): boolean;
+    changed(): void;
+    now?: () => number;
+  }) {}
+
+  private now() { return this.deps.now?.() ?? Date.now(); }
+
+  list(): ScheduledTask[] {
+    const { tasks } = this.store.get();
+    return Array.isArray(tasks) ? tasks.filter(task => task && typeof task.id === 'string' &&
+      typeof task.name === 'string' && website(task.url) !== null && typeof task.prompt === 'string' &&
+      ['once', 'daily', 'hourly'].includes(task.cadence) && Number.isFinite(task.firstAt) &&
+      typeof task.enabled === 'boolean' && (task.nextAt === null || Number.isFinite(task.nextAt)) &&
+      Array.isArray(task.runs) && task.runs.every(run => run && Number.isFinite(run.at) &&
+        ['running', 'finished', 'failed', 'interrupted', 'missed'].includes(run.state))) : [];
+  }
+
+  start() {
+    if (this.ticker) return;
+    const now = this.now();
+    const tasks = this.list().map(task => {
+      const runs = task.runs.map(run => run.state === 'running' ? { ...run, state: 'interrupted' as const } : run);
+      if (!task.enabled || task.nextAt === null || now - task.nextAt < GRACE) return { ...task, runs };
+      const nextAt = nextTime(task, now);
+      const missed: ScheduledTaskRun = { at: task.nextAt, state: 'missed' };
+      return { ...task, nextAt, enabled: nextAt !== null, runs: [missed, ...runs].slice(0, 10) };
+    });
+    if (JSON.stringify(tasks) !== JSON.stringify(this.list())) this.commit(tasks);
+    this.ticker = setInterval(() => {
+      void this.tick().catch(error => console.error('[scheduled tasks] Could not update schedule:', error));
+    }, 5_000);
+    this.ticker.unref();
+  }
+
+  close() {
+    clearInterval(this.ticker);
+    this.ticker = undefined;
+    this.recentRun = undefined;
+    this.active?.controller.abort();
+  }
+
+  save(input: unknown, id?: unknown) {
+    const value = validate(input, this.now());
+    const tasks = this.list();
+    if (id === undefined) {
+      if (tasks.length >= 50) throw Error('Remove a scheduled task before adding another.');
+      this.commit([{ ...value, id: randomUUID(), enabled: true, nextAt: value.firstAt, runs: [] }, ...tasks]);
+      return;
+    }
+    const prior = this.find(id);
+    if (this.active?.id === id || this.pendingResult?.id === id) throw Error('Wait for the current run to finish before editing this task.');
+    this.replace({ ...prior, ...value, enabled: true, nextAt: value.firstAt });
+  }
+
+  setEnabled(id: unknown, enabled: unknown) {
+    if (typeof enabled !== 'boolean') throw Error('Invalid schedule status.');
+    const task = this.find(id);
+    if (!enabled) this.replace({ ...task, enabled: false });
+    else if (!task.enabled) {
+      const now = this.now();
+      const nextAt = task.nextAt !== null && task.nextAt > now ? task.nextAt : nextTime(task, now);
+      if (nextAt === null) throw Error('Choose a new start time for this one-time task.');
+      this.replace({ ...task, enabled, nextAt });
+    }
+  }
+
+  remove(id: unknown) {
+    const task = this.find(id);
+    if (this.active?.id === id || this.pendingResult?.id === id) throw Error('Wait for the current run to finish before removing this task.');
+    this.commit(this.list().filter(item => item.id !== task.id));
+  }
+
+  stop(id: unknown) {
+    const active = this.active;
+    if (active && active.id === id) active.controller.abort();
+  }
+
+  async tick() {
+    if (this.active) return;
+    this.flushResult();
+    const now = this.now();
+    const due = this.list().filter(task => task.enabled && task.nextAt !== null && task.nextAt <= now && task.runs[0]?.state !== 'running')
+      .sort((a, b) => a.nextAt! - b.nextAt!);
+    // Carry the grace window across consecutive runs so tasks delayed by
+    // the scheduler can still run, without reviving occurrences missed earlier.
+    const prior = this.recentRun;
+    const availableSince = prior && now - prior.endedAt < GRACE ? prior.since : now;
+    if (!due.length) {
+      this.recentRun = undefined;
+      return;
+    }
+    const missed = new Map<string, ScheduledTask>();
+    const available = this.deps.canRun();
+    const ready = due.find(task => {
+      if (available && availableSince - task.nextAt! < GRACE) return true;
+      const nextAt = nextTime(task, now);
+      const run: ScheduledTaskRun = { at: task.nextAt!, state: 'missed' };
+      missed.set(task.id, { ...task, enabled: nextAt !== null, nextAt, runs: [run, ...task.runs].slice(0, 10) });
+      return false;
+    });
+    if (missed.size) this.commit(this.list().map(task => missed.get(task.id) ?? task));
+    if (!ready) return;
+
+    const nextAt = nextTime(ready, now);
+    const run: ScheduledTaskRun = { at: ready.nextAt!, state: 'running' };
+    // Claim the occurrence on disk before opening a tab or contacting an AI provider.
+    this.replace({ ...ready, enabled: nextAt !== null, nextAt, runs: [run, ...ready.runs].slice(0, 10) });
+    const controller = new AbortController();
+    this.active = { id: ready.id, controller };
+    let finished = false;
+    try {
+      finished = await this.deps.run(ready, controller.signal, chatId => this.updateRun(ready.id, { chatId }));
+    } catch (error) {
+      if (!controller.signal.aborted) console.error('[scheduled tasks] Run failed:', error);
+    } finally {
+      this.active = undefined;
+      this.recentRun = { since: availableSince, endedAt: this.now() };
+      this.pendingResult = { id: ready.id, state: controller.signal.aborted ? 'interrupted' : finished ? 'finished' : 'failed' };
+      this.flushResult();
+    }
+  }
+
+  private updateRun(id: string, patch: Partial<ScheduledTaskRun>) {
+    const task = this.find(id);
+    const [current, ...older] = task.runs;
+    this.replace({ ...task, runs: [{ ...current, ...patch }, ...older] });
+  }
+
+  private flushResult() {
+    if (!this.pendingResult) return;
+    const { id, state } = this.pendingResult;
+    this.updateRun(id, { state });
+    this.pendingResult = undefined;
+  }
+
+  private find(id: unknown): ScheduledTask {
+    const task = this.list().find(item => item.id === id);
+    if (!task) throw Error('The scheduled task was removed.');
+    return task;
+  }
+
+  private replace(task: ScheduledTask) {
+    this.commit(this.list().map(item => item.id === task.id ? task : item));
+  }
+
+  private commit(tasks: ScheduledTask[]) {
+    this.store.commit({ tasks });
+    this.deps.changed();
+  }
+}

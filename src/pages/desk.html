@@ -1,0 +1,612 @@
+<!doctype html>
+<html lang="en" data-theme="{{THEME}}" data-appearance="{{APPEARANCE}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Offline Tools | Nabsun</title>
+  <style>
+    :root {
+      font: 15px/1.55 "Segoe UI", system-ui, sans-serif;
+      color-scheme:light;
+      --canvas:#f6fafc; --surface:#fff; --text:#182334; --text-dim:#42546a;
+      --blend:18%; --shadow:#13274624;
+    }
+    :root[data-theme="dark"] {
+      color-scheme:dark;
+      --canvas:#121620; --surface:#1a2030; --text:#f4f6ff; --text-dim:#c4cede;
+      --blend:26%; --shadow:#080a1266;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]):not([data-theme="dark"]) {
+        color-scheme:dark;
+        --canvas:#121620; --surface:#1a2030; --text:#f4f6ff; --text-dim:#c4cede;
+        --blend:26%; --shadow:#080a1266;
+      }
+    }
+    * { box-sizing:border-box; }
+    [hidden] { display:none !important; }
+    body {
+      --tool-tint:#a3f1cb; --tool-ink:#073b31; --tool-color:#159a81; --tool-deep:#123d45;
+      --bg:color-mix(in srgb, var(--tool-color) var(--blend), var(--surface));
+      --bg-raised:color-mix(in srgb, var(--tool-color) 6%, var(--surface));
+      --border:color-mix(in srgb, var(--tool-color) 42%, var(--surface));
+      --accent:color-mix(in srgb, var(--tool-color) 53%, var(--text));
+      --accent-tint:var(--bg);
+      margin:0; min-height:100vh; padding:clamp(16px,5vw,56px); color:var(--text);
+      background:radial-gradient(ellipse at 12% 0%, color-mix(in srgb, var(--tool-color) 35%, var(--canvas)), transparent 68%), var(--canvas);
+    }
+    body[data-view="notes"] { --tool-tint:#ffdb98; --tool-ink:#593207; --tool-color:#dc8d32; --tool-deep:#563019; }
+    body[data-view="calendar"] { --tool-tint:#b0deff; --tool-ink:#17366f; --tool-color:#527de9; --tool-deep:#252b66; }
+    body[data-view="timer"] { --tool-tint:#ffc1d9; --tool-ink:#68204e; --tool-color:#db4b89; --tool-deep:#522654; }
+    main { max-width:760px; margin:auto; }
+    nav { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:26px; }
+    nav a { color:var(--text); font-weight:650; text-decoration:none; border:1px solid transparent; border-radius:999px; padding:6px 12px; }
+    nav a:first-child { color:var(--accent); margin-right:auto; padding-left:0; }
+    nav a[aria-current="page"] { color:var(--tool-ink); background:var(--tool-tint); }
+    nav a:hover { border-color:var(--border); }
+    .page-heading {
+      display:flex; align-items:center; gap:14px; margin-bottom:14px; padding:clamp(16px,4vw,30px);
+      border:1px solid var(--tool-deep); border-radius:22px; color:#fff;
+      background:linear-gradient(135deg,var(--tool-deep),color-mix(in srgb,var(--tool-color) 42%,var(--tool-deep)));
+      box-shadow:0 14px 28px var(--shadow);
+    }
+    .page-mark { display:grid; place-items:center; flex:none; width:46px; height:46px; border-radius:14px; color:var(--tool-ink); background:var(--tool-tint); font-size:24px; }
+    h1 { margin:0; font-size:clamp(28px,6vw,42px); letter-spacing:-.035em; line-height:1.15; }
+    .panel {
+      padding:clamp(14px,4vw,26px); border:1px solid var(--border); border-radius:20px;
+      background:var(--bg-raised); box-shadow:0 16px 40px var(--shadow);
+    }
+    form { display:flex; flex-wrap:wrap; align-items:end; gap:8px; }
+    input, textarea, button { font:inherit; color:inherit; }
+    #task-input, textarea { width:100%; min-width:0; padding:10px 12px; border:1px solid var(--border); border-radius:10px; background:var(--bg-raised); }
+    #task-input { flex:1 1 160px; min-height:44px; background:var(--bg); }
+    input[type="date"], #calendar-form input, #calendar-form select { font:inherit; color:inherit; min-width:0; max-width:100%; padding:7px 9px; border:1px solid var(--border); border-radius:8px; background:var(--bg-raised); }
+    .deadline-field { display:grid; gap:3px; color:var(--text-dim); font-size:13px; }
+    .deadline-field input, form button { min-height:44px; }
+    textarea {
+      display:block; min-height:280px; height:48vh; resize:vertical;
+      padding:16px 18px 16px 25px; font-size:16px; line-height:28px;
+      background:linear-gradient(90deg, var(--tool-color) 3px, transparent 3px),
+        repeating-linear-gradient(180deg, transparent 0 27px, var(--border) 27px 28px) 0 12px / 100% 28px,
+        var(--bg);
+    }
+    button { flex:none; padding:8px 13px; border:1px solid var(--border); border-radius:10px; background:var(--accent-tint); font-weight:650; cursor:pointer; }
+    button:hover { border-color:var(--accent); }
+    form button { color:var(--tool-ink); background:var(--tool-tint); }
+    :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+    ul { display:grid; gap:8px; padding:0; margin:16px 0 0; list-style:none; }
+    li { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:3px 9px; padding:10px 12px; border:1px solid var(--border); border-radius:12px; background:var(--bg); }
+    li label { min-width:0; display:flex; align-items:baseline; gap:10px; overflow-wrap:anywhere; }
+    li input { flex:none; accent-color:var(--accent); }
+    li :checked + span { text-decoration:line-through; color:var(--text-dim); }
+    li button { background:transparent; color:var(--text-dim); padding:4px 8px; font-size:13px; }
+    .task-deadline { grid-column:1 / -1; margin-left:26px; font-size:13px; color:var(--text-dim); }
+    .task-deadline summary { width:fit-content; max-width:100%; padding:1px 7px; border-radius:6px; cursor:pointer; }
+    .task-deadline summary:hover { outline:1px solid var(--border); }
+    .task-deadline.has-date summary { background:var(--tool-tint); color:var(--tool-ink); }
+    .task-deadline input { margin:5px 5px 0 0; }
+    #status, #tasks-empty { margin:12px 0 0; color:var(--text-dim); font-size:13px; }
+    #status { padding-top:10px; border-top:1px solid var(--border); }
+    #tasks-empty { padding:18px 10px; text-align:center; background:var(--bg); border-radius:12px; }
+    .month-bar, .timer-controls, .timer-modes { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:8px; }
+    .month-bar h2 { flex:1; text-align:center; font-size:17px; margin:0; }
+    .calendar-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px; margin:12px 0; }
+    .calendar-grid > span { text-align:center; color:var(--text-dim); font-size:12px; font-weight:650; }
+    .calendar-grid button { min-width:0; min-height:38px; padding:3px; background:var(--bg); }
+    .calendar-grid button[aria-pressed="true"], .timer-modes [aria-pressed="true"] { background:var(--tool-tint); color:var(--tool-ink); }
+    .calendar-grid button[aria-current="date"] { border-color:var(--accent); }
+    .calendar-grid button[data-due] { box-shadow:inset 0 -3px var(--accent); }
+    #calendar h3 { margin:16px 0 4px; font-size:15px; }
+    #calendar-tasks { margin:0; }
+    #calendar-tasks li { display:block; }
+    #calendar-tasks li, .calendar-entry-title { overflow-wrap:anywhere; }
+    #calendar-empty { color:var(--text-dim); margin:0; }
+    #calendar-form { margin-top:16px; padding:12px; border-radius:12px; background:var(--bg); }
+    .calendar-title-field { flex:1 1 180px; min-width:0; }
+    #calendar-entries { margin:8px 0; }
+    #calendar-entries li { grid-template-columns:minmax(0,1fr); }
+    .calendar-entry-meta, .calendar-hint { color:var(--text-dim); font-size:13px; }
+    .calendar-entry-actions { display:flex; flex-wrap:wrap; gap:6px; }
+    .calendar-hint { margin:6px 0 0; }
+    #timer { text-align:center; }
+    #timer-display {
+      display:grid; place-items:center; width:min(100%, 250px); aspect-ratio:1; margin:22px auto;
+      border:2px solid var(--border); border-radius:50%; color:var(--tool-tint);
+      background:radial-gradient(circle at 50% 36%,color-mix(in srgb,var(--tool-color) 42%,var(--tool-deep)),var(--tool-deep) 75%);
+      font-size:clamp(32px,11vw,72px); font-weight:700; line-height:1.12; font-variant-numeric:tabular-nums; letter-spacing:-.05em;
+    }
+    #timer-toggle { color:var(--tool-ink); background:var(--tool-tint); }
+    @media (forced-colors:active) {
+      [aria-current="page"], [aria-pressed="true"] { outline:2px solid Highlight; outline-offset:-2px; }
+      .calendar-grid button[data-due] { border-bottom:3px solid Highlight; }
+    }
+    @media (max-width:440px) { #task-input { flex-basis:100%; } }
+  </style>
+</head>
+<body>
+  <main>
+    <nav aria-label="Offline tools">
+      <a href="nabsun://home">← New Tab</a>
+      <a id="tasks-link" href="nabsun://desk?view=tasks">To-do list</a>
+      <a id="notes-link" href="nabsun://desk?view=notes">Scratchpad</a>
+      <a id="calendar-link" href="nabsun://desk?view=calendar">Calendar</a>
+      <a id="timer-link" href="nabsun://desk?view=timer">Pomodoro</a>
+    </nav>
+    <header class="page-heading"><span class="page-mark" aria-hidden="true">✓</span><h1 id="title">To-do list</h1></header>
+    <div class="panel">
+      <section id="tasks" aria-labelledby="title">
+        <form id="task-form">
+          <input id="task-input" aria-label="New task" placeholder="What do you need to do?" required maxlength="240" autocomplete="off">
+          <label class="deadline-field">Deadline (optional)<input id="task-deadline" type="date"></label>
+          <button type="submit">Add</button>
+        </form>
+        <ul id="task-list"></ul>
+        <p id="tasks-empty">No tasks yet.</p>
+      </section>
+      <textarea id="notes" hidden aria-label="Scratchpad" placeholder="Write something down…" maxlength="100000"></textarea>
+      <section id="calendar" aria-labelledby="title" hidden>
+        <div class="month-bar">
+          <button id="previous-month" type="button" aria-label="Previous month">‹</button>
+          <h2 id="month" aria-live="polite"></h2>
+          <button id="next-month" type="button" aria-label="Next month">›</button>
+          <button id="today" type="button">Today</button>
+        </div>
+        <div id="calendar-grid" class="calendar-grid" role="group" aria-label="Choose a date"></div>
+        <h3 id="selected-day"></h3>
+        <ul id="calendar-entries" aria-label="Appointments and reminders"></ul>
+        <h4 id="calendar-deadlines" hidden>To-do deadlines</h4>
+        <ul id="calendar-tasks"></ul>
+        <p id="calendar-empty">Nothing planned for this day.</p>
+        <form id="calendar-form" aria-label="Add to selected day">
+          <label class="deadline-field calendar-title-field">Title
+            <input id="calendar-title" required maxlength="160" placeholder="Dentist, pick up groceries…">
+          </label>
+          <label class="deadline-field">Type
+            <select id="calendar-kind"><option value="appointment">Appointment</option><option value="reminder">Reminder</option></select>
+          </label>
+          <label class="deadline-field">Time (optional)
+            <input id="calendar-time" type="time">
+          </label>
+          <button id="calendar-submit" type="submit">Add to day</button>
+          <button id="calendar-cancel" type="button" hidden>Cancel</button>
+        </form>
+        <p class="calendar-hint">Reminders appear here in Calendar.</p>
+      </section>
+      <section id="timer" aria-labelledby="title" hidden>
+        <div class="timer-modes" role="group" aria-label="Timer mode">
+          <button type="button" data-mode="focus">Focus · 25 min</button>
+          <button type="button" data-mode="break">Break · 5 min</button>
+        </div>
+        <output id="timer-display" role="timer" aria-label="Time remaining">25:00</output>
+        <div class="timer-controls">
+          <button type="button" id="timer-toggle">Start</button>
+          <button type="button" id="timer-reset">Reset</button>
+        </div>
+      </section>
+      <p id="status" role="status">Saved on this device.</p>
+    </div>
+  </main>
+  <script>
+    const taskKey = 'nabsun.todo';
+    const noteKey = 'nabsun.scratchpad';
+    const status = document.getElementById('status');
+    const tasks = document.getElementById('tasks');
+    const list = document.getElementById('task-list');
+    const input = document.getElementById('task-input');
+    const deadline = document.getElementById('task-deadline');
+    const notes = document.getElementById('notes');
+    const views = { tasks: ['To-do list', '✓'], notes: ['Scratchpad', '≡'], calendar: ['Calendar', '▦'], timer: ['Pomodoro', '◷'] };
+    const requestedView = new URLSearchParams(location.search).get('view');
+    const view = Object.hasOwn(views, requestedView) ? requestedView : 'tasks';
+    const isNotes = view === 'notes';
+    let refreshNoteAfterBlur = false;
+
+    function savedTasks() {
+      const raw = localStorage.getItem(taskKey);
+      try {
+        const value = JSON.parse(raw ?? '[]');
+        return Array.isArray(value) ? value.filter(item => item && typeof item.id === 'string' &&
+          typeof item.text === 'string' && typeof item.done === 'boolean') : [];
+      } catch {
+        return [];
+      }
+    }
+
+    function deadlineEditor(item) {
+      const editor = document.createElement('details');
+      const summary = document.createElement('summary');
+      const date = document.createElement('input');
+      const clear = document.createElement('button');
+      editor.className = 'task-deadline';
+      date.type = 'date';
+      date.setAttribute('aria-label', 'Deadline for ' + item.text);
+      date.value = item.deadline || '';
+      clear.type = 'button';
+      clear.textContent = 'Clear';
+      const display = () => {
+        const day = date.valueAsDate;
+        editor.classList.toggle('has-date', Boolean(day));
+        summary.textContent = day
+          ? 'Due ' + day.toLocaleDateString(undefined, { dateStyle: 'medium', timeZone: 'UTC' })
+          : 'Set deadline';
+        clear.hidden = !day;
+      };
+      const update = value => {
+        if (saveTasks(items => items.map(task => task.id === item.id ? { ...task, deadline: value } : task))) {
+          item.deadline = value;
+        }
+        date.value = item.deadline || '';
+        display();
+      };
+      date.addEventListener('change', () => update(date.value));
+      clear.addEventListener('click', () => { update(''); date.focus(); });
+      display();
+      editor.append(summary, date, clear);
+      return editor;
+    }
+
+    function renderTasks() {
+      const items = savedTasks();
+      document.getElementById('tasks-empty').hidden = items.length > 0;
+      list.replaceChildren();
+      for (const item of items) {
+        const row = document.createElement('li');
+        const label = document.createElement('label');
+        const checkbox = document.createElement('input');
+        const name = document.createElement('span');
+        const remove = document.createElement('button');
+        checkbox.type = 'checkbox';
+        checkbox.checked = item.done;
+        checkbox.addEventListener('change', () => {
+          if (!saveTasks(items => items.map(task => task.id === item.id ? { ...task, done: checkbox.checked } : task))) {
+            checkbox.checked = item.done;
+          }
+        });
+        name.textContent = item.text;
+        remove.type = 'button';
+        remove.textContent = 'Remove';
+        remove.setAttribute('aria-label', 'Remove ' + item.text);
+        remove.addEventListener('click', () => {
+          if (saveTasks(items => items.filter(task => task.id !== item.id))) {
+            renderTasks();
+            input.focus();
+          }
+        });
+        label.append(checkbox, name);
+        row.append(label, remove, deadlineEditor(item));
+        list.append(row);
+      }
+    }
+
+    function saveTasks(update) {
+      try {
+        localStorage.setItem(taskKey, JSON.stringify(update(savedTasks())));
+        status.textContent = 'Saved on this device.';
+        return true;
+      } catch {
+        status.textContent = 'Could not save your tasks.';
+        return false;
+      }
+    }
+
+    function startCalendar() {
+      const entryKey = 'nabsun.calendar';
+      const grid = document.getElementById('calendar-grid');
+      const agenda = document.getElementById('calendar-tasks');
+      const entries = document.getElementById('calendar-entries');
+      const form = document.getElementById('calendar-form');
+      const titleInput = document.getElementById('calendar-title');
+      const kindInput = document.getElementById('calendar-kind');
+      const timeInput = document.getElementById('calendar-time');
+      const submit = document.getElementById('calendar-submit');
+      const cancel = document.getElementById('calendar-cancel');
+      const monthLabel = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' });
+      const dayLabel = new Intl.DateTimeFormat(undefined, { dateStyle: 'full' });
+      const timeLabel = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
+      const weekday = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
+      const dateKey = date => [date.getFullYear(), date.getMonth() + 1, date.getDate()]
+        .map((part, index) => String(part).padStart(index === 0 ? 4 : 2, '0')).join('-');
+      let selected = new Date();
+      let editingId = null;
+
+      function savedEntries() {
+        const raw = localStorage.getItem(entryKey);
+        try {
+          const saved = JSON.parse(raw);
+          return Array.isArray(saved) ? saved.filter(entry => entry && typeof entry.id === 'string' &&
+            typeof entry.title === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(entry.date) &&
+            (entry.kind === 'appointment' || entry.kind === 'reminder') &&
+            (entry.time === '' || /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(entry.time))) : [];
+        } catch {
+          return [];
+        }
+      }
+
+      function saveEntries(update) {
+        try {
+          localStorage.setItem(entryKey, JSON.stringify(update(savedEntries())));
+          status.textContent = 'Saved on this device.';
+          return true;
+        } catch {
+          status.textContent = 'Could not save your calendar changes.';
+          return false;
+        }
+      }
+
+      function stopEditing() {
+        form.reset();
+        editingId = null;
+        submit.textContent = 'Add to day';
+        cancel.hidden = true;
+      }
+
+      function entryRow(entry) {
+        const row = document.createElement('li');
+        const title = document.createElement('strong');
+        title.className = 'calendar-entry-title';
+        title.textContent = entry.title;
+        const details = document.createElement('span');
+        details.className = 'calendar-entry-meta';
+        details.textContent = entry.kind === 'appointment' ? 'Appointment' : 'Reminder';
+        if (entry.time) {
+          const [hours, minutes] = entry.time.split(':').map(Number);
+          details.textContent += ' · ' + timeLabel.format(new Date(2000, 0, 1, hours, minutes));
+        }
+        const actions = document.createElement('div');
+        actions.className = 'calendar-entry-actions';
+        const edit = document.createElement('button');
+        edit.textContent = 'Edit';
+        edit.setAttribute('aria-label', 'Edit ' + entry.title);
+        edit.addEventListener('click', () => {
+          editingId = entry.id;
+          titleInput.value = entry.title;
+          kindInput.value = entry.kind;
+          timeInput.value = entry.time;
+          submit.textContent = 'Save changes';
+          cancel.hidden = false;
+          titleInput.focus();
+        });
+        const remove = document.createElement('button');
+        remove.textContent = 'Remove';
+        remove.setAttribute('aria-label', 'Remove ' + entry.title);
+        remove.addEventListener('click', () => {
+          if (!saveEntries(items => items.filter(item => item.id !== entry.id))) return;
+          if (editingId === entry.id) stopEditing();
+          render();
+          titleInput.focus();
+        });
+        actions.append(edit, remove);
+        row.append(title, details, actions);
+        return row;
+      }
+
+      function render(focusDay = false) {
+        let items = [];
+        let calendarItems = [];
+        try {
+          items = savedTasks();
+          calendarItems = savedEntries();
+        } catch {
+          status.textContent = 'Could not load your saved plans.';
+        }
+        const year = selected.getFullYear();
+        const month = selected.getMonth();
+        const selectedKey = dateKey(selected);
+        const todayKey = dateKey(new Date());
+        const dueDates = new Set(items.map(item => item.deadline));
+        const plannedDates = new Set(calendarItems.map(entry => entry.date));
+        const first = new Date(year, month, 1);
+        document.getElementById('month').textContent = monthLabel.format(first);
+        grid.replaceChildren();
+        for (let day = 7; day < 14; day++) {
+          const heading = document.createElement('span');
+          heading.textContent = weekday.format(new Date(2024, 0, day));
+          grid.append(heading);
+        }
+        for (let offset = 0; offset < first.getDay(); offset++) {
+          grid.append(document.createElement('span'));
+        }
+        const lastDay = new Date(year, month + 1, 0).getDate();
+        for (let day = 1; day <= lastDay; day++) {
+          const date = new Date(year, month, day);
+          const key = dateKey(date);
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.textContent = day;
+          const hasPlans = dueDates.has(key) || plannedDates.has(key);
+          button.setAttribute('aria-label', dayLabel.format(date) + (hasPlans ? ', has plans' : ''));
+          button.setAttribute('aria-pressed', String(key === selectedKey));
+          if (key === todayKey) button.setAttribute('aria-current', 'date');
+          button.toggleAttribute('data-due', hasPlans);
+          button.addEventListener('click', () => { stopEditing(); selected = date; render(true); });
+          grid.append(button);
+          if (focusDay && key === selectedKey) button.focus();
+        }
+        document.getElementById('selected-day').textContent = dayLabel.format(selected);
+        const dayEntries = calendarItems.filter(entry => entry.date === selectedKey);
+        dayEntries.sort((a, b) => a.time.localeCompare(b.time));
+        entries.replaceChildren(...dayEntries.map(entryRow));
+        agenda.replaceChildren();
+        for (const task of items.filter(item => item.deadline === selectedKey)) {
+          const row = document.createElement('li');
+          row.textContent = task.done ? task.text + ' (complete)' : task.text;
+          agenda.append(row);
+        }
+        document.getElementById('calendar-deadlines').hidden = agenda.childElementCount === 0;
+        document.getElementById('calendar-empty').hidden = agenda.childElementCount > 0 || dayEntries.length > 0;
+      }
+
+      function moveMonth(offset) {
+        stopEditing();
+        selected = new Date(selected.getFullYear(), selected.getMonth() + offset, 1);
+        render();
+      }
+      document.getElementById('previous-month').addEventListener('click', () => moveMonth(-1));
+      document.getElementById('next-month').addEventListener('click', () => moveMonth(1));
+      document.getElementById('today').addEventListener('click', () => { stopEditing(); selected = new Date(); render(); });
+      cancel.addEventListener('click', () => { stopEditing(); titleInput.focus(); });
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        const title = titleInput.value.trim();
+        if (!title) { titleInput.focus(); return; }
+        const entry = {
+          id: editingId ?? crypto.randomUUID(), date: dateKey(selected), title,
+          kind: kindInput.value, time: timeInput.value,
+        };
+        // Read again at save time so edits preserve plans added from other tabs.
+        if (!saveEntries(items => {
+          if (editingId === null) return [...items, entry];
+          return items.map(item => item.id === editingId ? entry : item);
+        })) return;
+        stopEditing();
+        render();
+        titleInput.focus();
+      });
+      window.addEventListener('storage', event => {
+        if (event.key === taskKey || event.key === entryKey || event.key === null) render(grid.contains(document.activeElement));
+      });
+      render();
+    }
+
+    function startTimer() {
+      const key = 'nabsun.pomodoro';
+      const durations = { focus: 25 * 60_000, break: 5 * 60_000 };
+      const display = document.getElementById('timer-display');
+      const toggle = document.getElementById('timer-toggle');
+      const modes = document.querySelectorAll('[data-mode]');
+      const reset = mode => ({ mode, remaining: durations[mode], endsAt: null });
+      let storageAvailable = true;
+      let timer = reset('focus');
+
+      function restore(raw) {
+        try {
+          const saved = JSON.parse(raw);
+          if (saved && Object.hasOwn(durations, saved.mode) &&
+            Number.isFinite(saved.remaining) && saved.remaining > 0 && saved.remaining <= durations[saved.mode] &&
+            (saved.endsAt === null || Number.isFinite(saved.endsAt))) return saved;
+        } catch {
+          // A damaged local entry can be replaced by the next timer action.
+        }
+        return reset('focus');
+      }
+      try {
+        timer = restore(localStorage.getItem(key));
+      } catch {
+        storageAvailable = false;
+      }
+
+      const timeLeft = () => timer.endsAt === null
+        ? timer.remaining : Math.max(0, Math.min(durations[timer.mode], timer.endsAt - Date.now()));
+      let refresh;
+      function render() {
+        clearTimeout(refresh);
+        const left = timeLeft();
+        const seconds = Math.ceil(left / 1000);
+        const value = String(Math.floor(seconds / 60)).padStart(2, '0') + ':' +
+          String(seconds % 60).padStart(2, '0');
+        if (display.textContent !== value) display.textContent = value;
+        const action = left === 0 ? 'Start again' : timer.endsAt !== null ? 'Pause' :
+          left < durations[timer.mode] ? 'Resume' : 'Start';
+        if (toggle.textContent !== action) toggle.textContent = action;
+        for (const button of modes) {
+          const pressed = String(button.dataset.mode === timer.mode);
+          if (button.getAttribute('aria-pressed') !== pressed) button.setAttribute('aria-pressed', pressed);
+        }
+        const message = !storageAvailable ? 'This timer is only available in this tab.' :
+          left === 0 ? (timer.mode === 'focus' ? 'Focus session complete.' : 'Break complete.') :
+          'Your timer keeps running when you switch tabs.';
+        if (status.textContent !== message) status.textContent = message;
+        if (!document.hidden && left > 0 && timer.endsAt !== null) {
+          refresh = setTimeout(render, Math.max(16, left - (seconds - 1) * 1000));
+        }
+      }
+
+      function update(next) {
+        timer = next;
+        try {
+          localStorage.setItem(key, JSON.stringify(timer));
+          storageAvailable = true;
+        } catch {
+          storageAvailable = false;
+        }
+        render();
+      }
+      toggle.addEventListener('click', () => {
+        const left = timeLeft();
+        if (left > 0 && timer.endsAt !== null) {
+          update({ ...timer, remaining: left, endsAt: null });
+        } else {
+          const remaining = left || durations[timer.mode];
+          update({ ...timer, remaining, endsAt: Date.now() + remaining });
+        }
+      });
+      document.getElementById('timer-reset').addEventListener('click', () => update(reset(timer.mode)));
+      for (const button of modes) button.addEventListener('click', () => {
+        if (timer.mode !== button.dataset.mode) update(reset(button.dataset.mode));
+      });
+      window.addEventListener('storage', event => {
+        if (event.key !== key && event.key !== null) return;
+        timer = restore(event.newValue);
+        render();
+      });
+      document.addEventListener('visibilitychange', render);
+      render();
+    }
+
+    const [title, mark] = views[view];
+    document.getElementById(view + '-link').setAttribute('aria-current', 'page');
+    document.body.dataset.view = view;
+    document.querySelector('.page-mark').textContent = mark;
+    document.title = title + ' | Nabsun';
+    document.getElementById('title').textContent = title;
+    document.getElementById(view).hidden = false;
+    tasks.hidden = view !== 'tasks';
+
+    try {
+      if (isNotes) notes.value = localStorage.getItem(noteKey) || '';
+      else if (view === 'tasks') renderTasks();
+      else if (view === 'calendar') startCalendar();
+      else startTimer();
+    } catch {
+      status.textContent = 'Could not load saved items.';
+    }
+
+    notes.addEventListener('input', () => {
+      refreshNoteAfterBlur = false;
+      try {
+        localStorage.setItem(noteKey, notes.value);
+        status.textContent = 'Saved on this device.';
+      } catch {
+        status.textContent = 'Could not save these notes. Copy your text before closing this tab.';
+      }
+    });
+    notes.addEventListener('blur', () => {
+      if (!refreshNoteAfterBlur) return;
+      refreshNoteAfterBlur = false;
+      try {
+        notes.value = localStorage.getItem(noteKey) ?? '';
+      } catch {
+        status.textContent = 'Could not load the saved note.';
+      }
+    });
+
+    document.getElementById('task-form').addEventListener('submit', event => {
+      event.preventDefault();
+      const text = input.value.trim();
+      if (!text) return;
+      if (!saveTasks(items => [...items, { id: crypto.randomUUID(), text, done: false, deadline: deadline.value }])) return;
+      input.value = '';
+      deadline.value = '';
+      renderTasks();
+      input.focus();
+    });
+
+    window.addEventListener('storage', event => {
+      if (view === 'tasks' && (event.key === taskKey || event.key === null)) renderTasks();
+      if (!isNotes || (event.key !== noteKey && event.key !== null)) return;
+      if (document.activeElement === notes) refreshNoteAfterBlur = true;
+      else notes.value = event.newValue ?? '';
+    });
+  </script>
+</body>
+</html>

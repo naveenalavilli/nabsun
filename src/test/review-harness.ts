@@ -51,13 +51,13 @@ async function main() {
     assert.equal(all[0].url, 'https://mail.example/');
   });
   check('search reuse accepts supported results pages', () => {
-    for (const url of ['https://duckduckgo.com/?q=test', 'https://www.google.com/search?q=test', 'https://www.bing.com/search?q=test']) {
+    for (const url of ['https://www.google.com/search?q=test', 'https://www.bing.com/search?q=test']) {
       assert.equal(isSearchResultsUrl(url), true, url);
     }
   });
   check('search reuse preserves unrelated pages and lookalike hosts', () => {
-    for (const url of ['https://example.com/editor?topic=duckduckgo', 'https://www.google.com.evil.test/search?q=x',
-      'https://example.com/google.com/search?q=x', 'https://duckduckgo.com/settings',
+    for (const url of ['https://example.com/editor?topic=search', 'https://www.google.com.evil.test/search?q=x',
+      'https://example.com/google.com/search?q=x', 'https://duckduckgo.com/?q=test',
       'https://www.google.com/search-help?q=x', 'https://www.bing.com/search', 'not a URL']) {
       assert.equal(isSearchResultsUrl(url), false, url);
     }
@@ -77,7 +77,7 @@ async function main() {
     assert.equal(needsSetupConfirmation(completed), false);
   });
   const settingsFile = path.join(tmp, 'settings.json');
-  fs.writeFileSync(settingsFile, JSON.stringify({ provider: 'codex-cli', models: { 'codex-cli': 'custom-model' } }));
+  fs.writeFileSync(settingsFile, JSON.stringify({ provider: 'codex-cli', models: { 'codex-cli': 'custom-model' }, searchEngine: 'duckduckgo' }));
   const upgraded = new SettingsStore();
   check('existing profiles retain onboarding and their model but confirm the new choice once', () => {
     assert.equal(upgraded.get().onboardingCompleted, true);
@@ -87,6 +87,10 @@ async function main() {
     assert.equal(needsSetupConfirmation(upgraded.get()), true);
   });
   upgraded.flush();
+  check('retired search preference migrates to Google', () => {
+    assert.equal(upgraded.get().searchEngine, 'google');
+    assert.equal(JSON.parse(fs.readFileSync(settingsFile, 'utf8')).searchEngine, 'google');
+  });
   settings.set({ onboardingCompleted: false });
   settings.flush();
   check('unfinished onboarding survives restart', () => assert.equal(new SettingsStore().get().onboardingCompleted, false));

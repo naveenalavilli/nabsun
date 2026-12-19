@@ -61,7 +61,7 @@ export class ChatView {
   private pendingApprovals = new Map<string, ApprovalRequest>();
   private pendingQuestions = new Map<string, AgentQuestion>();
 
-  constructor(private readonly onSessionChanged: () => void, enabled = true) {
+  constructor(private readonly onSessionChanged: () => void, enabled = true, private readonly onFirstSession?: () => void) {
     if (!enabled) return;
     this.wireComposer();
     this.wireFiles();
@@ -137,6 +137,11 @@ export class ChatView {
       if (!this.queues.has(session.id)) this.queues.set(session.id, state);
       this.renderQueue();
     }).catch(() => { /* Live queue events still keep this view current. */ });
+    const view = $('#view-chat');
+    if (view.classList.contains('assistant-starting')) {
+      view.classList.remove('assistant-starting');
+      this.onFirstSession?.();
+    }
   }
 
   /** Pre-fills the composer, used by onboarding and the omnibox. */
@@ -838,7 +843,7 @@ export class ChatView {
     const el = document.createElement('section');
     el.className = 'empty-state chat-welcome';
     el.setAttribute('aria-label', 'Start a task with Nabsun');
-    el.innerHTML = '<div class="welcome-brand"><span class="welcome-sun" aria-hidden="true"><svg viewBox="0 0 48 48"><defs><linearGradient id="chat-sun" x2="0" y2="1"><stop stop-color="#ffd781"/><stop offset="1" stop-color="#ff642e"/></linearGradient></defs><path d="M12 29a12 12 0 0 1 24 0Z" fill="url(#chat-sun)"/><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M24 7v5M9 14l4 4M3 27h5M39 14l-4 4M40 27h5M12 34h24M18 39h12"/></g></svg></span><span>NABSUN ASSISTANT</span></div><h2>What would you like to do?</h2><p class="welcome-intro">Ask me to fill in a form, compare options across tabs, or find something in a file.</p>';
+    el.innerHTML = '<div class="welcome-brand"><span class="welcome-sun" aria-hidden="true"><img src="../../pages/brand-mark.svg" width="92" height="58" alt=""></span><span>NABSUN ASSISTANT</span></div><h2>What would you like to do?</h2><p class="welcome-intro">Ask me to fill in a form, compare options across tabs, or find something in a file.</p>';
     const examples = document.createElement('div');
     examples.className = 'starter-questions';
     const tasks = [

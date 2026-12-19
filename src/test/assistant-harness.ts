@@ -4,12 +4,15 @@ import {DatasetStore} from '../main/data/datasets';
 import {DataWorkspace} from '../main/data/workspace';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { app, ipcMain, protocol, session } from 'electron';
+import { app, BaseWindow, ipcMain, protocol, session } from 'electron';
 import { AppWindow } from '../main/appWindow';
 import { registerInternalProtocol } from '../main/internalPages';
 import { SettingsStore, SecretStore } from '../main/store';
+import { SavedWorkspaces } from '../main/savedWorkspaces';
+import { ScheduledTasks } from '../main/scheduledTasks';
 import { HistoryStore } from '../main/history';
 import { SessionStore } from '../main/ai/sessions';
 import { Agent } from '../main/ai/agent';
@@ -50,10 +53,17 @@ class WaitingProvider implements Provider {
   readonly label = 'Waiting fixture';
   readonly requests: string[] = [];
   finish: (() => void) | null = null;
+  requestScheduledWrite = false;
   async listModels() { return ['fixture']; }
   supportsVision() { return false; }
   async *stream(req: StreamRequest): AsyncGenerator<StreamEvent> {
     this.requests.push(JSON.stringify(req.messages.at(-1)));
+    if (this.requestScheduledWrite) {
+      this.requestScheduledWrite = false;
+      yield { type: 'tool_use', id: 'scheduled-write', name: 'browser_click', input: {} };
+      yield { type: 'stop', reason: 'tool_use' };
+      return;
+    }
     yield { type: 'text', delta: 'Working until Stop.' };
     await new Promise<void>(resolve => {
       this.finish = resolve;
@@ -76,8 +86,55 @@ class FixtureCli extends CliProvider {
 
 async function main() {
   await app.whenReady();
+  registerInternalProtocol(session.fromPartition('persist:nabsun'), () => ({}));
   const settings = new SettingsStore();
   settings.save({ onboardingCompleted: true, setupConfirmationVersion: 1, usageAgreementVersion: 1, sidebarOpen: true, provider: 'anthropic', personalContext: false, memoryEnabled: false });
+  let time = new Date(2026, 11, 18, 9).getTime();
+  let runs = 0;
+  const schedulerDeps = {
+    now: () => time, canRun: () => true, changed: () => {},
+    run: async () => { runs++; return true; },
+  };
+  const schedules = new ScheduledTasks(schedulerDeps);
+  const initial = { name: 'Daily check', url: 'https://example.com/', prompt: 'Check the price', cadence: 'daily', firstAt: time + 60_000 };
+  assert.throws(() => schedules.save({ ...initial, url: 'file:///C:/temp/test' }), /website/);
+  schedules.save(initial);
+  time += 60_000;
+  await Promise.all([schedules.tick(), schedules.tick()]);
+  assert.equal(runs, 1);
+  const [daily] = schedules.list();
+  assert.equal(daily.runs[0].state, 'finished');
+  assert.equal(daily.nextAt, new Date(2026, 11, 19, 9, 1).getTime());
+  schedules.setEnabled(daily.id, false);
+  time += 24 * 60 * 60_000;
+  await schedules.tick();
+  assert.equal(runs, 1);
+  schedules.setEnabled(daily.id, true);
+  time += 25 * 60 * 60_000;
+  const restarted = new ScheduledTasks(schedulerDeps);
+  restarted.start();
+  restarted.close();
+  assert.equal(restarted.list()[0].runs[0].state, 'missed');
+  await restarted.tick();
+  assert.equal(runs, 1);
+  restarted.remove(daily.id);
+  console.log('PASS schedules persist, claim occurrences once, support pause/resume, and skip missed runs on restart');
+  const previousSettings = settings.get();
+  settings.set({ approvalMode: 'full', autoApprove: { safe: true, write: true, dangerous: true } });
+  const review = new ApprovalManager(settings);
+  const tool = defineTool({ name: 'browser_click', description: 'Fixture click', risk: 'write', properties: {} }, async () => '');
+  const reviewRequests: { forceOnce?: boolean; allowSession?: boolean }[] = [];
+  review.setEmitter(request => {
+    reviewRequests.push({ forceOnce: request.forceOnce, allowSession: request.allowSession });
+    review.resolve(request.id, 'deny');
+  });
+  assert.equal(await review.request(tool, {}, new AbortController().signal, { origin: 'https://example.com' }), true);
+  assert.equal(await review.request(tool, {}, new AbortController().signal, {
+    origin: 'https://example.com', sessionId: 'fixture-schedule', requireReview: true,
+  }), false);
+  assert.deepEqual(reviewRequests, [{ forceOnce: true, allowSession: false }]);
+  settings.set({ approvalMode: previousSettings.approvalMode, autoApprove: previousSettings.autoApprove });
+  console.log('PASS scheduled website writes require review even with full-access mode enabled');
   const history = new HistoryStore();
   const sessions = new SessionStore(tmp);
   const win = new AppWindow(settings, history);
@@ -86,8 +143,10 @@ async function main() {
   const approvals = new ApprovalManager(settings);
   const questions = new QuestionManager();
   const files=new FileStore(tmp),datasets=new DatasetStore(tmp,files);
+  let scheduledFixtureTool: ReturnType<typeof defineTool> | undefined;
   const agent = new Agent({ files,datasets,providers, settings, sessions, tabs: win.tabs, history, approvals, questions,
-    getTools: () => [], userDataPath: tmp, emit: event => win.send(CH.agentEvent, event) });
+    getTools: () => scheduledFixtureTool ? [scheduledFixtureTool] : [],
+    userDataPath: tmp, emit: event => win.send(CH.agentEvent, event) });
   const mcp = new McpManager(tmp);
   const dataWorkspace=new DataWorkspace(tmp,files,agent,win.tabs,sessions,settings,providers,batch=>win.send(CH.batchChanged,batch),datasets);
   let voiceEmit:((event:Pick<VoiceEvent,'type'|'text'>)=>void)|undefined,voiceStops=0;
@@ -101,11 +160,13 @@ async function main() {
   const folderAccess=new FolderAccessController(localStore,{choose:async()=>folderChoice,confirm:async()=> 'read',exists:scope=>!!sessions.load(scope),changed:scope=>win.send(CH.localFolderChanged,{sessionId:scope})});
   const existingLocalModel = path.join(tmp, 'existing-model.gguf');
   fs.writeFileSync(existingLocalModel, 'compatibility fixture');
+  const localModelDownload = new LocalModelDownload(tmp, session.fromPartition('persist:nabsun'),
+    () => ({ path: existingLocalModel, source: 'custom' }));
   registerIpc({
     folderAccess,
     voice:fixtureVoice,
     dataWorkspace, win, settings, sessions, history, providers, approvals, questions, agent, mcp,
-    localModelDownload: new LocalModelDownload(tmp, session.fromPartition('persist:nabsun'), () => ({ path: existingLocalModel, source: 'custom' })),
+    localModelDownload,
     secrets: new SecretStore(), downloads: new DownloadManager(), passwords: new PasswordStore(),
     plugins: new PluginManager(path.join(tmp, 'plugins')),
     extensions: new ChromeExtensionManager(() => []),
@@ -117,6 +178,39 @@ async function main() {
   ipcMain.handle(CH.updateCheck, () => ({ state: 'current', currentVersion: 'test' }));
   settings.onChange(next => win.send(CH.settingsChanged, next));
   try {
+    let failStartup: (() => void) | undefined;
+    let opening = true;
+    ipcMain.removeHandler(CH.settingsGet);
+    ipcMain.handle(CH.settingsGet, event => {
+      if (!opening || event.sender !== win.assistant.webContents) return settings.get();
+      opening = false;
+      return new Promise((_resolve, reject) => {
+        failStartup = () => reject(new Error('Fixture startup failure'));
+      });
+    });
+    await until(() => Boolean(failStartup));
+    const startupUI = win.assistant.webContents;
+    assert.equal(await startupUI.executeJavaScript(`
+      document.querySelector('#assistant-startup-status').textContent === 'Opening the assistant…' &&
+      getComputedStyle(document.querySelector('.assistant-startup')).display !== 'none' &&
+      getComputedStyle(document.querySelector('#composer')).display === 'none'
+    `), true);
+    failStartup?.();
+    await until(() => startupUI.executeJavaScript('!document.querySelector("#assistant-startup-retry").hidden'));
+    await startupUI.executeJavaScript(`(() => {
+      const files = document.querySelector('#attached-files');
+      const replace = files.replaceChildren;
+      files.replaceChildren = function (...args) {
+        this.replaceChildren = replace;
+        throw new Error('Fixture failure after the session ID is assigned');
+      };
+      document.querySelector('#assistant-startup-retry').click();
+    })()`);
+    await until(() => startupUI.executeJavaScript('!document.querySelector("#assistant-startup-retry").hidden'));
+    await startupUI.executeJavaScript('document.querySelector("#assistant-startup-retry").click()');
+    await until(() => startupUI.executeJavaScript('!!document.querySelector(".chat-welcome") && !document.querySelector("#view-chat").classList.contains("assistant-starting")'));
+    await until(() => startupUI.executeJavaScript('document.querySelector(".welcome-sun img")?.naturalWidth === 92'));
+    console.log('PASS assistant startup retries after a partial chat open without creating a second chat');
     const sessionCount = () => fs.readdirSync(path.join(tmp, 'sessions')).filter(name => name.endsWith('.json')).length;
     await until(() => win.window.contentView.children.includes(win.assistant.view) && sessionCount() === 1);
     assert.equal(win.state.assistantDetached, false, 'assistant starts attached by default');
@@ -166,7 +260,98 @@ async function main() {
     console.log('PASS first-use acknowledgement cannot be dismissed with Escape or workspace close, persists acceptance and restores normal navigation');
     const browserTab = win.tabs.create('about:blank');
     await until(() => !browserTab.wc.isLoading());
-    const pageWidth = await browserTab.wc.executeJavaScript('innerWidth');
+    const workspaceServer = http.createServer((req, res) => {
+      res.setHeader('Content-Type', 'text/html');
+      res.end(req.url === '/first' ? '<title>First hotel</title>' : '<title>Second hotel</title>');
+    });
+    await new Promise<void>(resolve => workspaceServer.listen(0, '127.0.0.1', resolve));
+    try {
+      const address = workspaceServer.address();
+      assert.ok(address && typeof address !== 'string');
+      const firstUrl = `http://127.0.0.1:${address.port}/first`;
+      const secondUrl = `http://127.0.0.1:${address.port}/second`;
+      const first = win.tabs.create(firstUrl, { background: true });
+      const second = win.tabs.create(secondUrl, { background: true });
+      await until(() => first.state.title === 'First hotel' && second.state.title === 'Second hotel');
+      win.tabs.activate(second.id);
+      const assistantUI = win.assistant.webContents;
+      await win.shell.webContents.executeJavaScript('document.querySelector("#saved-workspaces-btn").click()');
+      await until(() => assistantUI.executeJavaScript('document.querySelector("#view-saved-workspaces").classList.contains("active")'));
+      await assistantUI.executeJavaScript('document.querySelector("#save-workspace summary").click()');
+      await until(() => assistantUI.executeJavaScript('document.querySelectorAll("#workspace-tab-picker input").length === 2'));
+      await assistantUI.executeJavaScript(`
+        document.querySelector('#workspace-name').value = 'Plan my trip';
+        document.querySelector('#save-workspace-form').requestSubmit();
+      `);
+      await until(() => assistantUI.executeJavaScript('document.querySelector(".saved-workspace-card h3")?.textContent === "Plan my trip"'));
+      const disk = new SavedWorkspaces();
+      const [saved] = disk.list();
+      assert.deepEqual(saved.pages.map(page => page.url), [firstUrl, secondUrl]);
+      assert.equal(saved.activeIndex, 1);
+      assert.throws(() => disk.save('Invalid', [browserTab.id], win.tabs), /no longer available/);
+      win.tabs.close(first.id);
+      win.tabs.close(second.id);
+      win.tabs.activate(browserTab.id);
+      const before = win.tabs.states.map(tab => tab.id);
+      const promptsBefore = provider.requests.length;
+      await assistantUI.executeJavaScript('document.querySelector(".saved-workspace-card .primary").click()');
+      await until(() => win.tabs.states.length === before.length + 2 &&
+        win.tabs.states.slice(-2).every(tab => !tab.loading && /^https?:/.test(tab.url)));
+      const after = win.tabs.states;
+      assert.deepEqual(after.slice(0, before.length).map(tab => tab.id), before);
+      const reopened = after.slice(-2);
+      assert.deepEqual(reopened.map(tab => tab.url), [firstUrl, secondUrl]);
+      assert.equal(win.tabs.activeTabId, reopened[1].id);
+      await assistantUI.executeJavaScript(`
+        document.querySelector('#prompt').value = 'Existing draft';
+        [...document.querySelectorAll('.saved-workspace-card button')].find(btn => btn.textContent === 'Compare options').click();
+      `);
+      await until(() => assistantUI.executeJavaScript('document.querySelector("#saved-workspaces-status").textContent.includes("already a message")'));
+      assert.equal(await assistantUI.executeJavaScript('document.querySelector("#prompt").value'), 'Existing draft');
+      await assistantUI.executeJavaScript(`
+        document.querySelector('#prompt').value = '';
+        [...document.querySelectorAll('.saved-workspace-card button')].find(btn => btn.textContent === 'Compare options').click();
+      `);
+      await until(() => assistantUI.executeJavaScript('document.querySelector("#view-chat").classList.contains("active")'));
+      const draft = await assistantUI.executeJavaScript('document.querySelector("#prompt").value');
+      assert.match(draft, /Compare the options/);
+      assert.ok(reopened.every(tab => draft.includes(tab.id)));
+      await assistantUI.executeJavaScript('document.querySelector("#prompt").value = ""');
+      await win.shell.webContents.executeJavaScript('document.querySelector("#saved-workspaces-btn").click()');
+      await until(() => assistantUI.executeJavaScript('document.querySelector("#view-saved-workspaces").classList.contains("active")'));
+      await assistantUI.executeJavaScript(`
+        [...document.querySelectorAll('.saved-workspace-card button')].find(btn => btn.textContent === 'Help fill out a form').click();
+      `);
+      await until(() => assistantUI.executeJavaScript('document.querySelector("#view-chat").classList.contains("active")'));
+      const formDraft = await assistantUI.executeJavaScript('document.querySelector("#prompt").value');
+      assert.match(formDraft, /Ask me before entering personal information or submitting anything/);
+      assert.ok(reopened.every(tab => formDraft.includes(tab.id)));
+      assert.equal(provider.requests.length, promptsBefore, 'preparing a draft sends no assistant request');
+      await assistantUI.executeJavaScript('document.querySelector("#prompt").value = ""');
+      for (const tab of reopened) win.tabs.close(tab.id);
+      win.tabs.activate(browserTab.id);
+      await assistantUI.executeJavaScript(`window.nabsun.savedWorkspaces.rename(${JSON.stringify(saved.id)}, 'Trip')`);
+      assert.equal(new SavedWorkspaces().list()[0].name, 'Trip');
+      await assistantUI.executeJavaScript(`window.nabsun.savedWorkspaces.remove(${JSON.stringify(saved.id)})`);
+      assert.deepEqual(new SavedWorkspaces().list(), []);
+      console.log('PASS saved workspaces persist selected tabs, reopen beside current tabs and draft assistant requests without sending');
+    } finally {
+      workspaceServer.close();
+    }
+    const siteHandledWheel = await browserTab.wc.executeJavaScript(`(() => {
+      let received = false;
+      window.addEventListener('wheel', event => {
+        received = event.ctrlKey && !event.defaultPrevented;
+        event.preventDefault();
+      }, { passive:false, once:true });
+      const event = new WheelEvent('wheel', { ctrlKey: true, deltaY: -120, bubbles: true, cancelable: true });
+      document.body.dispatchEvent(event);
+      return received && event.defaultPrevented;
+    })()`);
+    assert.equal(siteHandledWheel, true);
+    assert.equal(browserTab.wc.getZoomFactor(), 1);
+    assert.equal(browserTab.wc.getZoomMode(), 'isolated');
+    console.log('PASS sites can consume Ctrl + wheel and Chromium manages per-tab zoom');
     const originalSize = win.window.getContentSize();
     for (const width of [900, 1280]) {
       win.window.setContentSize(width, 800);
@@ -239,32 +424,213 @@ async function main() {
     console.log('PASS user-entered activity address opens a verified full workspace and returns to the existing browser tab');
 
 
+    const requestsBeforeSchedules = provider.requests.length;
+    let slowRequest = false;
+    const scheduleServer = http.createServer((request, response) => {
+      if (request.url === '/slow') {
+        slowRequest = true;
+        return;
+      }
+      response.setHeader('Content-Type', 'text/html');
+      response.end('<title>Scheduled task fixture</title><p>Price: $42</p>');
+    });
+    await new Promise<void>(resolve => scheduleServer.listen(0, '127.0.0.1', resolve));
+    try {
+      const address = scheduleServer.address();
+      assert.ok(address && typeof address !== 'string');
+      const ui = win.assistant.webContents;
+      await ui.executeJavaScript('document.querySelector("#scheduled-tasks-btn").click()');
+      await until(() => ui.executeJavaScript('document.querySelector("#view-scheduled-tasks").classList.contains("active")'));
+      await ui.executeJavaScript(`(() => {
+        document.querySelector('#scheduled-task-editor summary').click();
+        const form = document.querySelector('#scheduled-task-form');
+        form.elements.namedItem('name').value = 'Check a price';
+        form.elements.namedItem('url').value = 'http://127.0.0.1:${address.port}/';
+        form.elements.namedItem('prompt').value = 'Check the price on this scheduled page.';
+        const at = new Date(Date.now() + 2000);
+        form.elements.namedItem('firstAt').value = new Date(+at - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 23);
+        // The native picker uses minutes. Call the same handler without waiting a full minute.
+        form.dispatchEvent(new Event('submit', { cancelable: true }));
+      })()`);
+      const before = win.tabs.activeTabId;
+      provider.finish = null;
+      await until(() => provider.finish !== null);
+      assert.equal(win.tabs.activeTabId, before);
+      const request = provider.requests.at(-1) ?? '';
+      assert.ok(request.includes('Check the price on this scheduled page.'));
+      assert.ok(request.includes('Price: $42'));
+      provider.finish!();
+      await until(() => ui.executeJavaScript('document.querySelector("#scheduled-tasks-list").textContent.includes("Finished")'));
+      const [task] = new ScheduledTasks(schedulerDeps).list();
+      assert.equal(task.enabled, false);
+      assert.ok(task.runs[0].chatId && sessions.load(task.runs[0].chatId));
+      assert.equal(win.tabs.activeTabId, before);
+      console.log('PASS a schedule created in the UI checks its own website in the background and saves the result to chat');
+
+      let changes = 0;
+      let approval: { id: string; forceOnce?: boolean } | undefined;
+      scheduledFixtureTool = defineTool({
+        name: 'browser_click', description: 'Fixture website change', risk: 'write', properties: {},
+      }, async () => { changes++; return 'Changed'; });
+      provider.requestScheduledWrite = true;
+      provider.finish = null;
+      approvals.setEmitter(request => { approval = request; });
+      const previous = settings.get();
+      settings.set({ approvalMode: 'full', autoApprove: { safe: true, write: true, dangerous: true } });
+      await ui.executeJavaScript(`window.nabsun.scheduledTasks.save(${JSON.stringify({
+        name: 'Scheduled change', url: `http://127.0.0.1:${address.port}/`, prompt: 'Make a change on the scheduled page.',
+        cadence: 'once', firstAt: Date.now() + 2000,
+      })})`);
+      await until(() => approval !== undefined || changes > 0);
+      assert.equal(changes, 0);
+      assert.equal(approval?.forceOnce, true);
+      approvals.resolve(approval!.id, 'deny');
+      await until(() => provider.finish !== null);
+      provider.finish!();
+      await until(() => ui.executeJavaScript('document.querySelector("#scheduled-tasks-list").textContent.includes("Could not finish")'));
+      const [declined] = new ScheduledTasks(schedulerDeps).list();
+      assert.equal(declined.runs[0].state, 'failed');
+      assert.equal(changes, 0);
+      settings.set({ approvalMode: previous.approvalMode, autoApprove: previous.autoApprove });
+      approvals.setEmitter(request => win.send(CH.agentApprovalRequest, request));
+      scheduledFixtureTool = undefined;
+      console.log('PASS denying a scheduled website change leaves the page alone and the run is marked incomplete');
+
+      const requestsBeforeStop = provider.requests.length;
+      await ui.executeJavaScript(`window.nabsun.scheduledTasks.save(${JSON.stringify({
+        name: 'Slow page', url: `http://127.0.0.1:${address.port}/slow`, prompt: 'Read the scheduled page.',
+        cadence: 'once', firstAt: Date.now() + 2000,
+      })})`);
+      await until(() => slowRequest);
+      const [slow] = new ScheduledTasks(schedulerDeps).list();
+      const stopStarted = performance.now();
+      await ui.executeJavaScript(`window.nabsun.scheduledTasks.stop(${JSON.stringify(slow.id)})`);
+      await until(() => ui.executeJavaScript('document.querySelector("#scheduled-tasks-list").textContent.includes("Stopped or interrupted")'));
+      const stopElapsed = performance.now() - stopStarted;
+      assert.ok(stopElapsed < 2000, `stopping navigation took ${stopElapsed.toFixed(0)} ms`);
+      assert.equal(provider.requests.length, requestsBeforeStop);
+      assert.equal(win.tabs.activeTabId, before);
+      const [stopped] = new ScheduledTasks(schedulerDeps).list();
+      console.log(`PASS stopping an in-flight scheduled navigation releases it in ${stopElapsed.toFixed(0)} ms without contacting the assistant`);
+
+      for (const entry of [task, declined, stopped]) {
+        await ui.executeJavaScript(`window.nabsun.scheduledTasks.remove(${JSON.stringify(entry.id)})`);
+        for (const run of entry.runs) if (run.chatId) sessions.remove(run.chatId);
+      }
+      provider.requests.splice(requestsBeforeSchedules);
+      provider.finish = null;
+      await ui.executeJavaScript('document.querySelector("#view-scheduled-tasks .back-to-chat").click()');
+    } finally {
+      scheduleServer.closeAllConnections();
+      scheduleServer.close();
+    }
+
+    let localCheckRequested = false;
+    let releaseLocalCheck!: () => void;
+    const heldLocalCheck = new Promise<void>(resolve => { releaseLocalCheck = resolve; });
+    ipcMain.removeHandler(CH.localModelStatus);
+    ipcMain.handle(CH.localModelStatus, async () => {
+      localCheckRequested = true;
+      await heldLocalCheck;
+      return localModelDownload.status();
+    });
+    try {
+      const shellUI = win.shell.webContents;
+      win.openWorkspace('settings');
+      await until(() => localCheckRequested);
+      await until(() => shellUI.executeJavaScript('!!document.querySelector("#assistant-provider")'));
+      await shellUI.executeJavaScript(`
+        document.querySelector('[aria-controls="settings-model"]').click();
+        const key = document.querySelector('#settings-model input[type=password]');
+        key.focus();
+        key.value = 'unsaved fixture key';
+        key.setSelectionRange(4, 4);
+        key.dispatchEvent(new Event('input', { bubbles: true }));
+      `);
+      releaseLocalCheck();
+      await delay(100);
+      assert.equal(await shellUI.executeJavaScript(`(() => {
+        const key = document.querySelector('#settings-model input[type=password]');
+        return key.value === 'unsaved fixture key' && key === document.activeElement && key.selectionStart === 4;
+      })()`), true);
+      await shellUI.executeJavaScript('document.querySelector("#workspace-close").click()');
+      await until(() => browserTab.view.getVisible());
+      console.log('PASS assistant options load with a stalled local status check and keep the unsaved key and caret when it resolves');
+    } finally {
+      releaseLocalCheck();
+      ipcMain.removeHandler(CH.localModelStatus);
+      ipcMain.handle(CH.localModelStatus, () => localModelDownload.status());
+    }
+
     assert.equal(await win.shell.webContents.executeJavaScript('document.querySelector("#developer-tools-btn") === null'), true, 'everyday toolbar does not expose developer controls');
+    const availablePageWidth = () => Math.round(win.contentBounds.width / browserTab.wc.getZoomFactor());
+    const fullWidth = async () => Math.abs(await browserTab.wc.executeJavaScript('innerWidth') - availablePageWidth()) <= 1;
+    const backgroundThrottling = browserTab.wc.getBackgroundThrottling();
+    const hasInspector = () => {
+      const contents = browserTab.wc.devToolsWebContents;
+      return !!contents && !contents.isDestroyed() && contents.getURL().startsWith('devtools://');
+    };
     await win.shell.webContents.executeJavaScript('window.nabsun.window.pageDevTools("toggle")');
-    await until(() => browserTab.wc.isDevToolsOpened());
+    await until(hasInspector);
     assert.equal(win.shell.webContents.isDevToolsOpened(), false, 'developer shortcut targets the page, not browser UI');
-    await until(async () => await browserTab.wc.executeJavaScript('innerWidth') < pageWidth);
-    await until(() => Boolean(browserTab.wc.devToolsWebContents?.getURL().startsWith('devtools://')));
+    await until(async () => await browserTab.wc.executeJavaScript('innerWidth') < availablePageWidth());
+    const inspector = browserTab.wc.devToolsWebContents!;
+    const dock = win.window.contentView.children.find(view =>
+      'webContents' in view && view.webContents === inspector);
+    assert.ok(dock, 'the DevTools frontend is docked beside the page');
+    const otherTab = win.tabs.create('about:blank');
+    await until(() => !dock.getVisible());
+    assert.equal(otherTab.view.getBounds().width, win.contentBounds.width);
+    win.tabs.close(otherTab.id);
+    win.tabs.activate(browserTab.id);
+    await until(() => dock.getVisible());
     win.tabs.pageDevTools('detach');
-    await until(async()=>browserTab.wc.isDevToolsOpened()&&await browserTab.wc.executeJavaScript('innerWidth')>=pageWidth);
-    win.tabs.pageDevTools('toggle');
-    await until(() => !browserTab.wc.isDevToolsOpened());
+    try {
+      await until(fullWidth);
+    } catch {
+      throw Error(`Detached inspector left the viewport at ${await browserTab.wc.executeJavaScript('innerWidth')}/${availablePageWidth()} (view ${browserTab.view.getBounds().width}px)`);
+    }
+    assert.equal(browserTab.wc.devToolsWebContents, inspector, 'detaching preserves the active inspector session');
+    assert.ok(!win.window.contentView.children.includes(dock));
+    const detached = BaseWindow.getAllWindows().find(window => window.contentView.children.includes(dock));
+    assert.ok(detached, 'the same inspector is visible in its own window');
+    detached.close();
+    await until(() => inspector.isDestroyed() && detached.isDestroyed());
+    await until(fullWidth);
+    assert.equal(browserTab.wc.getBackgroundThrottling(), backgroundThrottling);
+    // Closing detached DevTools may leave focus on the assistant or chrome.
+    win.window.focus();
+    browserTab.wc.focus();
     browserTab.wc.sendInputEvent({ type: 'keyDown', keyCode: 'F12' });
     browserTab.wc.sendInputEvent({ type: 'keyUp', keyCode: 'F12' });
-    await until(() => browserTab.wc.isDevToolsOpened());
+    await until(hasInspector);
+    await until(async () => !(await fullWidth()));
     win.tabs.pageDevTools('toggle');
-    await until(() => !browserTab.wc.isDevToolsOpened());
+    await until(() => !hasInspector());
+    await until(fullWidth);
+    win.window.focus();
+    browserTab.wc.focus();
     browserTab.wc.sendInputEvent({ type: 'keyDown', keyCode: 'I', modifiers: process.platform === 'darwin' ? ['meta', 'alt'] : ['control', 'shift'] });
     browserTab.wc.sendInputEvent({ type: 'keyUp', keyCode: 'I', modifiers: process.platform === 'darwin' ? ['meta', 'alt'] : ['control', 'shift'] });
-    await until(() => browserTab.wc.isDevToolsOpened());
+    await until(hasInspector);
     win.tabs.pageDevTools('toggle');
-    await until(() => !browserTab.wc.isDevToolsOpened());
+    await until(() => !hasInspector());
+    win.tabs.inspectPageElement(browserTab, 10, 10);
+    await until(hasInspector);
+    await until(async () => !(await fullWidth()));
+    win.tabs.pageDevTools('toggle');
+    await until(() => !hasInspector());
+    await until(fullWidth);
+    const inspectorUrl = 'data:text/html,<title>Inspector fixture</title>';
+    const inspectorTab = win.tabs.create(inspectorUrl);
+    await until(() => inspectorTab.wc.getTitle() === 'Inspector fixture' && !inspectorTab.wc.isLoading());
     win.tabs.pageDevTools('detach');
-    await until(() => browserTab.wc.isDevToolsOpened());
-    win.tabs.pageDevTools('toggle');
-    await until(() => !browserTab.wc.isDevToolsOpened());
-    console.log('PASS page DevTools opens docked, toggles from familiar shortcuts, and supports a separate window');
-    registerInternalProtocol(session.fromPartition('persist:nabsun'), () => ({}));
+    await until(() => !!inspectorTab.wc.devToolsWebContents?.getURL().startsWith('devtools://'));
+    const closingInspector = inspectorTab.wc.devToolsWebContents!;
+    win.tabs.close(inspectorTab.id);
+    await until(() => closingInspector.isDestroyed());
+    win.tabs.activate(browserTab.id);
+    console.log('PASS page DevTools preserves the inspector when detached, restores the viewport, keeps shortcuts and Inspect Element, and closes with its tab');
     await win.assistant.webContents.executeJavaScript('document.querySelector("#settings-btn").click()');
     await until(() => win.shell.webContents.executeJavaScript('!!document.querySelector("#settings-overview")'));
     await until(() => /^nabsun:\/\/settings\/?$/.test(win.tabs.active?.url ?? ''));
@@ -380,6 +746,7 @@ async function main() {
     })()`), true, 'readiness explains missing setup without exposing a provider name');
     win.send(CH.overlayCommand, { command: 'reveal-settings', arg: 'about' });
     await until(() => settingsUI().executeJavaScript('document.querySelector(\'#settings-about\')?.hidden === false'));
+    await until(() => settingsUI().executeJavaScript('document.querySelector("#settings-about .about-icon")?.naturalWidth === 92'));
     assert.equal(await settingsUI().executeJavaScript(`(() => {
       const panel = document.querySelector('#settings-about');
       const nav = document.querySelector('[aria-controls="settings-about"]');
@@ -462,6 +829,21 @@ async function main() {
       bookmark.click();
       return rearmed && button.textContent === 'Clear now';
     })()`), true, 'changing categories requires fresh confirmation before clearing data');
+    const desk = win.tabs.create('nabsun://desk?view=notes', { background: true });
+    await until(() => desk.wc.getURL().includes('view=notes') && !desk.wc.isLoading());
+    await desk.wc.executeJavaScript(`(() => {
+      localStorage.setItem('nabsun.scratchpad', 'Keep this note');
+      localStorage.setItem('nabsun.todo', JSON.stringify([{ id:'fixture', text:'Keep this task', done:false }]));
+    })()`);
+    const cookieUrl = 'https://example.test/';
+    await desk.wc.session.cookies.set({ url: cookieUrl, name: 'clear-fixture', value: 'yes' });
+    await settingsUI().executeJavaScript('window.nabsun.data.clear({cookies:true})');
+    assert.equal((await desk.wc.session.cookies.get({ url: cookieUrl, name: 'clear-fixture' })).length, 0);
+    await desk.wc.loadURL('nabsun://desk?view=notes');
+    assert.equal(await desk.wc.executeJavaScript(`document.querySelector('#notes').value === 'Keep this note' &&
+      JSON.parse(localStorage.getItem('nabsun.todo'))[0].text === 'Keep this task'`), true);
+    win.tabs.close(desk.id);
+    console.log('PASS clearing website data keeps offline notes and tasks');
     win.closeWorkspace();
     await until(() => settingsUI().executeJavaScript('document.querySelector("#workspace").hidden'));
     await win.assistant.webContents.executeJavaScript('document.querySelector("#assistants-btn").click()');

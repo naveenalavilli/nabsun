@@ -734,8 +734,8 @@ export abstract class CliProvider implements Provider {
         if (!line.trim()) continue;
         try {
           push(this.handleLine(line));
-        } catch (err) {
-          console.error(`[${this.id}] failed to handle line:`, err);
+        } catch {
+          console.error(`[${this.id}] could not parse a response event`);
         }
       }
     });

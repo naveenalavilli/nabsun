@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en" data-theme="{{THEME}}" data-appearance="{{APPEARANCE}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Offline Games | Nabsun</title>
+  <style>
+    :root {
+      color-scheme: dark; font: 15px/1.55 "Segoe UI", system-ui, sans-serif;
+      --arcade-bg:#120e20; --arcade-card:#211832; --arcade-border:#4b3b63;
+      --arcade-text:#fff8ff; --arcade-muted:#dfd3ee; --arcade-focus:#f6cf7e;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body {
+      margin: 0; min-height: 100vh; padding: clamp(20px, 5vw, 56px);
+      background: radial-gradient(ellipse at 14% 3%, #422277, transparent 56%),
+        radial-gradient(ellipse at 93% 28%, #182f46, transparent 56%), var(--arcade-bg);
+      color: var(--arcade-text);
+    }
+    main { max-width: 940px; margin: auto; }
+    h1 { font-size: clamp(34px, 7vw, 62px); letter-spacing: -.035em; line-height: 1.1; margin: 20px 0 0; }
+    h2, p { margin: 0 0 10px; }
+    p { color: var(--arcade-muted); }
+    a { color: var(--arcade-focus); }
+    .back { text-decoration: none; font-weight: 650; }
+    .back:hover { text-decoration: underline; }
+    button {
+      font: inherit; font-weight: 650; color: inherit; background: var(--arcade-card);
+      border: 1px solid var(--arcade-border); border-radius: 12px; padding: 10px 14px; cursor: pointer;
+    }
+    button:hover:not(:disabled) { border-color: var(--arcade-focus); }
+    :focus-visible { outline: 2px solid var(--arcade-focus); outline-offset: 3px; }
+    #game {
+      display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); align-items: center;
+      gap: clamp(16px, 4vw, 44px); margin-top: 20px; padding: clamp(16px, 4vw, 34px);
+      border: 1px solid var(--arcade-border); border-radius: 24px; background: #1a1429;
+      box-shadow: 0 18px 45px #09061170;
+    }
+    #game-title { font-size: clamp(24px, 4vw, 33px); line-height:1.1; letter-spacing:-.025em; }
+    #play {
+      min-width: 0; padding: clamp(10px, 3vw, 24px); border: 1px solid var(--arcade-border); border-radius: 18px;
+      background: radial-gradient(ellipse at top, var(--game-glow), var(--game-stage));
+    }
+    .board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; max-width: 390px; margin: 0 auto; }
+    .board button { aspect-ratio: 1.2; min-height: 36px; padding:8px 0; font-size: clamp(16px, 3vw, 24px);
+      color:#f1ddff; border-color:#9875e7; background:linear-gradient(145deg,#6346b6,#392676); }
+    .board button:disabled { cursor: default; opacity: .65; }
+    .board .revealed { background: #e9d9ff; border-color: #8c69bc; color:#452766; opacity:1; }
+    [data-game="pairs"] { --game-tint: #d9b9ff; --game-ink:#35145b; --game-card:#472783; --game-stage:#211543; --game-glow:#422478; }
+    [data-game="snake"] { --game-tint: #a9f3b6; --game-ink:#123c29; --game-card:#185746; --game-stage:#102e28; --game-glow:#20533e; }
+    .choices { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(166px,100%),1fr)); gap:12px; margin-top:22px; }
+    .choices button { display:grid; align-content:start; gap:5px; text-align:left; padding:16px; border-radius:18px;
+      background:linear-gradient(140deg,var(--game-card),#1e1930 112%); font-size:17px; }
+    .choices button[aria-pressed="true"] { border-color:var(--game-tint); box-shadow:inset 0 0 0 1px var(--game-tint); }
+    .choices .card-icon { display:grid; place-items:center; width:38px; height:38px; margin-bottom:5px; border-radius:12px; background:var(--game-tint); color:var(--game-ink); font-size:21px; }
+    .snake-board { display:grid; grid-template-columns:repeat(14,minmax(0,1fr)); gap:2px; width:min(100%,390px); padding:7px; margin:0 auto; border:1px solid var(--arcade-border); border-radius:14px; background:var(--arcade-bg); }
+    .snake-board > span { aspect-ratio:1; border-radius:3px; background:var(--arcade-card); }
+    .snake-board .rock { background:#978aae; }
+    .snake-board .body { background:#60dd89; }
+    .snake-board .head { background:#c2fa87; box-shadow:inset 0 0 0 2px #60dd89; }
+    .snake-board .berry { background:#ff8d7d; border-radius:50%; transform:scale(.72); }
+    .snake-controls, .game-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+    .snake-controls { justify-content:center; margin-top:12px; }
+    #restart, .snake-controls button { background:var(--game-tint); color:var(--game-ink); border-color:var(--game-tint); }
+    #status { min-height: 1.55em; margin-top:16px; }
+    @media (max-width: 650px) { #game { grid-template-columns:minmax(0,1fr); } }
+  </style>
+</head>
+<body>
+  <main>
+    <a class="back" href="nabsun://home">← New Tab</a>
+    <h1>Offline games</h1>
+    <div class="choices" role="group" aria-label="Choose a game">
+      <button data-game="snake"><span class="card-icon" aria-hidden="true">∿</span>Bramble Snake</button>
+      <button data-game="pairs"><span class="card-icon" aria-hidden="true">◈</span>Hidden Pairs</button>
+    </div>
+    <section id="game" aria-labelledby="game-title">
+      <div>
+        <h2 id="game-title"></h2>
+        <p id="help" hidden>Arrow keys or WASD to steer. Space to pause.</p>
+        <p id="status" role="status"></p>
+        <div class="game-actions">
+          <button id="restart" type="button">Start over</button>
+        </div>
+      </div>
+      <div id="play"></div>
+    </section>
+  </main>
+  <script>
+    const play = document.getElementById('play');
+    const status = document.getElementById('status');
+    const choices = [...document.querySelectorAll('[data-game]')];
+    let selected = choices[0].dataset.game;
+    let timer;
+    let stopSnake;
+
+    function shuffle(items) {
+      for (let i = items.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [items[i], items[j]] = [items[j], items[i]];
+      }
+      return items;
+    }
+
+    function board() {
+      const grid = document.createElement('div');
+      grid.className = 'board';
+      play.append(grid);
+      return grid;
+    }
+
+    function tile(grid, label, action) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.addEventListener('click', action);
+      grid.append(button);
+      return button;
+    }
+
+    function pairs() {
+      const icons = [['☀', 'Sun'], ['★', 'Star'], ['◆', 'Diamond'], ['●', 'Circle'], ['▲', 'Triangle'], ['■', 'Square']];
+      const deck = shuffle([...icons, ...icons]);
+      const grid = board();
+      let first;
+      let moves = 0;
+      let remaining = icons.length;
+      let waiting = false;
+      deck.forEach(([symbol, name], index) => {
+        const label = 'Hidden tile ' + (index + 1);
+        const hide = () => {
+          button.textContent = '?';
+          button.setAttribute('aria-label', label);
+          button.classList.remove('revealed');
+        };
+        const button = tile(grid, '?', () => {
+          if (waiting || first?.button === button) return;
+          button.textContent = symbol;
+          button.setAttribute('aria-label', name);
+          button.classList.add('revealed');
+          if (!first) {
+            first = { button, name, hide };
+            status.textContent = name + '. Find its match.';
+            return;
+          }
+          const previous = first;
+          first = undefined;
+          moves++;
+          if (previous.name === name) {
+            previous.button.disabled = button.disabled = true;
+            remaining--;
+            status.textContent = remaining ? 'Match found. ' + remaining + ' pairs left.' : 'All pairs found in ' + moves + ' moves!';
+            grid.querySelector('button:not(:disabled)')?.focus();
+          } else {
+            waiting = true;
+            status.textContent = previous.name + ' and ' + name + ' do not match.';
+            timer = setTimeout(() => { previous.hide(); hide(); waiting = false; }, 950);
+          }
+        });
+        hide();
+      });
+    }
+
+    const directions = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+
+    function brambleSnake() {
+      const size = 14;
+      const rocks = new Set([31, 32, 46, 65, 79, 80, 132, 133, 151, 165]);
+      const directionsByKey = { ArrowRight:0, d:0, ArrowDown:1, s:1, ArrowLeft:2, a:2, ArrowUp:3, w:3 };
+      let snake = [101, 100, 99];
+      let berry = 104;
+      let heading = 0;
+      let queued = 0;
+      let score = 0;
+      let interval;
+      let ended = false;
+      const grid = document.createElement('div');
+      grid.className = 'snake-board';
+      grid.tabIndex = 0;
+      grid.setAttribute('aria-label', 'Bramble Snake playfield');
+      const cells = Array.from({ length:size * size }, () => {
+        const cell = document.createElement('span');
+        cell.setAttribute('aria-hidden', 'true');
+        grid.append(cell);
+        return cell;
+      });
+      const controls = document.createElement('div');
+      controls.className = 'snake-controls';
+      const toggle = tile(controls, 'Start', () => togglePlay());
+      toggle.addEventListener('mousedown', event => event.preventDefault());
+      const points = document.createElement('span');
+      controls.append(points);
+      play.append(grid, controls);
+      const listeners = new AbortController();
+
+      function draw() {
+        cells.forEach((cell, index) => {
+          cell.className = index === snake[0] ? 'head' : snake.includes(index) ? 'body'
+            : rocks.has(index) ? 'rock' : index === berry ? 'berry' : '';
+        });
+        points.textContent = 'Berries: ' + score;
+      }
+      function pause(message) {
+        clearInterval(interval);
+        interval = undefined;
+        toggle.textContent = 'Resume';
+        status.textContent = message;
+      }
+      function finish(message) {
+        pause(message);
+        ended = true;
+        toggle.hidden = true;
+        document.getElementById('restart').focus({ preventScroll: true });
+      }
+      function step() {
+        heading = queued;
+        const [dx, dy] = directions[heading];
+        const x = snake[0] % size + dx;
+        const y = Math.floor(snake[0] / size) + dy;
+        const head = y * size + x;
+        const growing = head === berry;
+        const body = growing ? snake : snake.slice(0, -1);
+        if (x < 0 || y < 0 || x >= size || y >= size || rocks.has(head) || body.includes(head)) {
+          finish('Run over. Berries collected: ' + score + '.');
+          return;
+        }
+        snake = [head, ...body];
+        if (growing) {
+          score++;
+          const open = [...cells.keys()].filter(index => !rocks.has(index) && !snake.includes(index));
+          berry = open.length ? open[Math.floor(Math.random() * open.length)] : -1;
+        }
+        draw();
+        if (berry === -1) finish('Garden cleared! Berries collected: ' + score + '.');
+      }
+      function togglePlay() {
+        if (ended) return;
+        if (interval !== undefined) {
+          pause('Paused.');
+          return;
+        }
+        grid.focus({ preventScroll:true });
+        status.textContent = 'Playing.';
+        toggle.textContent = 'Pause';
+        interval = setInterval(step, 180);
+      }
+      grid.addEventListener('keydown', event => {
+        if (event.altKey || event.ctrlKey || event.metaKey) return;
+        if (event.key === ' ' && !event.repeat) {
+          event.preventDefault();
+          togglePlay();
+          return;
+        }
+        const bearing = directionsByKey[event.key] ?? directionsByKey[event.key.toLowerCase()];
+        if (typeof bearing !== 'number') return;
+        event.preventDefault();
+        if (ended || (heading + 2) % 4 === bearing) return;
+        queued = bearing;
+        if (interval === undefined) togglePlay();
+      });
+      grid.addEventListener('blur', () => {
+        if (interval !== undefined) pause('Paused.');
+      });
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden && interval !== undefined) pause('Paused.');
+      }, { signal:listeners.signal });
+      window.addEventListener('blur', () => {
+        if (interval !== undefined) pause('Paused.');
+      }, { signal:listeners.signal });
+      stopSnake = () => { clearInterval(interval); listeners.abort(); };
+      draw();
+      grid.focus({ preventScroll:true });
+    }
+
+    const games = {
+      snake: ['Bramble Snake', brambleSnake],
+      pairs: ['Hidden Pairs', pairs],
+    };
+    function restart() {
+      clearTimeout(timer);
+      stopSnake?.();
+      stopSnake = undefined;
+      play.replaceChildren();
+      status.textContent = '';
+      const [name, build] = games[selected];
+      document.getElementById('game').dataset.game = selected;
+      document.getElementById('game-title').textContent = name;
+      document.getElementById('help').hidden = selected !== 'snake';
+      choices.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.game === selected)));
+      build();
+    }
+
+    choices.forEach(button => button.addEventListener('click', () => {
+      selected = button.dataset.game;
+      restart();
+    }));
+    document.getElementById('restart').addEventListener('click', restart);
+    restart();
+  </script>
+</body>
+</html>

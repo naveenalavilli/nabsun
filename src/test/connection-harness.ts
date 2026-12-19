@@ -272,17 +272,13 @@ if(args[0] === 'app-server') {
     pass('app shutdown stops a pending sign-out process');
     behavior = 'ok';
     const provider = { binaryPath: fixture, launcher: launcher() };
-    let ticked = false;
-    const timer = setTimeout(() => { ticked = true; }, 20);
-    const listing = listAgentExtensions(
+    const catalogue = await listAgentExtensions(
       { provider: 'codex-cli', baseUrls: { ollama: '' } } as Parameters<typeof listAgentExtensions>[0],
       new Map([['codex-cli', provider]]) as unknown as Parameters<typeof listAgentExtensions>[1],
       { has: () => false } as unknown as Parameters<typeof listAgentExtensions>[2],
     );
-    const catalogue = await listing;
-    clearTimeout(timer);
-    assert(ticked); assert.equal(catalogue.find(a => a.id === 'codex-cli')?.detail, 'Version 1.2.3');
-    pass('version discovery yields to the event loop and preserves catalogue details');
+    assert.equal(catalogue.find(a => a.id === 'codex-cli')?.detail, 'Ready on this device');
+    pass('installed assistant appears in the catalogue without querying its version');
     await reset();
     let selected = '';
     let repairs = 0;

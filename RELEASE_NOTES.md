@@ -11,12 +11,26 @@ are marked accordingly, and their behavior may differ from the current product.
 
 ## Unreleased
 
-## 1.0.13-rc.1 - Release candidate
+## 1.0.14-rc.1 - Release candidate
+
+- Save groups of website tabs as named workspaces and reopen them together.
+- Schedule one-time, hourly, or daily website tasks. Tasks wait for a run already in progress. Review proposed changes and check results in the run history.
+- Open a to-do list, scratchpad, calendar, Pomodoro timer, or offline games from New Tab.
+- Use keyboard shortcuts or a modified mouse-wheel gesture to zoom a webpage. Each tab keeps its own zoom.
+- Keep Assistant choice responsive while account status refreshes. Retry opening a chat after an assistant startup error.
+- Retry opted-in renderer crash reports only when delivery is unconfirmed. Turning reporting off stops delivery immediately.
+- Keep the browser open if its launcher closes the console output.
+
+## 1.0.13 - Prepared for release
 
 - Connect the GitHub account you use for Copilot and use it to run browser tasks through Nabsun’s approval controls.
 - Choose a model from your GitHub Copilot account in Settings or let Copilot choose.
 - Open Settings in its own tab so you can return to the Copilot sign-in code after switching to GitHub.
 - Keep provider and model labels in Assistant choice so the chat stays focused on the conversation.
+
+## 1.0.13-rc.1 - Release candidate
+
+- Previewed GitHub Copilot and the dedicated Settings tab ahead of the stable release.
 
 ## 1.0.12 - Prepared for release
 
