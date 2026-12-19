@@ -257,12 +257,27 @@ async function boot() {
   appWindow = win;
   // Keep the runtime and its IPC handlers alive when the Mac window closes.
   // Dock activation restores the same window instead of booting a second runtime.
-  win.window.on('close', (event) => {
-    if (process.platform === 'darwin' && !quitting) {
+  if (process.platform === 'darwin') {
+    let hideAfterFullscreen = false;
+    win.window.on('close', event => {
+      if (quitting) return;
       event.preventDefault();
-      win.window.hide();
-    }
-  });
+      if (hideAfterFullscreen) return;
+      if (win.window.isFullScreen()) {
+        // macOS removes the dedicated fullscreen Space on exit. Hiding the
+        // window first can leave that Space open with a black screen.
+        hideAfterFullscreen = true;
+        win.window.setFullScreen(false);
+      } else {
+        win.window.hide();
+      }
+    });
+    win.window.on('leave-full-screen', () => {
+      if (!hideAfterFullscreen) return;
+      hideAfterFullscreen = false;
+      if (!quitting && !win.window.isDestroyed()) win.window.hide();
+    });
+  }
 
   approvals.setEmitter((req) => win.send(CH.agentApprovalRequest, req));
   questions.setEmitter((q) => win.send(CH.agentQuestion, q));

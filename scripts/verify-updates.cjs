@@ -160,8 +160,27 @@ async function main() {
       if (!advanced || advanced.open || advanced.querySelectorAll('input').length !== 4) throw Error('Advanced local controls must be preserved but collapsed');
       advanced.querySelector('summary').click();
       if (!advanced.open) throw Error('Advanced controls cannot be opened');
+      const input = advanced.querySelector('input');
+      input.focus();
+      input.value = 'unsaved path';
+      const update = (state, downloadedBytes, extra = {}) => view.updateLocalModelStatus({ state, downloadedBytes, totalBytes: 100, ...extra });
+      update('downloading', 10);
+      const progress = panel.querySelector('progress');
+      const cancel = panel.querySelector('.local-model-settings button');
+      for (let percent = 11; percent < 100; percent++) update('downloading', percent);
+      if (progress.value !== 99 || panel.querySelector('progress') !== progress ||
+          panel.querySelector('.local-model-settings button') !== cancel || document.activeElement !== input ||
+          input.value !== 'unsaved path' || !advanced.open) throw Error('Download progress replaced controls or lost the draft');
+      update('verifying', 100);
+      if (panel.querySelector('progress') !== progress || progress.value !== 100) throw Error('Verifying replaced the progress bar');
+      update('failed', 99, { error: 'Fixture failure' });
+      if (panel.querySelector('progress') || !panel.textContent.includes('Fixture failure') ||
+          !panel.querySelector('.local-model-settings button').textContent.includes('Resume')) throw Error('A failed download cannot be resumed');
+      update('ready', 100, { source: 'managed' });
+      if (!panel.querySelector('.local-model-settings button').textContent.includes('Remove')) throw Error('Downloaded model cannot be removed');
     })()`);
     console.log('PASS advanced local settings remain available behind a closed disclosure');
+    console.log('PASS local download updates preserve controls, focus, and an unsaved draft across progress and status changes');
   } finally { win.destroy(); }
 }
 main().then(() => app.exit(0), error => { console.error(error); app.exit(1); });
