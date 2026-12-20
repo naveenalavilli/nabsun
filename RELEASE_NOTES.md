@@ -11,6 +11,15 @@ are marked accordingly, and their behavior may differ from the current product.
 
 ## Unreleased
 
+## 1.0.14 - Prepared for release
+
+- Save groups of tabs as named workspaces, reopen them together, and use the assistant across those tabs.
+- Schedule one-time, hourly, or daily website tasks. Runs wait their turn, and changes require your approval.
+- Open a to-do list, scratchpad, calendar, Pomodoro timer, and offline games from New Tab.
+- Zoom webpages with keyboard shortcuts, modified scrolling, or a two-finger pinch on supported trackpads and touchscreens.
+- Fix macOS quit and fullscreen close behavior, and keep Assistant choice steady while Local AI downloads.
+- Improve assistant startup recovery and retry opted-in crash reports when delivery is unconfirmed.
+
 ## 1.0.14-rc.4 - Release candidate
 
 - Enable native pinch-to-zoom on webpages for supported trackpads and touchscreens. Keyboard and modified-scroll zoom remain available.
