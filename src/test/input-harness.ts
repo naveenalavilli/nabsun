@@ -14,8 +14,6 @@ import { browserTools } from '../main/ai/tools/browser';
 import type { PageSnapshot } from '../shared/types';
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'nabsun-input-'));
 app.setPath('userData', profile);
-// The virtual Linux desktop has no hardware compositor.
-if (process.platform === 'linux') app.disableHardwareAcceleration();
 process.env.ELECTRON_DISABLE_SECURITY_WARNINGS = 'true';
 async function main() {
   await app.whenReady();

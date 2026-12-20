@@ -106,7 +106,8 @@ jobs:
             wm_pid=$!
             for attempt in {1..50}; do
               if xprop -root _NET_SUPPORTING_WM_CHECK | grep -q 'window id #'; then
-                node scripts/electron-run.mjs "$1" --no-sandbox
+                # The Xvfb desktop has no hardware compositor.
+                node scripts/electron-run.mjs "$1" --no-sandbox --disable-gpu
                 exit
               fi
               sleep 0.1
