@@ -138,6 +138,16 @@
       ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 5px; }
     </style>
     <link rel="stylesheet" href="themes.css" />
+    <style>
+      #panel, #backdrop:not(.palette) #panel {
+        background: var(--glass-surface);
+        box-shadow: var(--glass-depth), 0 16px 42px -8px var(--glass-shadow);
+        backdrop-filter: blur(26px) saturate(1.35);
+      }
+      @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+        #panel, #backdrop:not(.palette) #panel { background: var(--bg-raised); backdrop-filter: none; }
+      }
+    </style>
   </head>
   <body>
     <div id="backdrop">

@@ -11,6 +11,13 @@ are marked accordingly, and their behavior may differ from the current product.
 
 ## Unreleased
 
+## 1.0.15-rc.2 - Release candidate
+
+- Analyze image attachments using compatible models through connected ChatGPT, Claude, and GitHub Copilot accounts. Advanced Local AI settings accept a custom vision model and its image projector.
+- See unread scheduled results from the bell beside New chat. Set a notification condition to keep routine results in the task's history.
+- Zoom the chat with keyboard shortcuts, modified scrolling, or a pinch gesture, and use the new glass treatment with your existing color theme.
+- Preview an Intel Mac build alongside Apple silicon. Both Mac previews require macOS 13 Ventura or later.
+
 ## 1.0.15-rc.1 - Release candidate
 
 - Download the next stable update inside Nabsun. **Update available** starts the Windows installer or Apple silicon Mac DMG download and shows its progress in Downloads.

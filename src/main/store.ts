@@ -103,7 +103,7 @@ export const DEFAULT_SETTINGS: Settings = {
   cliPaths: { 'claude-cli': '', 'codex-cli': '' },
   // Blank paths mean the included engine and managed/legacy weights; 8k holds
   // a page snapshot plus a few turns without asking a low-spec machine for too much RAM.
-  localModel: { serverPath: '', modelPath: '', contextSize: 8192, threads: 0 },
+  localModel: { serverPath: '', modelPath: '', visionProjectorPath: '', contextSize: 8192, threads: 0 },
   homepage: 'nabsun://home',
   browserNetwork:{mode:'system',pacUrl:'',proxy:'',integratedDomains:''},
   searchEngine: 'google',

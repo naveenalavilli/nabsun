@@ -65,6 +65,9 @@
     #restart, .snake-controls button { background:var(--game-tint); color:var(--game-ink); border-color:var(--game-tint); }
     #status { min-height: 1.55em; margin-top:16px; }
     @media (max-width: 650px) { #game { grid-template-columns:minmax(0,1fr); } }
+    #game { background: linear-gradient(145deg, #ffffff14, transparent 62%), #1a1429; }
+    #game, #play, .choices button { box-shadow: inset 0 1px 0 #ffffff24, 0 12px 30px -20px #000c; }
+    .choices button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--game-tint), inset 0 2px 0 #ffffff38; }
   </style>
 </head>
 <body>

@@ -5,6 +5,7 @@ import { CH } from '../shared/ipc';
 import type { HistoryStore } from './history';
 import type { SettingsStore } from './store';
 import { TabManager } from './tabs';
+import { bindWheelZoom } from './viewZoom';
 import { lockUiNavigation } from './uiSecurity';
 
 /** Height of the tab strip plus the toolbar, in CSS pixels. */
@@ -136,8 +137,13 @@ export class AppWindow {
       event.preventDefault();
       this.toggleSidebar(false);
     });
-    this.assistant.webContents.on('before-input-event', (event, input) => {
-      if (input.type !== 'keyDown' || !(input.control || input.meta)) return;
+    const assistantContents = this.assistant.webContents;
+    assistantContents.setZoomMode('isolated');
+    bindWheelZoom(assistantContents, direction => this.zoomAssistant(direction === 'in' ? 0.1 : -0.1),
+      () => this.sidebarOpen && (this.assistantDetached ? this.assistant.isVisible() : this.assistant.view.getVisible()));
+    assistantContents.on('before-input-event', (event, input) => {
+      const modifier = process.platform === 'darwin' ? input.meta : input.control;
+      if (input.type !== 'keyDown' || !modifier || input.alt) return;
       const delta = ['+', '='].includes(input.key) ? 0.1 : input.key === '-' ? -0.1 : null;
       if (delta !== null || input.key === '0') {
         event.preventDefault();

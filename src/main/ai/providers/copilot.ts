@@ -6,6 +6,7 @@ import type { CopilotClient, CreateSessionOptions } from '@microsoft/copilot-sdk
 import type { AccountStatus } from '../../../shared/types';
 import type { AccountRunEvent } from '../../integrations/cliAccounts';
 import type { ModelBlock, Provider, StreamEvent, StreamRequest } from '../provider';
+import { latestUserImages } from '../provider';
 
 export function copilotSignInFailure(reason: string): string {
   switch (reason) {
@@ -322,12 +323,15 @@ export class CopilotProvider implements Provider {
   }
 
   async listModels() { return (await this.modelChoices()).map(model => model.id); }
-  supportsVision() { return false; }
+  supportsVision() { return true; }
 
   async *stream(req: StreamRequest): AsyncGenerator<StreamEvent> {
     const accountId = await this.accountId();
     if (!accountId) throw new Error('GitHub Copilot: Not logged in.');
     const prompt = copilotPrompt(req);
+    const attachments = latestUserImages(req.messages).map(image => ({
+      type: 'blob' as const, data: image.data, mimeType: image.mediaType,
+    }));
     const client = await this.runtime().catch(() => {
       throw new Error('GitHub Copilot could not start on this computer. Try again or choose another assistant.');
     });
@@ -356,8 +360,18 @@ export class CopilotProvider implements Provider {
       try { await session.rpc.account.setActive({ accountId }); }
       catch { throw new Error('GitHub Copilot: Not logged in.'); }
       req.signal.throwIfAborted();
+      if (attachments.length) {
+        const [{ modelId }, { list }] = await Promise.all([session.rpc.model.getCurrent(), session.rpc.model.list()]);
+        req.signal.throwIfAborted();
+        const selected = list.find(model => model && typeof model === 'object' && !Array.isArray(model) && model.id === modelId);
+        const capabilities = selected && typeof selected === 'object' && !Array.isArray(selected) ? selected.capabilities : null;
+        const support = capabilities && typeof capabilities === 'object' && !Array.isArray(capabilities) ? capabilities.supports : null;
+        if (!support || typeof support !== 'object' || Array.isArray(support) || support.vision !== true) {
+          throw Error('This GitHub Copilot model could not confirm image support. Choose a model that supports images in Assistant choice.');
+        }
+      }
       let finished = false;
-      const send = session.sendAndWait({ prompt }, 30 * 60_000).then(response => {
+      const send = session.sendAndWait({ prompt, ...(attachments.length && { attachments }) }, 30 * 60_000).then(response => {
         if (response) onMessage(response);
         return null;
       }, error => ({ error })).finally(() => {

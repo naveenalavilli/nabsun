@@ -86,6 +86,7 @@
               <strong id="sidebar-title">Assistant</strong>
               <div class="grow"></div>
               <button id="new-chat" class="icon-btn" title="New chat" aria-label="New chat"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg></button>
+              <button id="scheduled-task-bell" class="icon-btn" title="Scheduled tasks" aria-label="Scheduled tasks"><svg viewBox="0 0 20 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" d="M7.5 16h5m-9-3c1.5-1 2-2 2-5a4.5 4.5 0 0 1 9 0c0 3 .5 4 2 5z"/></svg><span id="scheduled-task-badge" hidden aria-hidden="true"></span></button>
               <details id="assistant-menu" class="assistant-menu">
                 <summary class="icon-btn" title="Assistant options" aria-label="Assistant options"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="4" cy="10" r="1"/><circle cx="10" cy="10" r="1"/><circle cx="16" cy="10" r="1"/></svg></summary>
                 <div class="assistant-options" aria-label="Assistant options">
@@ -94,7 +95,6 @@
                   <button id="history-btn">Chat history</button>
                   <button id="workflows-btn">Data &amp; workflows</button>
                   <button id="assistant-detach" title="Detach assistant into a separate window">Detach assistant</button>
-                  <div id="assistant-zoom" role="group" aria-label="Assistant text size"><span>Text size</span><button id="assistant-zoom-out" title="Smaller text (Ctrl+-)" aria-label="Smaller text">A&#8722;</button><button id="assistant-zoom-reset" title="Reset text size (Ctrl+0)" aria-label="Reset text size">100%</button><button id="assistant-zoom-in" title="Larger text (Ctrl++)" aria-label="Larger text">A+</button></div>
                   <div class="assistant-menu-divider"></div>
                   <p class="assistant-menu-label">Browser</p>
                   <button id="assistant-extensions">Browser extensions</button>
@@ -240,6 +240,8 @@
                     <label>Name<input name="name" maxlength="80" placeholder="Morning price check" required></label>
                     <label>Website<input name="url" type="url" maxlength="4096" placeholder="https://example.com" required></label>
                     <label>What should Nabsun do?<textarea name="prompt" maxlength="4000" rows="3" placeholder="Check the price and tell me if it’s under $100." required></textarea></label>
+                    <label>Notify me when (optional)<input name="notifyWhen" maxlength="500" placeholder="Rain is expected today"></label>
+                    <p class="muted">Leave blank to get a notification for every result.</p>
                     <label>Repeat<select name="cadence"><option value="once">Once</option><option value="hourly">Every hour</option><option value="daily">Every day</option></select></label>
                     <label>First run (local time)<input name="firstAt" type="datetime-local" required></label>
                     <div class="saved-workspace-actions">

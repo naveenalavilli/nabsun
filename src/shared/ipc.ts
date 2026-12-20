@@ -46,6 +46,7 @@ export const CH = {
   scheduledTaskRemove: 'scheduled-tasks:remove',
   scheduledTaskStop: 'scheduled-tasks:stop',
   scheduledTasksChanged: 'scheduled-tasks:changed',
+  scheduledTaskMarkRead: 'scheduled-tasks:mark-read',
   savedWorkspaceList: 'saved-workspace:list',
   savedWorkspaceCandidates: 'saved-workspace:candidates',
   savedWorkspaceSave: 'saved-workspace:save',
@@ -86,7 +87,6 @@ export const CH = {
   workspace: 'window:workspace',
   pageDevTools: 'window:page-devtools',
   assistantView: 'assistant:view',
-  assistantZoom: 'assistant:zoom',
   assistantDetach: 'assistant:detach',
 
   // find in page
@@ -286,6 +286,7 @@ export interface ShellApi {
   ready(): void;
 
   scheduledTasks: {
+    markRead(id: string, through: number): Promise<void>;
     list(): Promise<ScheduledTask[]>;
     save(input: ScheduledTaskInput, id?: string): Promise<void>;
     setEnabled(id: string, enabled: boolean): Promise<void>;
@@ -325,7 +326,6 @@ export interface ShellApi {
     prefillAssistant(prompt: string): void;
     openWorkspace(name: 'settings' | 'onboarding' | 'workflows' | 'activity' | null, target?: 'approvals' | 'assistant-choice' | 'company-ai' | 'updates'): void;
     openAssistantView(name: string): void;
-    zoomAssistant(delta: number | null): void;
     detachAssistant(detached: boolean): void;
     pageDevTools(action: 'toggle' | 'detach'): void;
     /** Asks the main process to attach the overlay view (omnibox / palette). */

@@ -185,7 +185,8 @@ async function main() {
       const panel = view.modelSection({ provider: 'local', localModel: { serverPath: '', modelPath: '', contextSize: 8192, threads: 0 } });
       root.replaceChildren(panel);
       const advanced = panel.querySelector('.settings-advanced');
-      if (!advanced || advanced.open || advanced.querySelectorAll('input').length !== 4) throw Error('Advanced local controls must be preserved but collapsed');
+      if (!advanced || advanced.open || advanced.querySelectorAll('input').length !== 5 ||
+          !advanced.querySelector('input[placeholder="Optional mmproj GGUF path"]')) throw Error('Advanced local controls must include the optional vision projector and stay collapsed');
       advanced.querySelector('summary').click();
       if (!advanced.open) throw Error('Advanced controls cannot be opened');
       const input = advanced.querySelector('input');

@@ -1,5 +1,8 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import { CH, type ShellApi } from '../shared/ipc';
+import { enableWheelZoom } from './wheelZoom';
+
+if (new URLSearchParams(window.location.search).get('assistant') === '1') enableWheelZoom();
 
 /** Subscribes and returns an unsubscribe function, so views can clean up. */
 function on<T>(channel: string, cb: (payload: T) => void): () => void {
@@ -28,6 +31,7 @@ const api: ShellApi = {
   ready: () => ipcRenderer.send(CH.shellReady),
 
   scheduledTasks: {
+    markRead: (id, through) => ipcRenderer.invoke(CH.scheduledTaskMarkRead, id, through),
     list: () => ipcRenderer.invoke(CH.scheduledTasksList),
     save: (input, id) => ipcRenderer.invoke(CH.scheduledTaskSave, input, id),
     setEnabled: (id, enabled) => ipcRenderer.invoke(CH.scheduledTaskEnable, id, enabled),
@@ -67,7 +71,6 @@ const api: ShellApi = {
     prefillAssistant: prompt => ipcRenderer.send(CH.starterPrompt, prompt),
     openWorkspace: (name, target) => ipcRenderer.send(CH.workspace, name, target),
     openAssistantView: name => ipcRenderer.send(CH.assistantView, name),
-    zoomAssistant: delta => ipcRenderer.send(CH.assistantZoom, delta),
     detachAssistant: detached => ipcRenderer.send(CH.assistantDetach, detached),
     pageDevTools: action => ipcRenderer.send(CH.pageDevTools, action),
     showOverlay: (kind, payload) => ipcRenderer.send(CH.overlayShow, kind, payload),

@@ -21,7 +21,9 @@ Get an available build for your platform from [GitHub Releases](https://github.c
 - **Windows x64:** choose `Nabsun-<version>-x64-setup.exe` to install, or
   `Nabsun-<version>-portable.exe` to run without installing.
 - **Mac with an Apple M-series chip:** choose `Nabsun-<version>-arm64.zip`.
-  There is no Intel Mac installer in the current release.
+  Stable Mac releases ship for Apple silicon. Intel previews are available
+  with release candidates that list an `x64.zip`. Both Mac builds require
+  macOS 13 Ventura or later.
 - **Linux:** no published installer; source builds require manual engine setup.
 
 ### Windows
@@ -109,8 +111,9 @@ Open **Assistant options (⋯)** for **Detach assistant** to move it into a sepa
 window, or **Attach assistant** to bring it back. Your choice is saved. Use the
 header's **Hide assistant** button or close the
 detached window to hide the assistant; reopening preserves your chat and draft.
-Use **Text size** in Assistant options or **Ctrl/Cmd + Plus, Minus, or 0** to enlarge, shrink,
-or reset the assistant text. The zoom level is saved independently of website zoom.
+With the assistant focused, use **Ctrl/Cmd + Plus, Minus, or 0** to zoom or
+reset it. You can also use modified scrolling or pinch on a supported device.
+The assistant’s zoom level is saved independently of website zoom.
 **Stop** cancels active assistant work and browser tool calls, including CLI subprocesses.
 Interactive Codex/Claude CLI chats have a 30-minute default time limit and a
 100-action limit for Nabsun tools; workflows can have shorter explicit budgets.
@@ -162,8 +165,11 @@ revoked, the chat is deleted, or the app closes; Stop cancels the task but keeps
 them for later prompts. They do not grant folder access, upgrade a read-only
 folder, or bypass host policy. See [Security](SECURITY.md).
 
-Attach files or images beside the message box. Image understanding requires a
-vision-capable model. Dictation is temporarily hidden while its reliability is
+Attach files or images beside the message box. Use an image-capable model with
+the ChatGPT, Claude, or GitHub Copilot account connection or a supported API.
+For on-device image analysis, add a compatible vision GGUF and its matching
+image projector under Advanced settings for Local AI, then restart Nabsun.
+The standard Local AI download remains text-only. Dictation is temporarily hidden while its reliability is
 improved; its microphone control cannot start the service from chat.
 
 ### Work with files on your computer
@@ -206,8 +212,10 @@ Open **Scheduled tasks** from Assistant options to schedule a one-time, hourly, 
 assistant task for a website. Nabsun must be open when the task is due. Each run
 uses its own tab and chat. Actions that change the page require your approval.
 Tasks wait for a run already in progress. If you reopen Nabsun within five
-minutes of a scheduled time, the task can still run. Check the run history
-for results or missed runs.
+minutes of a scheduled time, the task can still run. The bell beside New chat
+opens Scheduled tasks, with unread results first. Each task keeps its own dated
+results. Set an optional notification condition, such as “Rain is expected
+today,” to keep routine results in the history without adding a badge.
 
 New Tab has shortcuts to a to-do list with optional deadlines, a scratchpad, a
 calendar for local entries and to-do deadlines, a Pomodoro timer, and two offline
@@ -277,7 +285,8 @@ network or VPN if the endpoint requires it.
 ## Features and controls
 
 - **Settings → Appearance:** Classic, Playful, Blossom, Ocean, Forest, Ember, Slate, Dune, Orchid, or Graphite, with light, dark,
-  or device color mode. Themes change the look, not content or safety settings.
+  or device color mode. Each theme uses the glass finish. Nabsun uses solid surfaces
+  when your system requests reduced transparency or higher contrast.
 - Tabs, bookmarks, history, downloads, session restore, and encrypted saved passwords.
 - Page reading, research, form filling, and browser actions in your existing tabs.
 - Approval prompts for clicks, typing, navigation, and page code by default.
