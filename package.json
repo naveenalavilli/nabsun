@@ -29,6 +29,7 @@
     "dist": "node scripts/check-release-payload.mjs && npm run build && npm run icon && electron-builder",
     "dist:win": "node scripts/check-release-payload.mjs && npm run build && npm run icon && electron-builder --win",
     "dist:win:ci": "node scripts/check-release-payload.mjs && npm run build && npm run icon && electron-builder --win --config electron-builder.ci.yml --publish never",
+    "dist:win:ci:setup": "node scripts/check-release-payload.mjs && npm run build && npm run icon && electron-builder --win nsis --x64 --config electron-builder.ci.yml --publish never",
     "dist:mac": "node scripts/check-release-payload.mjs && npm run build && npm run icon && electron-builder --mac --publish never",
     "dist:linux": "node scripts/check-release-payload.mjs && npm run build && npm run icon && electron-builder --linux",
     "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",

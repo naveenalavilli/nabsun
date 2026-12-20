@@ -17,7 +17,8 @@ test('notes and filenames match the exact prerelease and omit older version entr
   assert.match(release.body,/New chat screen/);
   assert.doesNotMatch(release.body,/Older changes/);
   assert.match(release.body,/unsigned/);
-  assert.equal(release.files.length,4);
+  assert.deepEqual(release.files,['Nabsun-1.0.1-rc.1-x64-setup.exe','Nabsun-1.0.1-rc.1-arm64.zip','SHA256SUMS.txt']);
+  assert.doesNotMatch(release.body,/portable/);
   assert.throws(() => prepareBranchRelease({...spec,notes:'## 1.0.0 - Prior release'}), /RELEASE_NOTES/);
 });
 test('the actual workflow publishes only the verified commit and keeps prereleases away from latest stable', () => {
@@ -30,6 +31,10 @@ test('the actual workflow publishes only the verified commit and keeps prereleas
   assert.match(gate.if,/github.ref == 'refs\/heads\/pre-release'/);
   assert.match(gate.run,/git ls-remote --tags/);
   const publish=steps.find(step=>step.name==='Publish branch prerelease');
+  const build=steps.find(step=>step.name==='Build installers');
+  assert.match(build.run,/if \(\$version -match[^\n]+\n\s+\.\/scripts\/ci-run\.ps1 dist:win:ci:setup/);
+  assert.match(require('../package.json').scripts['dist:win:ci:setup'],/--win nsis --x64/);
+  assert.doesNotMatch(publish.with.files,/portable/);
   assert.equal(publish.with.prerelease,true);
   assert.equal(publish.with.make_latest,false);
   assert.equal(publish.with.target_commitish,'${{ github.sha }}');

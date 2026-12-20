@@ -629,7 +629,13 @@ jobs:
       - name: Build installers
         if: needs.release-status.outputs.production-release != 'true'
         timeout-minutes: 35
-        run: ./scripts/ci-run.ps1 dist:win:ci
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($version -match '^\d+\.\d+\.\d+-') {
+            ./scripts/ci-run.ps1 dist:win:ci:setup
+          } else {
+            ./scripts/ci-run.ps1 dist:win:ci
+          }
       - name: Verify the packaged payload
         if: needs.release-status.outputs.production-release != 'true'
         run: node scripts/check-release-payload.mjs --resources release/win-unpacked/resources
@@ -657,9 +663,13 @@ jobs:
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $installers = @(
             "release/Nabsun-$version-x64-setup.exe",
-            "release/Nabsun-$version-portable.exe",
             "release/Nabsun-$version-arm64.zip"
           )
+          $portable = $null
+          if ($env:PRODUCTION_RELEASE -eq 'true' -or $version -notmatch '^\d+\.\d+\.\d+-') {
+            $portable = "release/Nabsun-$version-portable.exe"
+            $installers += $portable
+          }
           if ($env:PRODUCTION_RELEASE -eq 'true') {
             $installers += "release/Nabsun-$version-arm64.dmg"
           }
@@ -683,6 +693,7 @@ jobs:
             throw 'Production release is missing the verified Windows signing marker.'
           }
           "version=$version" >> $env:GITHUB_OUTPUT
+          if ($portable) { "portable=$portable" >> $env:GITHUB_OUTPUT }
           "mac-signed=$($macSigned.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           "windows-signed=$($windowsSigned.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
       - name: Upload failure diagnostics
@@ -705,7 +716,7 @@ jobs:
           name: nabsun-windows-${{ steps.installers.outputs.version }}-${{ github.run_number }}-${{ github.run_attempt }}
           path: |
             release/Nabsun-${{ steps.installers.outputs.version }}-x64-setup.exe
-            release/Nabsun-${{ steps.installers.outputs.version }}-portable.exe
+            ${{ steps.installers.outputs.portable }}
             release/Nabsun-${{ steps.installers.outputs.version }}-arm64.dmg
             release/Nabsun-${{ steps.installers.outputs.version }}-arm64.zip
             release/SHA256SUMS.txt
@@ -840,7 +851,6 @@ jobs:
           fail_on_unmatched_files: true
           files: |
             release/Nabsun-${{ steps.installers.outputs.version }}-x64-setup.exe
-            release/Nabsun-${{ steps.installers.outputs.version }}-portable.exe
             release/Nabsun-${{ steps.installers.outputs.version }}-arm64.zip
             release/SHA256SUMS.txt
 
