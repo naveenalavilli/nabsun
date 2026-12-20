@@ -11,6 +11,13 @@ async function main() {
   try {
     await win.loadURL('data:text/html,<main></main>');
     await win.webContents.insertCSS(fs.readFileSync(path.join(__dirname, '../src/renderer/shell/styles.css'), 'utf8') + fs.readFileSync(path.join(__dirname, '../src/pages/themes.css'), 'utf8'));
+    win.webContents.debugger.attach();
+    const defaultMedia = [
+      { name: 'prefers-reduced-transparency', value: 'no-preference' },
+      { name: 'prefers-contrast', value: 'no-preference' },
+      { name: 'forced-colors', value: 'none' },
+    ];
+    await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: defaultMedia });
     const results = await win.webContents.executeJavaScript(`(async () => {
       ${bundle.outputFiles[0].text}
       const results = [];
@@ -52,10 +59,9 @@ async function main() {
       return results;
     })()`);
     results.forEach(name => console.log('PASS ' + name));
-    win.webContents.debugger.attach();
     try {
       await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', {
-        features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }],
+        features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }, ...defaultMedia.slice(1)],
       });
       if (!await win.webContents.executeJavaScript(`matchMedia('(prefers-reduced-transparency: reduce)').matches &&
         getComputedStyle(document.querySelector('.composer-box')).backgroundImage === 'none'`)) {
