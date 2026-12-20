@@ -212,7 +212,8 @@ New Tab has shortcuts to a to-do list with optional deadlines, a scratchpad, a
 calendar for local entries and to-do deadlines, a Pomodoro timer, and two offline
 games. The to-do list, notes, and calendar entries are stored in your browser
 profile. Use **Ctrl/Cmd + Plus**, **Minus**, or **0** to zoom a webpage or reset
-its zoom. On Windows, you can also use **Ctrl + scroll**.
+its zoom. On Windows, you can also use **Ctrl + scroll**. Pinch with two
+fingers on a supported trackpad or touchscreen to magnify a webpage.
 
 ## Developer tools
 

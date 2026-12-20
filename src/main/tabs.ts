@@ -427,6 +427,13 @@ export class TabManager extends EventEmitter {
     const update = () => this.emitUpdate();
     // Isolated mode applies zoom without affecting other tabs on the same site.
     wc.setZoomMode('isolated');
+    // Electron disables visual zoom by default. Use Chromium's native pinch
+    // handling for trackpads and touchscreens on platforms that report it.
+    wc.on('dom-ready', () => {
+      void wc.setVisualZoomLevelLimits(1, 3).catch(error => {
+        if (!wc.isDestroyed()) console.warn('[tabs] Could not enable pinch zoom:', error);
+      });
+    });
     let lastWheelZoom = -Infinity;
     const applyWheelZoom = (direction: 'in' | 'out') => {
       if (this.activeId !== tab.id || !this.contentVisible || this.disposed || wc.isDestroyed()) return;

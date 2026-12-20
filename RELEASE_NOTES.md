@@ -11,6 +11,11 @@ are marked accordingly, and their behavior may differ from the current product.
 
 ## Unreleased
 
+## 1.0.14-rc.4 - Release candidate
+
+- Enable native pinch-to-zoom on webpages for supported trackpads and touchscreens. Keyboard and modified-scroll zoom remain available.
+- Includes the fullscreen, macOS shutdown, and Local AI download fixes from the earlier candidates.
+
 ## 1.0.14-rc.3 - Release candidate
 
 - On Mac, exit fullscreen before hiding a closed browser window so its fullscreen space clears.
