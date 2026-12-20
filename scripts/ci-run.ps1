@@ -2,7 +2,7 @@
 param(
   [Parameter(Mandatory = $true, Position = 0)]
   [ValidateSet('typecheck', 'build', 'verify:cli', 'verify:browse', 'verify:page', 'verify:review', 'verify:updates',
-    'verify:agent', 'verify:mcp', 'verify:local', 'fetch:model', 'check:payload', 'dist:win', 'dist:win:ci')]
+    'verify:agent', 'verify:mcp', 'verify:local', 'fetch:model', 'check:payload', 'dist:win', 'dist:win:ci', 'dist:win:ci:setup')]
   [string]$Script,
   [Parameter(ValueFromRemainingArguments = $true)]
   [string[]]$ScriptArguments
