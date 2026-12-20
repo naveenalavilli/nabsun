@@ -64,53 +64,70 @@
       * { box-sizing: border-box; }
       body {
         margin: 0; min-height: 100vh;
-        display: flex; flex-direction: column;
-        align-items: center; justify-content: center;
-        gap: 28px; padding: 40px 24px;
-        background: radial-gradient(1100px 520px at 50% -10%, var(--hero) 0%, var(--bg) 62%);
+        display: grid; grid-template-rows: 1fr auto; align-items: center;
+        padding: clamp(28px, 7vh, 84px) clamp(16px, 5vw, 40px);
+        padding-bottom: 18px;
+        background: radial-gradient(ellipse at 50% 14%, var(--hero), transparent 70%), var(--bg);
         color: var(--text);
-        font: 14px/1.6 "Segoe UI", system-ui, -apple-system, sans-serif;
+        font: 14px/1.55 "Segoe UI", system-ui, -apple-system, sans-serif;
+      }
+      .start {
+        width: min(680px, 100%);
+        min-width: 0;
+        margin-inline: auto;
+        display: grid; gap: 32px;
+      }
+      .brand {
+        display: flex; align-items: center; justify-content: center;
+        gap: 13px;
+      }
+      .sunrise {
+        display: block; flex: none;
+        width: clamp(42px, 9vw, 56px); height: auto;
       }
       h1 {
-        margin: 0; font-size: 30px; font-weight: 650; letter-spacing: -0.02em;
-        color: var(--text);
+        margin: 0; font-size: clamp(34px, 7vw, 52px);
+        font-weight: 700; letter-spacing: -.035em; line-height: 1;
       }
-      .tagline { margin: -18px 0 0; color: var(--text-dim); }
-      form { width: min(620px, 100%); }
+      form {
+        display: flex; align-items: center; gap: 8px;
+        padding: 6px;
+        border: 1px solid var(--border-strong); border-radius: 18px;
+        background: var(--bg-raised);
+        box-shadow: 0 8px 26px var(--shadow);
+      }
+      form:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-tint), 0 8px 26px var(--shadow); }
       input {
-        width: 100%; padding: 15px 20px;
-        border: 1px solid var(--border-strong); border-radius: 999px;
-        background: var(--bg-raised); color: inherit;
+        flex: 1; min-width: 0; padding: 12px 11px;
+        border: 0; border-radius: 11px;
+        background: transparent; color: inherit;
         font: inherit; font-size: 15px;
       }
-      input::placeholder { color: var(--text-faint); }
-      input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-tint); }
-      .cards {
-        display: grid; gap: 12px; width: min(620px, 100%);
-        grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      input::placeholder { color: var(--text-dim); }
+      input:focus { outline: none; }
+      .search-button {
+        flex: none; padding: 10px 15px; border: 1px solid var(--border);
+        border-radius: 11px; background: var(--accent-tint); color: var(--text);
+        font: inherit; font-weight: 650; cursor: pointer;
       }
-      .card {
-        padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px;
+      .search-button:hover { border-color: var(--accent); }
+      .search-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+      .assistant-tip {
+        margin: 0 auto; width: fit-content; max-width: 100%;
+        padding: 10px 15px; border: 1px solid var(--border); border-radius: 12px;
+        background: var(--bg-raised); color: var(--text-dim); text-align: center;
+      }
+      .assistant-tip strong { color: var(--text); }
+      .quick-tools { justify-self: start; display:flex; flex-wrap:wrap; gap:8px; margin-top:24px; }
+      .quick-tools a {
+        display: grid; place-items: center;
+        width: 44px; height: 44px;
+        border: 1px solid var(--border-strong); border-radius: 12px;
         background: var(--bg-raised);
-        transition: border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
       }
-      .card:hover {
-        border-color: var(--accent);
-        box-shadow: 0 6px 18px var(--shadow);
-        transform: translateY(-1px);
-      }
-      .card h2 { margin: 0 0 5px; font-size: 12.5px; color: var(--accent-soft); font-weight: 650; }
-      .card p { margin: 0; color: var(--text-dim); font-size: 12.5px; }
-      kbd {
-        display: inline-block; padding: 1px 6px; margin: 0 1px;
-        border: 1px solid var(--border-strong); border-radius: 4px;
-        background: var(--bg-input); font: inherit; font-size: 11.5px; color: var(--text);
-      }
-      footer { color: var(--text-faint); font-size: 12px; }
-      footer a { color: var(--accent-soft); text-decoration: none; }
-      footer a:hover { text-decoration: underline; }
+      .quick-tools a:hover { border-color: var(--accent); background: var(--accent-tint); }
+      .quick-tools a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-      #top-sites { width: min(620px, 100%); }
       #top-sites[hidden] { display: none; }
       #top-sites h2 {
         margin: 0 0 10px; font-size: 11.5px; font-weight: 650;
@@ -152,44 +169,59 @@
     </style>
   </head>
   <body>
-    <h1>Nabsun</h1>
-    <p class="tagline">A browser for AI.</p>
+    <main class="start">
+      <header class="brand">
+        <img class="sunrise" src="{{BRAND_MARK}}" width="92" height="58" alt="">
+        <h1>Nabsun</h1>
+      </header>
 
-    <form id="search">
-      <input
-        id="q"
-        type="text"
-        placeholder="Search the web…"
-        autocomplete="off"
-        spellcheck="false"
-      />
-    </form>
+      <form id="search" role="search">
+        <input id="q" type="text" aria-label="Search the web or enter an address"
+          placeholder="Search the web or enter an address" autocomplete="off" spellcheck="false" />
+        <button class="search-button" type="submit">Search</button>
+      </form>
 
-    <section id="top-sites" hidden>
-      <h2>Favourites</h2>
-      <div id="tiles"></div>
-    </section>
+      <section id="top-sites" aria-labelledby="top-sites-heading" hidden>
+        <h2 id="top-sites-heading">Quick links</h2>
+        <div id="tiles"></div>
+      </section>
 
-    <div class="cards">
-      <div class="card">
-        <h2>Ask about this page</h2>
-        <p>Open the sidebar with <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>A</kbd> and ask about whatever you are reading.</p>
-      </div>
-      <div class="card">
-        <h2>Hand over a task</h2>
-        <p>“Find the cheapest direct flight and show me the options.” It clicks and types for you, asking before it changes anything.</p>
-      </div>
-      <div class="card">
-        <h2>Command palette</h2>
-        <p><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>P</kbd> for commands, <kbd>Ctrl</kbd><kbd>L</kbd> for the address bar.</p>
-      </div>
-      <div class="card">
-        <h2>Extend it</h2>
-        <p>Add MCP servers or drop a plugin folder in Settings → Integrations.</p>
-      </div>
-    </div>
-
-    <footer>Set your model and API key in Settings → Model. · <a href="https://nabsun.com">nabsun.com</a></footer>
+      <p class="assistant-tip">Open a website and select <strong>Assistant</strong> to fill out a form or compare options across tabs.</p>
+    </main>
+    <nav class="quick-tools" aria-label="Offline tools">
+    <a class="games-launcher" href="nabsun://games" title="Offline games" aria-label="Offline games">
+      <svg viewBox="0 0 24 24" width="27" height="27" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M8 7h8a4 4 0 0 1 4 3l1 5a2 2 0 0 1-3.4 1.7L15 14H9l-2.6 2.7A2 2 0 0 1 3 15l1-5a4 4 0 0 1 4-3Z" fill="#a38be8" stroke="#513180" stroke-width="1.5"/>
+        <path d="M8 9v4m-2-2h4" fill="none" stroke="#35214f" stroke-width="1.5"/>
+        <circle cx="15" cy="10" r="1.25" fill="#ffd166"/>
+        <circle cx="18" cy="12" r="1.25" fill="#a8efd1"/>
+      </svg>
+    </a>
+    <a href="nabsun://desk?view=tasks" title="To-do list" aria-label="To-do list">
+      <svg viewBox="0 0 24 24" width="25" height="25" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="4" y="3" width="16" height="18" rx="4" fill="#a9deb2" stroke="#26563b" stroke-width="1.6"/>
+        <path d="m7 9 1.5 1.5L11 8m2 2h3m-9 5 1.5 1.5L11 14m2 2h3" stroke="#26563b" stroke-width="1.6"/>
+      </svg>
+    </a>
+    <a href="nabsun://desk?view=notes" title="Scratchpad" aria-label="Scratchpad">
+      <svg viewBox="0 0 24 24" width="25" height="25" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="4" y="3" width="16" height="18" rx="4" fill="#ffd490" stroke="#804313" stroke-width="1.6"/>
+        <path d="M8 8h8M8 12h8M8 16h5" stroke="#804313" stroke-width="1.6"/>
+      </svg>
+    </a>
+    <a href="nabsun://desk?view=calendar" title="Calendar" aria-label="Calendar">
+      <svg viewBox="0 0 24 24" width="25" height="25" aria-hidden="true" fill="none" stroke="#224e79" stroke-width="1.6" stroke-linecap="round">
+        <rect x="3" y="5" width="18" height="16" rx="4" fill="#a8d8ff"/>
+        <path d="M7 3v4m10-4v4M3 10h18m-13 5h2m4 0h2m-8 3h2"/>
+      </svg>
+    </a>
+    <a href="nabsun://desk?view=timer" title="Pomodoro timer" aria-label="Pomodoro timer">
+      <svg viewBox="0 0 24 24" width="25" height="25" aria-hidden="true" fill="none" stroke="#78344a" stroke-width="1.6" stroke-linecap="round">
+        <circle cx="12" cy="14" r="7" fill="#ffafbe"/>
+        <path d="M10 3h4m-2 0v4m0 3v4l3 2m3-9 2-2"/>
+      </svg>
+    </a>
+    </nav>
 
     <!-- Substituted by the internal-page handler; this page has no IPC bridge. -->
     <script id="tiles-data" type="application/json">{{TOP_SITES_JSON}}</script>
@@ -249,14 +281,19 @@
 
       // The new tab page is a plain document with no bridge to the browser, so
       // search navigates directly rather than going through the omnibox.
+      const searchUrl = '{{HOME_SEARCH_URL}}';
       document.getElementById('search').addEventListener('submit', (e) => {
         e.preventDefault();
         const q = document.getElementById('q').value.trim();
         if (!q) return;
+        if (/^https?:\/\/\S+$/i.test(q)) {
+          location.href = q;
+          return;
+        }
         const looksLikeUrl = /^[\w-]+(\.[\w-]+)+(:\d+)?(\/.*)?$/.test(q) && !/\s/.test(q);
         location.href = looksLikeUrl
           ? `https://${q}`
-          : `https://duckduckgo.com/?q=${encodeURIComponent(q)}`;
+          : (searchUrl.startsWith('https://') ? searchUrl : 'https://www.google.com/search?q=') + encodeURIComponent(q);
       });
     </script>
   </body>

@@ -11,6 +11,41 @@ are marked accordingly, and their behavior may differ from the current product.
 
 ## Unreleased
 
+## 1.0.14 - Prepared for release
+
+- Save groups of tabs as named workspaces, reopen them together, and use the assistant across those tabs.
+- Schedule one-time, hourly, or daily website tasks. Runs wait their turn, and changes require your approval.
+- Open a to-do list, scratchpad, calendar, Pomodoro timer, and offline games from New Tab.
+- Zoom webpages with keyboard shortcuts, modified scrolling, or a two-finger pinch on supported trackpads and touchscreens.
+- Fix macOS quit and fullscreen close behavior, and keep Assistant choice steady while Local AI downloads.
+- Improve assistant startup recovery and retry opted-in crash reports when delivery is unconfirmed.
+
+## 1.0.14-rc.4 - Release candidate
+
+- Enable native pinch-to-zoom on webpages for supported trackpads and touchscreens. Keyboard and modified-scroll zoom remain available.
+- Includes the fullscreen, macOS shutdown, and Local AI download fixes from the earlier candidates.
+
+## 1.0.14-rc.3 - Release candidate
+
+- On Mac, exit fullscreen before hiding a closed browser window so its fullscreen space clears.
+- Keep Assistant choice steady during a local AI download. Progress updates in place and preserves focus and unsaved settings.
+- Includes the macOS shutdown and quit fixes from rc.2.
+
+## 1.0.14-rc.2 - Release candidate
+
+- Fix a quit path that could block macOS shutdown, restart, or sign-out while Nabsun was open.
+- Safely clean up the browser when the assistant window closes first during quit.
+
+## 1.0.14-rc.1 - Release candidate
+
+- Save groups of website tabs as named workspaces and reopen them together.
+- Schedule one-time, hourly, or daily website tasks. Tasks wait for a run already in progress. Review proposed changes and check results in the run history.
+- Open a to-do list, scratchpad, calendar, Pomodoro timer, or offline games from New Tab.
+- Use keyboard shortcuts or a modified mouse-wheel gesture to zoom a webpage. Each tab keeps its own zoom.
+- Keep Assistant choice responsive while account status refreshes. Retry opening a chat after an assistant startup error.
+- Retry opted-in renderer crash reports only when delivery is unconfirmed. Turning reporting off stops delivery immediately.
+- Keep the browser open if its launcher closes the console output.
+
 ## 1.0.13 - Prepared for release
 
 - Connect the GitHub account you use for Copilot and use it to run browser tasks through Nabsun’s approval controls.

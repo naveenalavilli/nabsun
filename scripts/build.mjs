@@ -88,6 +88,8 @@ const configs = [
   nodeBundle('src/test/browsing-harness.ts', `${out}/test/browsing-harness.js`),
   nodeBundle('src/test/review-harness.ts', `${out}/test/review-harness.js`),
   nodeBundle('src/test/assistant-harness.ts', `${out}/test/assistant-harness.js`),
+  nodeBundle('src/test/scheduled-tasks-harness.ts', `${out}/test/scheduled-tasks-harness.js`),
+  nodeBundle('src/test/crash-reports-harness.ts', `${out}/test/crash-reports-harness.js`),
   // Self-contained so a packaged app can spawn it without node_modules.
   nodeBundle('src/mcp-server/main.ts', `${out}/bin/nabsun-mcp.js`),
   webBundle('src/renderer/shell/main.ts', `${out}/renderer/shell/main.js`),
@@ -143,7 +145,7 @@ async function main() {
 
     // esbuild does not watch non-imported assets, so poll the static tree.
     fs.watch(path.join(root, 'src'), { recursive: true }, (_e, file) => {
-      if (file && /\.(html|css)$/.test(file)) {
+      if (file && /\.(html|css|svg)$/.test(file)) {
         try {
           copyStatic();
           console.log(`[build] copied ${file}`);

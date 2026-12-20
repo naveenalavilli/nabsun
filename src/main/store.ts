@@ -106,7 +106,7 @@ export const DEFAULT_SETTINGS: Settings = {
   localModel: { serverPath: '', modelPath: '', contextSize: 8192, threads: 0 },
   homepage: 'nabsun://home',
   browserNetwork:{mode:'system',pacUrl:'',proxy:'',integratedDomains:''},
-  searchEngine: 'duckduckgo',
+  searchEngine: 'google',
   // Light by default: a browser is mostly other people's pages, and most of the
   // web is white — a dark shell around a white page is a glare sandwich.
   // 'dark' and 'system' are both available in Settings.
@@ -153,6 +153,9 @@ export class SettingsStore {
     // lets the UI ask once about materially new choices without resetting them.
     try {
       const saved = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'settings.json'), 'utf8'));
+      if (saved.searchEngine !== undefined && saved.searchEngine !== 'google' && saved.searchEngine !== 'bing') {
+        this.store.set({ searchEngine: DEFAULT_SETTINGS.searchEngine });
+      }
       if (saved.onboardingCompleted === undefined) this.store.set({ onboardingCompleted: true });
       // Existing users are not presented as having accepted a new agreement.
       // Only genuinely new profiles require the first-use acknowledgement.
@@ -168,6 +171,7 @@ export class SettingsStore {
     return {
       ...DEFAULT_SETTINGS,
       ...s,
+      searchEngine: s.searchEngine === 'bing' ? 'bing' : DEFAULT_SETTINGS.searchEngine,
       models: { ...DEFAULT_SETTINGS.models, ...s.models },
       baseUrls: { ...DEFAULT_SETTINGS.baseUrls, ...s.baseUrls },
       cliPaths: { ...DEFAULT_SETTINGS.cliPaths, ...s.cliPaths },

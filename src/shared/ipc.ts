@@ -29,13 +29,29 @@ import type {
   ProviderStatus,
   PromptQueueState,
   SavedLogin,
+  SavedWorkspace,
+  ScheduledTask,
+  ScheduledTaskInput,
   Settings,
+  TabState,
   ToolSpec,
   WindowState,
 } from './types';
 
 /** Renderer -> main, request/response. */
 export const CH = {
+  scheduledTasksList: 'scheduled-tasks:list',
+  scheduledTaskSave: 'scheduled-tasks:save',
+  scheduledTaskEnable: 'scheduled-tasks:enable',
+  scheduledTaskRemove: 'scheduled-tasks:remove',
+  scheduledTaskStop: 'scheduled-tasks:stop',
+  scheduledTasksChanged: 'scheduled-tasks:changed',
+  savedWorkspaceList: 'saved-workspace:list',
+  savedWorkspaceCandidates: 'saved-workspace:candidates',
+  savedWorkspaceSave: 'saved-workspace:save',
+  savedWorkspaceRename: 'saved-workspace:rename',
+  savedWorkspaceRemove: 'saved-workspace:remove',
+  savedWorkspaceOpen: 'saved-workspace:open',
   activityList:'activity:list',
   activityExport:'activity:export',
   sitePermissionsList:'site-permissions:list',
@@ -269,6 +285,22 @@ export interface ShellApi {
 
   ready(): void;
 
+  scheduledTasks: {
+    list(): Promise<ScheduledTask[]>;
+    save(input: ScheduledTaskInput, id?: string): Promise<void>;
+    setEnabled(id: string, enabled: boolean): Promise<void>;
+    remove(id: string): Promise<void>;
+    stop(id: string): Promise<void>;
+    onChanged(cb: () => void): () => void;
+  };
+  savedWorkspaces: {
+    list(): Promise<SavedWorkspace[]>;
+    candidates(): Promise<TabState[]>;
+    save(name: string, ids: string[]): Promise<SavedWorkspace>;
+    rename(id: string, name: string): Promise<void>;
+    remove(id: string): Promise<void>;
+    open(id: string): Promise<string[]>;
+  };
   tabs: {
     create(url?: string, opts?: { background?: boolean }): Promise<string>;
     close(id: string): void;

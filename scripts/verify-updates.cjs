@@ -108,8 +108,47 @@ async function main() {
       await new Promise(r => setTimeout(r, 0));
       if (root.querySelectorAll('.test-integration').length !== 1 || root.querySelectorAll('.test-advanced').length !== 1) throw Error('Stale settings sections appended');
       if (!root.querySelector('[role=alert]')?.textContent.includes('Could not save') || view.settings.theme !== 'light') throw Error('Settings save failure was hidden');
+      view.modelSection = () => {
+        const section = document.createElement('div');
+        const input = document.createElement('input');
+        input.id = 'fixture-key';
+        input.type = 'password';
+        section.append(input);
+        return section;
+      };
+      view.credentials = [{ id:'local', kind:'local', hasCredentials:true, models:[] }];
+      view.settings.provider = 'local';
+      view.paint();
+      document.querySelector('[aria-controls=settings-model]').click();
+      const draft = document.querySelector('#fixture-key');
+      draft.focus();
+      draft.value = 'unsaved fixture key';
+      draft.dispatchEvent(new Event('input', { bubbles:true }));
+      view.credentialsCheckFailed = true;
+      view.refreshAssistantDetails();
+      if (document.activeElement !== draft || draft.value !== 'unsaved fixture key') throw Error('Credential refresh lost the focused draft');
+      if (!root.querySelector('#settings-overview [role=status]')?.textContent.includes('Could not check')) throw Error('Failed credential check showed a stale readiness result');
     })()`);
-    console.log('PASS failed settings save preserves prior value and ignores stale asynchronous sections');
+    console.log('PASS settings preserves drafts and reports failed credential refreshes');
+    await win.webContents.executeJavaScript(`(async () => {
+      ${settingsUi.outputFiles[0].text}
+      const view = new SettingsUi.SettingsView(() => {});
+      let finishCredentials;
+      window.nabsun.settings.get = async () => ({ provider: 'local' });
+      window.nabsun.settings.credentialStatus = () => new Promise(resolve => { finishCredentials = resolve; });
+      window.nabsun.localModel.status = async () => ({ state: 'ready' });
+      let painted = false;
+      let refreshes = 0;
+      view.paint = () => { painted = true; };
+      view.refreshAssistantDetails = () => { refreshes += 1; };
+      await view.render(false);
+      if (!painted || !finishCredentials || view.credentials !== null) throw Error('Settings waited for the credential probe');
+      const refreshesBeforeCredentials = refreshes;
+      finishCredentials([]);
+      await new Promise(resolve => setTimeout(resolve, 0));
+      if (!Array.isArray(view.credentials) || refreshes <= refreshesBeforeCredentials) throw Error('Settings did not refresh after the probe finished');
+    })()`);
+    console.log('PASS Settings renders before assistant credentials finish loading');
     await win.webContents.executeJavaScript(`(() => {
       ${settingsUi.outputFiles[0].text}
       const root = document.querySelector('#settings-body');
@@ -121,8 +160,27 @@ async function main() {
       if (!advanced || advanced.open || advanced.querySelectorAll('input').length !== 4) throw Error('Advanced local controls must be preserved but collapsed');
       advanced.querySelector('summary').click();
       if (!advanced.open) throw Error('Advanced controls cannot be opened');
+      const input = advanced.querySelector('input');
+      input.focus();
+      input.value = 'unsaved path';
+      const update = (state, downloadedBytes, extra = {}) => view.updateLocalModelStatus({ state, downloadedBytes, totalBytes: 100, ...extra });
+      update('downloading', 10);
+      const progress = panel.querySelector('progress');
+      const cancel = panel.querySelector('.local-model-settings button');
+      for (let percent = 11; percent < 100; percent++) update('downloading', percent);
+      if (progress.value !== 99 || panel.querySelector('progress') !== progress ||
+          panel.querySelector('.local-model-settings button') !== cancel || document.activeElement !== input ||
+          input.value !== 'unsaved path' || !advanced.open) throw Error('Download progress replaced controls or lost the draft');
+      update('verifying', 100);
+      if (panel.querySelector('progress') !== progress || progress.value !== 100) throw Error('Verifying replaced the progress bar');
+      update('failed', 99, { error: 'Fixture failure' });
+      if (panel.querySelector('progress') || !panel.textContent.includes('Fixture failure') ||
+          !panel.querySelector('.local-model-settings button').textContent.includes('Resume')) throw Error('A failed download cannot be resumed');
+      update('ready', 100, { source: 'managed' });
+      if (!panel.querySelector('.local-model-settings button').textContent.includes('Remove')) throw Error('Downloaded model cannot be removed');
     })()`);
     console.log('PASS advanced local settings remain available behind a closed disclosure');
+    console.log('PASS local download updates preserve controls, focus, and an unsaved draft across progress and status changes');
   } finally { win.destroy(); }
 }
 main().then(() => app.exit(0), error => { console.error(error); app.exit(1); });

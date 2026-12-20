@@ -1,0 +1,80 @@
+import { randomUUID } from 'node:crypto';
+import type { SavedWorkspace, TabState } from '../shared/types';
+import { JsonStore } from './store';
+import type { TabManager } from './tabs';
+
+const maxTabs = 30;
+const maxWorkspaces = 100;
+
+function webUrl(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length > 8192) return false;
+  try {
+    const url = new URL(value);
+    return (url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
+function workspaceName(value: unknown): string {
+  const name = typeof value === 'string' ? value.trim() : '';
+  if (!name || name.length > 80) throw new Error('Enter a workspace name of 1–80 characters.');
+  return name;
+}
+
+export class SavedWorkspaces {
+  private readonly store = new JsonStore<{ entries: SavedWorkspace[] }>('saved-workspaces.json', { entries: [] });
+
+  list(): SavedWorkspace[] {
+    const { entries } = this.store.get();
+    return Array.isArray(entries) ? entries.filter(entry =>
+      entry && typeof entry.id === 'string' && typeof entry.name === 'string' &&
+      Array.isArray(entry.pages) && entry.pages.length > 0 && entry.pages.length <= maxTabs &&
+      entry.pages.every(page => page && webUrl(page.url) && typeof page.title === 'string')) : [];
+  }
+
+  candidates(tabs: TabManager): TabState[] {
+    return tabs.states.filter(tab => webUrl(tab.url));
+  }
+
+  save(value: unknown, ids: unknown, tabs: TabManager): SavedWorkspace {
+    const name = workspaceName(value);
+    if (!Array.isArray(ids) || !ids.length || ids.length > maxTabs || ids.some(id => typeof id !== 'string')) {
+      throw new Error('Select between 1 and 30 website tabs.');
+    }
+    const requested = new Set(ids);
+    const selected = this.candidates(tabs).filter(tab => requested.has(tab.id));
+    if (selected.length !== requested.size) throw new Error('Some tabs are no longer available. Refresh the list and try again.');
+    const entries = this.list();
+    if (entries.length >= maxWorkspaces) throw new Error('Remove a saved workspace before adding another.');
+    const pages = selected.map(tab => ({ url: tab.url, title: tab.title.slice(0, 240) }));
+    const entry = { id: randomUUID(), name, pages, activeIndex: Math.max(0, selected.findIndex(tab => tab.id === tabs.active?.id)) };
+    this.store.commit({ entries: [entry, ...entries] });
+    return entry;
+  }
+
+  rename(id: unknown, value: unknown): void {
+    const name = workspaceName(value);
+    const entry = this.get(id);
+    this.store.commit({ entries: this.list().map(item => item.id === entry.id ? { ...item, name } : item) });
+  }
+
+  remove(id: unknown): void {
+    const entry = this.get(id);
+    this.store.commit({ entries: this.list().filter(item => item.id !== entry.id) });
+  }
+
+  open(id: unknown, tabs: TabManager): string[] {
+    const entry = this.get(id);
+    const opened = entry.pages.map(page => tabs.create(page.url, { background: true }).id);
+    const activeIndex = Number.isInteger(entry.activeIndex) ? entry.activeIndex : 0;
+    tabs.activate(opened[activeIndex] ?? opened[0], false);
+    return opened;
+  }
+
+  private get(id: unknown): SavedWorkspace {
+    const entry = this.list().find(item => item.id === id);
+    if (!entry) throw new Error('This workspace is no longer available.');
+    return entry;
+  }
+}

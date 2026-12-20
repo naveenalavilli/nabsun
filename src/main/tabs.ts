@@ -6,6 +6,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { WebContentsView, type BaseWindow, type WebContents, type WebContentsViewConstructorOptions } from 'electron';
 import { requestExternalLink } from './externalLinks';
+import { isDevToolsShortcut, PageDevTools } from './pageDevTools';
 import type { TabState } from '../shared/types';
 import type { HistoryStore } from './history';
 
@@ -45,6 +46,7 @@ export class Tab {
         preload: preloadPath,
         contextIsolation: true,
         nodeIntegration: false,
+        nodeIntegrationInSubFrames: true,
         sandbox: true,
         partition,
         // Pages get the standard web security model; the agent reaches them
@@ -168,10 +170,12 @@ export class TabManager extends EventEmitter {
   private contentVisible = true;
   private bounds = { x: 0, y: 0, width: 800, height: 600 };
   private opts: TabManagerOptions;
+  private readonly inspector: PageDevTools;
 
   constructor(opts: TabManagerOptions) {
     super();
     this.opts = opts;
+    this.inspector = new PageDevTools(opts.window, () => this.layoutActive());
   }
 
   get all(): Tab[] {
@@ -271,6 +275,8 @@ export class TabManager extends EventEmitter {
     const idx = this.tabs.findIndex((t) => t.id === id);
     if (idx === -1) return;
     const [tab] = this.tabs.splice(idx, 1);
+    const contents = tab.liveWc;
+    if (contents) this.inspector.close(contents);
 
     const url = tab.url;
     if (/^https?:/i.test(url)) {
@@ -399,6 +405,7 @@ export class TabManager extends EventEmitter {
   setContentVisible(visible: boolean) {
     this.contentVisible = visible;
     for (const tab of this.tabs) tab.view.setVisible(visible && tab.id === this.activeId);
+    this.layoutActive();
   }
 
   /** Content-area rectangle, in window coordinates. */
@@ -409,8 +416,8 @@ export class TabManager extends EventEmitter {
 
   private layoutActive() {
     const tab = this.active;
-    if (!tab) return;
-    tab.view.setBounds(this.bounds);
+    const bounds = this.inspector.layout(tab?.liveWc ?? null, this.bounds, this.contentVisible);
+    tab?.view.setBounds(bounds);
   }
 
   /* ------------------------------------------------------------- events -- */
@@ -418,13 +425,42 @@ export class TabManager extends EventEmitter {
   private wire(tab: Tab) {
     const wc = tab.wc;
     const update = () => this.emitUpdate();
+    // Isolated mode applies zoom without affecting other tabs on the same site.
+    wc.setZoomMode('isolated');
+    // Electron disables visual zoom by default. Use Chromium's native pinch
+    // handling for trackpads and touchscreens on platforms that report it.
+    wc.on('dom-ready', () => {
+      void wc.setVisualZoomLevelLimits(1, 3).catch(error => {
+        if (!wc.isDestroyed()) console.warn('[tabs] Could not enable pinch zoom:', error);
+      });
+    });
+    let lastWheelZoom = -Infinity;
+    const applyWheelZoom = (direction: 'in' | 'out') => {
+      if (this.activeId !== tab.id || !this.contentVisible || this.disposed || wc.isDestroyed()) return;
+      const now = performance.now();
+      if (now - lastWheelZoom < 105) return;
+      lastWheelZoom = now;
+      this.zoom(tab.id, direction);
+    };
+    wc.on('zoom-changed', (_event, direction) => applyWheelZoom(direction));
+    wc.ipc.on('page:wheel-zoom', (_event, direction: unknown, initialZoom: unknown) => {
+      if (wc.isDestroyed()) return;
+      if ((direction !== 'in' && direction !== 'out') || typeof initialZoom !== 'number' || !Number.isFinite(initialZoom)) return;
+      // The preload covers hosts that do not emit the native wheel event.
+      if (Math.abs(wc.getZoomFactor() - initialZoom) <= 0.001) applyWheelZoom(direction);
+    });
     wc.on('before-input-event', (event, input) => {
-      const standardShortcut = input.key.toLowerCase() === 'i' &&
-        (process.platform === 'darwin' ? input.meta && input.alt : input.control && input.shift);
-      if (input.type === 'keyDown' && (input.key === 'F12' || standardShortcut)) {
+      if (isDevToolsShortcut(input)) {
         event.preventDefault();
-        this.pageDevTools('toggle');
+        if (!input.isAutoRepeat) this.pageDevTools('toggle');
+        return;
       }
+      const zoomModifier = process.platform === 'darwin' ? input.meta : input.control;
+      if (!this.contentVisible || this.activeId !== tab.id || input.type !== 'keyDown' || !zoomModifier || input.alt) return;
+      const direction = input.key === '+' || input.key === '=' ? 'in' : input.key === '-' ? 'out' : input.key === '0' ? 'reset' : null;
+      if (!direction) return;
+      event.preventDefault();
+      this.zoom(tab.id, direction);
     });
 
     wc.on('page-title-updated', (_e, title) => {
@@ -522,35 +558,17 @@ export class TabManager extends EventEmitter {
   }
 
   private disposed = false;
-  private inspectorStates=new WeakMap<WebContents,{desired:'right'|'undocked'|null;mode?:'right'|'undocked';opening:boolean;closing:boolean;timer?:ReturnType<typeof setTimeout>}>();
   /** Chromium's own inspector supplies Elements, Console, Network, Sources, and more. */
   pageDevTools(action: 'toggle' | 'detach' = 'toggle') {
     if (this.disposed || this.opts.window.isDestroyed()) return;
     const wc = this.active?.liveWc;
     if (!wc) return;
-    let state=this.inspectorStates.get(wc);
-    if(!state){
-      state={desired:wc.isDevToolsOpened()?'right':null,opening:false,closing:false};this.inspectorStates.set(wc,state);
-      const current=state;
-      wc.on('devtools-opened',()=>{if(current.timer)clearTimeout(current.timer);current.opening=false;this.driveInspector(wc)});
-      wc.on('devtools-closed',()=>{if(current.timer)clearTimeout(current.timer);current.opening=false;const requested=current.closing;current.closing=false;current.mode=undefined;if(!requested)current.desired=null;this.driveInspector(wc)});
-      wc.once('destroyed',()=>{if(current.timer)clearTimeout(current.timer);this.inspectorStates.delete(wc)});
-    }
-    state.desired=action==='detach'?'undocked':state.desired!==null||wc.isDevToolsOpened()?null:'right';
-    this.driveInspector(wc);
+    this.inspector.show(wc, action);
   }
-  private driveInspector(wc:WebContents){
-    const state=this.inspectorStates.get(wc);if(!state||this.disposed||this.opts.window.isDestroyed()||wc.isDestroyed()||state.opening||state.closing)return;
-    if(wc.isDevToolsOpened()){
-      if(state.desired===null||state.desired!==state.mode){state.closing=true;wc.closeDevTools()}
-      return;
-    }
-    if(state.desired===null)return;
-    state.mode=state.desired;state.opening=true;
-    // Wait for close/open acknowledgements: isDevToolsOpened becomes false
-    // before teardown completes, so opening in the same tick can be discarded.
-    state.timer=setTimeout(()=>{state.opening=false;state.desired=null},5000);state.timer.unref();
-    wc.openDevTools({mode:state.desired,activate:true});
+
+  inspectPageElement(tab: Tab, x: number, y: number) {
+    const target = tab.liveWc;
+    if (target) this.inspector.inspect(target, x, y);
   }
   private updateTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -685,6 +703,7 @@ export class TabManager extends EventEmitter {
 
   destroyAll() {
     this.disposed = true;
+    this.inspector.dispose();
     if (this.updateTimer) clearTimeout(this.updateTimer);
     this.updateTimer = null;
     const tabs = this.tabs;

@@ -339,7 +339,7 @@ async function readCapped(
 export function isSearchResultsUrl(raw: string): boolean {
   try {
     const url = new URL(raw);
-    return (['duckduckgo', 'google', 'bing'] as const).some(engine => {
+    return (['google', 'bing'] as const).some(engine => {
       const search = new URL(searchUrlFor(engine, ''));
       return url.origin === search.origin && url.pathname === search.pathname && url.searchParams.has('q');
     });

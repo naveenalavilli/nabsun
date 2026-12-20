@@ -206,7 +206,6 @@ function scoreMatch(
 
 const SEARCH_URLS: Record<Settings['searchEngine'], string> = {
   google: 'https://www.google.com/search?q=',
-  duckduckgo: 'https://duckduckgo.com/?q=',
   bing: 'https://www.bing.com/search?q=',
 };
 

@@ -1,4 +1,5 @@
 import http from 'node:http';
+import assert from 'node:assert/strict';
 import { AnthropicProvider } from '../main/ai/providers/anthropic';
 import { MemoryStore } from '../main/ai/memory';
 import { memoryTools } from '../main/ai/tools/workspace';
@@ -1348,6 +1349,11 @@ app.whenReady().then(async () => {
       partialBlocks.some((block) => block.type === 'text' && block.text === 'Here is the partial response.'));
     check('a streaming failure preserves its reasoning block too',
       partialBlocks.some((block) => block.type === 'thinking' && block.text === 'The tab is open.'));
+    assert.equal(failAgent.recordedTask(failSession.id).actions.length, 1);
+    sessions.remove(failSession.id);
+    failAgent.forgetRecording(failSession.id);
+    assert.throws(() => failAgent.recordedTask(failSession.id), /Run a task/);
+    console.log('PASS deleting a chat releases its in-memory workflow recording');
 
     // Journalling once per *batch* was not enough: with two calls in a batch,
     // the first committing and the second interrupted, the whole batch — the

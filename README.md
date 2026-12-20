@@ -195,6 +195,26 @@ copy is correct.
 Files are limited to 20 MB for reading/copying and 2 MB for text changes.
 See the [local files guide](https://nabsun.com/local-files) for examples.
 
+## Saved workspaces and offline tools
+
+Use **Saved workspaces** in the Assistant options menu to save website tabs under a
+name and reopen them together later. After opening a workspace, you can ask the
+assistant to compare information across its tabs.
+
+Open **Scheduled tasks** from Assistant options to schedule a one-time, hourly, or daily
+assistant task for a website. Nabsun must be open when the task is due. Each run
+uses its own tab and chat. Actions that change the page require your approval.
+Tasks wait for a run already in progress. If you reopen Nabsun within five
+minutes of a scheduled time, the task can still run. Check the run history
+for results or missed runs.
+
+New Tab has shortcuts to a to-do list with optional deadlines, a scratchpad, a
+calendar for local entries and to-do deadlines, a Pomodoro timer, and two offline
+games. The to-do list, notes, and calendar entries are stored in your browser
+profile. Use **Ctrl/Cmd + Plus**, **Minus**, or **0** to zoom a webpage or reset
+its zoom. On Windows, you can also use **Ctrl + scroll**. Pinch with two
+fingers on a supported trackpad or touchscreen to magnify a webpage.
+
 ## Developer tools
 
 Use **Developer → Toggle Page Developer Tools**, **F12**, or

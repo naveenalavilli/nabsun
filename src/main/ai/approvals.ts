@@ -7,7 +7,7 @@ import {defaultPolicy,integrationPolicy,PolicyDeniedError,type PolicyProvider} f
 
 type Emit = (req: ApprovalRequest) => void;
 export type ApprovalMode='read-only'|'autopilot'|'full-access'|'task'|'site'|'session'|'user'|'denied';
-interface ApprovalMetadata {folderLabel?:string;sessionId?:string;origin?:string;fileName?:string;target?:{role:string;name:string;value?:string;credential?:boolean};crossOriginSubmit?:boolean;onDecision?:(mode:ApprovalMode)=>void}
+interface ApprovalMetadata {folderLabel?:string;sessionId?:string;origin?:string;fileName?:string;target?:{role:string;name:string;value?:string;credential?:boolean};crossOriginSubmit?:boolean;requireReview?:boolean;onDecision?:(mode:ApprovalMode)=>void}
 
 interface Pending {
   resolve: (decision: ApprovalDecision) => void;
@@ -68,13 +68,13 @@ export class ApprovalManager {
     let origin:string|undefined;
     try {const url=new URL(metadata.origin??'');if(['http:','https:'].includes(url.protocol))origin=url.origin}catch{/* Originless actions require individual approval. */}
     const policy=this.checkPolicy(tool,input,origin);
-    if (!policy.requirePrompt && approvalMode(settings) === 'full') return allow('full-access');
+    if (!metadata.requireReview && !policy.requirePrompt && approvalMode(settings) === 'full') return allow('full-access');
     const sessionId = metadata.sessionId;
     const sessionKey = this.sessionKey(tool.name, tool.source);
-    const allowSession = !!sessionId && !policy.requirePrompt;
+    const allowSession = !!sessionId && !policy.requirePrompt && !metadata.requireReview;
     if (allowSession && sessionId && this.sessionGrants.get(sessionId)?.has(sessionKey))
       return allow('session');
-    const mustPrompt=policy.requirePrompt||metadata.crossOriginSubmit||['browser_upload','browser_evaluate'].includes(tool.name)||tool.name==='browser_press_key'&&(/^(?:enter|return)$/i.test(String(input.key))||/[\r\n]/.test(String(input.key)));
+    const mustPrompt=metadata.requireReview||policy.requirePrompt||metadata.crossOriginSubmit||['browser_upload','browser_evaluate'].includes(tool.name)||tool.name==='browser_press_key'&&(/^(?:enter|return)$/i.test(String(input.key))||/[\r\n]/.test(String(input.key)));
     const key=origin?tool.name+'|'+origin:undefined;
     if(!mustPrompt&&key&&this.taskGrants.get(signal)?.has(key))return allow('task');
     if(!mustPrompt&&origin&&settings.siteToolGrants?.some(grant=>grant.tool===tool.name&&grant.origin===origin&&grant.expiresAt>Date.now()))return allow('site');
