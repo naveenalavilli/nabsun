@@ -1,3 +1,4 @@
+import { bindWheelZoom } from './viewZoom';
 import { FrameBridge } from './frameBridge';
 import type { PageSnapshot } from '../shared/types';
 import { EventEmitter } from 'node:events';
@@ -427,28 +428,8 @@ export class TabManager extends EventEmitter {
     const update = () => this.emitUpdate();
     // Isolated mode applies zoom without affecting other tabs on the same site.
     wc.setZoomMode('isolated');
-    // Electron disables visual zoom by default. Use Chromium's native pinch
-    // handling for trackpads and touchscreens on platforms that report it.
-    wc.on('dom-ready', () => {
-      void wc.setVisualZoomLevelLimits(1, 3).catch(error => {
-        if (!wc.isDestroyed()) console.warn('[tabs] Could not enable pinch zoom:', error);
-      });
-    });
-    let lastWheelZoom = -Infinity;
-    const applyWheelZoom = (direction: 'in' | 'out') => {
-      if (this.activeId !== tab.id || !this.contentVisible || this.disposed || wc.isDestroyed()) return;
-      const now = performance.now();
-      if (now - lastWheelZoom < 105) return;
-      lastWheelZoom = now;
-      this.zoom(tab.id, direction);
-    };
-    wc.on('zoom-changed', (_event, direction) => applyWheelZoom(direction));
-    wc.ipc.on('page:wheel-zoom', (_event, direction: unknown, initialZoom: unknown) => {
-      if (wc.isDestroyed()) return;
-      if ((direction !== 'in' && direction !== 'out') || typeof initialZoom !== 'number' || !Number.isFinite(initialZoom)) return;
-      // The preload covers hosts that do not emit the native wheel event.
-      if (Math.abs(wc.getZoomFactor() - initialZoom) <= 0.001) applyWheelZoom(direction);
-    });
+    bindWheelZoom(wc, direction => this.zoom(tab.id, direction),
+      () => this.activeId === tab.id && this.contentVisible && !this.disposed);
     wc.on('before-input-event', (event, input) => {
       if (isDevToolsShortcut(input)) {
         event.preventDefault();

@@ -1,5 +1,32 @@
 /* Shared by browser chrome, address suggestions, and internal pages.
    Color mode and visual style are independent preferences. */
+:root {
+  --glass-edge: light-dark(#fffffff0, #ffffff50);
+  --glass-shadow: light-dark(#211b2042, #00000080);
+  --glass-light: light-dark(#ffffffc9, #ffffff20);
+  --glass-tint: color-mix(in srgb, var(--accent) 22%, transparent);
+  --glass-wash: radial-gradient(ellipse at 90% 3%, var(--glass-tint), transparent 55%),
+    radial-gradient(ellipse at -5% 45%, var(--glass-light), transparent 66%),
+    radial-gradient(ellipse at 75% 107%, var(--glass-tint), transparent 62%);
+  --glass-surface: linear-gradient(120deg, var(--glass-light), transparent 42%, transparent 66%, var(--glass-tint)),
+    color-mix(in srgb, var(--bg-input, var(--bg-raised)) 76%, transparent);
+  --glass-solid: linear-gradient(130deg, var(--glass-light), transparent 55%, var(--glass-tint)), var(--bg-raised);
+  --glass-depth: inset 0 1px 0 var(--glass-edge), inset 0 -1px 0 var(--glass-light),
+    0 10px 28px -14px var(--glass-shadow), 0 2px 5px -3px var(--glass-shadow);
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  :root {
+    --glass-light: transparent;
+    --glass-tint: transparent;
+    --glass-edge: var(--border);
+    --glass-wash: none;
+    --glass-surface: var(--bg-input, var(--bg-raised));
+    --glass-solid: var(--bg-raised);
+    --glass-depth: none;
+  }
+}
+
 :root[data-appearance='playful'] {
   --theme-accent: #6541b5;
   --theme-accent-text: light-dark(#59369f, #d3baff);

@@ -35,6 +35,7 @@ async function main() {
         return channels[0]*.2126 + channels[1]*.7152 + channels[2]*.0722;
       };
       const sample = document.createElement('div'); sample.style.cssText = 'color:var(--text);background:var(--bg)'; document.body.append(sample);
+      const surface = document.createElement('div'); surface.className = 'composer-box'; document.body.append(surface);
       for (const appearance of ['forest','ember','slate','dune','orchid','graphite']) {
         main.querySelector('[data-appearance=' + appearance + ']').click(); await tick();
         check(appearance + ' saves and applies', settings.appearance === appearance && document.documentElement.dataset.appearance === appearance);
@@ -43,6 +44,7 @@ async function main() {
         apply({theme,appearance});
         const style = getComputedStyle(sample), a = luminance(style.color), b = luminance(style.backgroundColor);
         check(appearance + ' ' + theme + ' body text has accessible contrast', (Math.max(a,b)+.05)/(Math.min(a,b)+.05) >= 4.5);
+        check(appearance + ' ' + theme + ' keeps the glass finish', getComputedStyle(surface).backgroundImage.includes('linear-gradient'));
       }
       main.querySelector('[data-appearance=classic]').click(); await tick();
       check('Classic restores original palette', settings.appearance === 'classic' && getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() === '#ff6f42');
@@ -50,6 +52,20 @@ async function main() {
       return results;
     })()`);
     results.forEach(name => console.log('PASS ' + name));
+    win.webContents.debugger.attach();
+    try {
+      await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', {
+        features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }],
+      });
+      if (!await win.webContents.executeJavaScript(`matchMedia('(prefers-reduced-transparency: reduce)').matches &&
+        getComputedStyle(document.querySelector('.composer-box')).backgroundImage === 'none'`)) {
+        throw Error('Reduced transparency must use solid surfaces');
+      }
+      console.log('PASS reduced transparency uses solid surfaces');
+    } finally {
+      await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [] });
+      win.webContents.debugger.detach();
+    }
     for (const colorMode of ['light', 'dark']) {
       nativeTheme.themeSource = colorMode;
       const follows = await win.webContents.executeJavaScript(`(async () => {

@@ -7,6 +7,12 @@ const DAY = 24 * HOUR;
 const MAX_FIRST_DELAY = 366 * DAY;
 const GRACE = 5 * 60_000;
 
+export function scheduledResult(text: string, conditional: boolean) {
+  const answer = text.trim();
+  const marker = conditional ? /(?:^|\n)NABSUN_NOTIFY:[ \t]*(YES|NO|UNKNOWN)$/i.exec(answer) : null;
+  return { text: marker ? answer.slice(0, marker.index).trim() : answer, notify: marker?.[1].toUpperCase() !== 'NO' };
+}
+
 function website(value: unknown): string | null {
   if (typeof value !== 'string' || value.length > 4096) return null;
   try {
@@ -46,18 +52,20 @@ function validate(input: unknown, now: number): ScheduledTaskInput {
   if (typeof firstAt !== 'number' || !Number.isFinite(firstAt) || firstAt <= now || firstAt > now + MAX_FIRST_DELAY) {
     throw Error('Choose a start time in the next year.');
   }
-  return { name, prompt, url, cadence, firstAt };
+  const notifyWhen = typeof data?.notifyWhen === 'string' ? data.notifyWhen.trim() : '';
+  if (notifyWhen.length > 500) throw Error('Keep the notification condition under 500 characters.');
+  return { name, prompt, url, cadence, firstAt, notifyWhen };
 }
 
 export class ScheduledTasks {
   private readonly store = new JsonStore<{ tasks: ScheduledTask[] }>('scheduled-tasks.json', { tasks: [] });
   private ticker?: ReturnType<typeof setInterval>;
   private active?: { id: string; controller: AbortController };
-  private pendingResult?: { id: string; state: ScheduledTaskRun['state'] };
+  private pendingResult?: { id: string; patch: Partial<ScheduledTaskRun> };
   private recentRun?: { since: number; endedAt: number };
 
   constructor(private readonly deps: {
-    run(task: ScheduledTask, signal: AbortSignal, linkChat: (id: string) => void): Promise<boolean>;
+    run(task: ScheduledTask, signal: AbortSignal, linkChat: (id: string) => void): Promise<boolean | { text: string; notify: boolean }>;
     canRun(): boolean;
     changed(): void;
     now?: () => number;
@@ -135,6 +143,13 @@ export class ScheduledTasks {
     if (active && active.id === id) active.controller.abort();
   }
 
+  markRead(id: unknown, through: unknown) {
+    if (typeof through !== 'number' || !Number.isFinite(through)) throw Error('Invalid read timestamp.');
+    const task = this.find(id);
+    if (!task.runs.some(run => run.unread && run.at <= through)) return;
+    this.replace({ ...task, runs: task.runs.map(run => run.unread && run.at <= through ? { ...run, unread: false } : run) });
+  }
+
   async tick() {
     if (this.active) return;
     this.flushResult();
@@ -167,15 +182,20 @@ export class ScheduledTasks {
     this.replace({ ...ready, enabled: nextAt !== null, nextAt, runs: [run, ...ready.runs].slice(0, 10) });
     const controller = new AbortController();
     this.active = { id: ready.id, controller };
-    let finished = false;
+    let outcome: boolean | { text: string; notify: boolean } = false;
     try {
-      finished = await this.deps.run(ready, controller.signal, chatId => this.updateRun(ready.id, { chatId }));
+      outcome = await this.deps.run(ready, controller.signal, chatId => this.updateRun(ready.id, { chatId }));
     } catch (error) {
       if (!controller.signal.aborted) console.error('[scheduled tasks] Run failed:', error);
     } finally {
       this.active = undefined;
       this.recentRun = { since: availableSince, endedAt: this.now() };
-      this.pendingResult = { id: ready.id, state: controller.signal.aborted ? 'interrupted' : finished ? 'finished' : 'failed' };
+      const state = controller.signal.aborted ? 'interrupted' : outcome ? 'finished' : 'failed';
+      this.pendingResult = { id: ready.id, patch: {
+        state,
+        unread: state === 'failed' || (state === 'finished' && (typeof outcome === 'boolean' || outcome.notify)),
+        ...(state === 'finished' && typeof outcome !== 'boolean' && { result: outcome.text.slice(0, 2_000) }),
+      } };
       this.flushResult();
     }
   }
@@ -188,8 +208,8 @@ export class ScheduledTasks {
 
   private flushResult() {
     if (!this.pendingResult) return;
-    const { id, state } = this.pendingResult;
-    this.updateRun(id, { state });
+    const { id, patch } = this.pendingResult;
+    this.updateRun(id, patch);
     this.pendingResult = undefined;
   }
 

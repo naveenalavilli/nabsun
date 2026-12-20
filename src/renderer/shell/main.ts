@@ -711,7 +711,7 @@ const scheduledTasksView = new ScheduledTasksView($('#scheduled-tasks-body'), as
   if (chat.currentSessionId !== id) return false;
   showView('chat');
   return true;
-});
+}, $<HTMLButtonElement>('#scheduled-task-bell'));
 const passwordsView = new PasswordsView();
 const extensionsView = new ExtensionsView();
 const workflowsView = assistantWindow ? null : new WorkflowsView($('#workflows-body'));
@@ -771,7 +771,7 @@ function wireSidebarButtons() {
   const menu = $<HTMLDetailsElement>('#assistant-menu');
   menu.addEventListener('click', event => {
     const button = (event.target as HTMLElement).closest('button');
-    if (button && !button.closest('#assistant-zoom')) menu.open = false;
+    if (button) menu.open = false;
   });
   document.addEventListener('pointerdown', event => {
     if (!menu.contains(event.target as Node)) menu.open = false;
@@ -794,6 +794,7 @@ function wireSidebarButtons() {
     await chat.start();
     showView('chat');
   });
+  $('#scheduled-task-bell').addEventListener('click', () => showView('scheduled-tasks'));
   $('#history-btn').addEventListener('click', () => showView('history'));
   $('#extensions-btn').addEventListener('click', () => showView('extensions'));
   $('#bookmarks-btn').addEventListener('click', () => showView('bookmarks'));
@@ -869,7 +870,6 @@ window.nabsun.onSettingsChanged((next) => {
  * dark whatever it said.
  */
 function applyTheme(theme: Settings['theme']): void {
-  $('#assistant-zoom-reset').textContent = `${Math.round((settings?.assistantZoom ?? 1) * 100)}%`;
   const root = document.documentElement;
   root.dataset.appearance = settings?.appearance ?? 'classic';
   if (theme === 'light' || theme === 'dark') root.dataset.theme = theme;
@@ -1010,9 +1010,6 @@ async function revealSettingsWhenReady(category: string, id: string, focusSelect
 }
 
 async function boot() {
-  $('#assistant-zoom-in').addEventListener('click', () => window.nabsun.window.zoomAssistant(0.1));
-  $('#assistant-zoom-out').addEventListener('click', () => window.nabsun.window.zoomAssistant(-0.1));
-  $('#assistant-zoom-reset').addEventListener('click', () => window.nabsun.window.zoomAssistant(null));
   wireToolbar();
   startUpdateChecks();
   wireFind();

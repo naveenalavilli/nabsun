@@ -19,6 +19,8 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   buildCodexArgs,
+  ClaudeCodeProvider,
+  CodexProvider,
   codexBrowserStartupFailure,
   clearBinCache,
   conversationPrompt,
@@ -28,7 +30,7 @@ import {
   withHostInstructions,
 } from '../main/ai/providers/cli';
 import { inlineCspHash } from '../main/internalPages';
-import type { ModelMessage } from '../main/ai/provider';
+import type { ModelMessage, StreamRequest } from '../main/ai/provider';
 import { CliAccountManager, parseLoginOutput } from '../main/integrations/cliAccounts';
 
 let failures = 0;
@@ -496,10 +498,44 @@ async function checkUnixNodeLaunchers() {
   }
 }
 
+function checkImageInput() {
+  const bridge = { url: 'http://127.0.0.1:1', token: 'test', serverScript: 'fixture.cjs' };
+  const req: StreamRequest = {
+    model: '', system: '', tools: [], maxTokens: 100, thinking: false, signal: new AbortController().signal,
+    messages: [
+      { role: 'user', content: [{ type: 'image', mediaType: 'image/png', data: 'b2xk' }] },
+      { role: 'assistant', content: [{ type: 'text', text: 'Earlier turn.' }] },
+      { role: 'user', content: [{ type: 'image', mediaType: 'image/png', data: 'bmV3' }] },
+    ],
+  };
+  class ClaudeFixture extends ClaudeCodeProvider {
+    input(request: StreamRequest) { return this.stdin(request, 'Describe the image.'); }
+  }
+  class CodexFixture extends CodexProvider {
+    args(request: StreamRequest) { return this.buildArgs(request, bridge); }
+    dispose() { this.cleanup(); }
+  }
+  const claude = new ClaudeFixture(() => bridge, () => '');
+  const data = JSON.parse(claude.input(req));
+  check('Claude sends the current image as a structured input block', data.message.content.length === 2 &&
+    data.message.content[1].source.data === 'bmV3' && data.message.content[1].source.media_type === 'image/png');
+  check('Claude preserves plain stdin on text-only turns', claude.input({ ...req, messages: [] }) === 'Describe the image.');
+  const codex = new CodexFixture(() => bridge, () => '');
+  let file = '';
+  try {
+    const args = codex.args(req);
+    file = path.join(os.tmpdir(), args[args.indexOf('--image') + 1]);
+    check('Codex passes only its own temporary copy of the current attachment',
+      args.filter(arg => arg === '--image').length === 1 && fs.readFileSync(file, 'utf8') === 'new');
+  } finally { codex.dispose(); }
+  check('Codex deletes the temporary image after the turn', !fs.existsSync(file));
+}
+
 async function main() {
   checkLoginParsing();
   checkCodexParsing();
   checkCodexArgs();
+  checkImageInput();
   checkConversationPrompt();
   checkHostInstructions();
   checkInternalPageCspHashing();

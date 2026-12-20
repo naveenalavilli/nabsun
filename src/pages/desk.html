@@ -121,6 +121,14 @@
       .calendar-grid button[data-due] { border-bottom:3px solid Highlight; }
     }
     @media (max-width:440px) { #task-input { flex-basis:100%; } }
+    .panel {
+      background: linear-gradient(150deg, var(--glass-light), transparent 60%),
+        color-mix(in srgb, var(--bg-raised) 88%, var(--tool-tint));
+      box-shadow: var(--glass-depth);
+    }
+    @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+      .panel { background: var(--bg-raised); }
+    }
   </style>
 </head>
 <body>

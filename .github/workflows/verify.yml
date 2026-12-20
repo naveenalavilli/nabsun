@@ -332,12 +332,19 @@ jobs:
 
   # Builds what Mac users actually download. `verify-macos` only proves the app
   # runs there; this produces the artifact and hands it to `package`, which owns
-  # the release. Apple silicon only, and zip rather than dmg: arm64 covers every
-  # Mac sold since 2020, and a zip is simpler to verify and move to Applications.
-  # Add `--x64` and a dmg target here if Intel users ask.
+  # the release. Use native runners so the Electron and local engine binaries
+  # match each archive's processor architecture.
   package-macos:
     if: (github.event_name != 'workflow_dispatch' || !inputs.windows_test_installer) && !inputs.mac_signed_candidate && needs.release-status.outputs.production-release != 'true'
-    runs-on: macos-latest
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-latest
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
     needs: [release-status, verify-macos, verify-connections]
     timeout-minutes: 60
     defaults:
@@ -370,17 +377,19 @@ jobs:
         run: |
           npm run build
           npm run icon
-          npx electron-builder --mac zip --arm64 --config electron-builder.ci.yml --publish never
+          test "$(node -p 'process.arch')" = "${{ matrix.arch }}"
+          npx electron-builder --mac zip --${{ matrix.arch }} --config electron-builder.ci.yml --publish never
       - name: Verify the packaged payload
         run: |
           app_path=$(find release -maxdepth 2 -name Nabsun.app -print -quit)
           test -n "$app_path"
+          test "$(lipo -archs "$app_path/Contents/MacOS/Nabsun")" = "${{ matrix.arch == 'x64' && 'x86_64' || 'arm64' }}"
           node scripts/check-release-payload.mjs --resources "$app_path/Contents/Resources"
       - name: Check the archive
         id: mac
         run: |
           version=$(node -p "require('./package.json').version")
-          archive="release/Nabsun-$version-arm64.zip"
+          archive="release/Nabsun-$version-${{ matrix.arch }}.zip"
           if [ ! -s "$archive" ]; then
             echo "Expected archive missing or empty: $archive" >&2
             ls -la release >&2
@@ -388,10 +397,18 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "archive=$archive" >> "$GITHUB_OUTPUT"
+      - name: Smoke-test the Intel archive
+        if: matrix.arch == 'x64'
+        env:
+          MAC_ARCHIVE: ${{ steps.mac.outputs.archive }}
+        run: |
+          unpacked=$(mktemp -d "$RUNNER_TEMP/nabsun-intel.XXXXXX")
+          ditto -x -k "$MAC_ARCHIVE" "$unpacked"
+          bash scripts/smoke-macos-app.sh "$unpacked/Nabsun.app"
       - name: Upload the macOS archive
         uses: actions/upload-artifact@v4
         with:
-          name: nabsun-macos-${{ steps.mac.outputs.version }}-${{ github.run_number }}-${{ github.run_attempt }}
+          name: nabsun-macos-${{ matrix.arch }}-${{ steps.mac.outputs.version }}-${{ github.run_number }}-${{ github.run_attempt }}
           path: ${{ steps.mac.outputs.archive }}
           if-no-files-found: error
           compression-level: 0
@@ -672,6 +689,9 @@ jobs:
           }
           if ($env:PRODUCTION_RELEASE -eq 'true') {
             $installers += "release/Nabsun-$version-arm64.dmg"
+          } else {
+            $intel = "release/Nabsun-$version-x64.zip"
+            $installers += $intel
           }
           $checksums = foreach ($installer in $installers) {
             if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) {
@@ -694,6 +714,7 @@ jobs:
           }
           "version=$version" >> $env:GITHUB_OUTPUT
           if ($portable) { "portable=$portable" >> $env:GITHUB_OUTPUT }
+          if ($intel) { "intel=$intel" >> $env:GITHUB_OUTPUT }
           "mac-signed=$($macSigned.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           "windows-signed=$($windowsSigned.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
       - name: Upload failure diagnostics
@@ -717,6 +738,7 @@ jobs:
           path: |
             release/Nabsun-${{ steps.installers.outputs.version }}-x64-setup.exe
             ${{ steps.installers.outputs.portable }}
+            ${{ steps.installers.outputs.intel }}
             release/Nabsun-${{ steps.installers.outputs.version }}-arm64.dmg
             release/Nabsun-${{ steps.installers.outputs.version }}-arm64.zip
             release/SHA256SUMS.txt
@@ -852,6 +874,7 @@ jobs:
           files: |
             release/Nabsun-${{ steps.installers.outputs.version }}-x64-setup.exe
             release/Nabsun-${{ steps.installers.outputs.version }}-arm64.zip
+            release/Nabsun-${{ steps.installers.outputs.version }}-x64.zip
             release/SHA256SUMS.txt
 
   windows-test:

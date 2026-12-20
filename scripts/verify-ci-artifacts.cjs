@@ -69,6 +69,7 @@ const ARTIFACTS = [
   'Nabsun-0.0.0-portable.exe',
   // Built on the macOS runner and downloaded into release/ before this step.
   'Nabsun-0.0.0-arm64.zip',
+  'Nabsun-0.0.0-x64.zip',
 ];
 
 test('the workflow generates correct checksums for every artifact it ships', t => {
@@ -90,6 +91,7 @@ test('a missing or empty portable installer fails even if setup exists', t => {
   const dir = fixture(t);
   fs.writeFileSync(path.join(dir, 'release/Nabsun-0.0.0-x64-setup.exe'), 'setup');
   fs.writeFileSync(path.join(dir, 'release/Nabsun-0.0.0-arm64.zip'), 'mac archive');
+  fs.writeFileSync(path.join(dir, 'release/Nabsun-0.0.0-x64.zip'), 'intel archive');
   for (const empty of [false, true]) {
     if (empty) fs.writeFileSync(path.join(dir, 'release/Nabsun-0.0.0-portable.exe'), '');
     const result = runStep(dir, installers);
@@ -108,9 +110,10 @@ test('candidate checksums exclude portable builds even if a stale copy exists', 
   const result = runStep(dir, installers);
   assert.equal(result.status, 0, result.stderr || String(result.error));
   const hashes = fs.readFileSync(path.join(dir, 'release/SHA256SUMS.txt'), 'utf8').trim().split(/\r?\n/);
-  assert.equal(hashes.length, 2);
+  assert.equal(hashes.length, 3);
   assert.ok(hashes.some(line => line.endsWith('-x64-setup.exe')));
   assert.ok(hashes.some(line => line.endsWith('-arm64.zip')));
+  assert.ok(hashes.some(line => line.endsWith('-x64.zip')));
   assert.doesNotMatch(fs.readFileSync(path.join(dir, 'outputs.txt'), 'utf8'), /portable=/);
 });
 

@@ -461,8 +461,6 @@ body.no-bookmarks-bar #bookmarks-bar { display: none; }
 .assistant-window #sidebar { width: 100% !important; flex: 1; min-width: 0; border: 0; }
 .assistant-window #sidebar-head .row, .assistant-window #composer-chips { flex-wrap: wrap; }
 .assistant-window #prompt { min-width: 0; }
-#assistant-zoom { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-bottom: 8px; }
-#assistant-zoom button { padding: 4px 7px; }
 #content-placeholder { flex: 1; min-width: 0; background: var(--bg); }
 
 #sidebar-resizer { flex: 0 0 3px; cursor: col-resize; background: transparent; }
@@ -492,10 +490,6 @@ body.sidebar-closed #sidebar, body.sidebar-closed #sidebar-resizer { display: no
 .assistant-options > button:hover { background:var(--hover); }
 .assistant-menu-label { margin:8px 10px 4px; font-size:10px; color:var(--text-dim); font-weight:650; }
 .assistant-menu-divider { height:1px; margin:8px 2px; background:var(--border); }
-.assistant-options #assistant-zoom { margin:6px 2px; padding:8px; gap:6px; }
-.assistant-options #assistant-zoom > span { flex:1 0 100%; font-size:11px; color:var(--text-dim); margin-bottom:4px; }
-.assistant-options #assistant-zoom button { min-width:34px; min-height:30px; padding:4px 8px; border:1px solid var(--border); border-radius:6px; background:var(--bg-raised); color:var(--text); font:inherit; font-size:11px; cursor:pointer; }
-.assistant-options #assistant-zoom button:hover { border-color:var(--accent); }
 .assistant-options button:focus-visible { outline:2px solid var(--accent-text); outline-offset:1px; }
 #sidebar-title { color: var(--text); }
 .row { display: flex; align-items: center; gap: 8px; }
@@ -1494,3 +1488,47 @@ legend { padding: 0 6px; color: var(--text-dim); font-size: 11px; text-transform
 #update-version { font-size:10px; padding-left:7px; border-left:1px solid currentColor; }
 #update-btn[hidden] { display:none !important; }
 @media(max-width:1000px) { #update-version { display:none; } }
+#scheduled-task-bell { position: relative; }
+#scheduled-task-badge { position: absolute; inset: 0 0 auto auto; min-width: 15px; padding: 0 3px; border-radius: 12px; background: var(--accent-text); color: var(--bg); font-size: 10px; line-height: 15px; text-align: center; }
+.scheduled-task-result { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0; }
+
+/* Glass finish for app-owned surfaces. The native webpage keeps its own canvas. */
+#topchrome {
+  background: radial-gradient(ellipse at 86% -20%, var(--glass-tint), transparent 62%),
+    radial-gradient(ellipse at 8% 0%, #ffffff14, transparent 55%),
+    linear-gradient(160deg, var(--chrome-raised), var(--chrome) 85%);
+}
+#tabstrip, #toolbar { background-color: transparent; }
+#bookmarks-bar { background: linear-gradient(180deg, var(--chrome-raised), var(--chrome)); }
+#omnibox, #new-tab-address, .tab.active {
+  background-image: linear-gradient(155deg, #ffffff25, transparent 47%, #ffffff09);
+  box-shadow: inset 0 1px 0 #ffffff33, inset 0 -1px 0 #0003;
+}
+#omnibox:focus-within, #new-tab-address:focus { box-shadow: 0 0 0 2px var(--ring), inset 0 1px 0 #ffffff20; }
+#sidebar, #workspace { background-image: var(--glass-wash); }
+#sidebar-head, .workspace-top, .settings-rail {
+  background: var(--glass-solid);
+  box-shadow: inset 0 1px 0 var(--glass-edge);
+}
+.settings-category fieldset, .settings-card, .assistant-connection-card,
+.saved-workspace-card, #scheduled-task-editor, #save-workspace, .starter-questions button,
+.welcome-illustration, .assistant-options, .composer-box {
+  background: var(--glass-surface);
+  box-shadow: var(--glass-depth);
+}
+.assistant-connection-card.active, .starter-questions button[aria-pressed=true] {
+  background: linear-gradient(140deg, var(--accent-tint), transparent), var(--glass-surface);
+  background-color: var(--bg-input);
+}
+.composer-box:focus-within {
+  box-shadow: 0 0 0 3px var(--accent-tint), var(--glass-depth);
+}
+.assistant-options { backdrop-filter: blur(24px) saturate(1.35); }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .assistant-options { backdrop-filter: none; }
+  #topchrome, #bookmarks-bar { background: var(--chrome); }
+}
+@media (forced-colors: active) {
+  .assistant-options { backdrop-filter: none; }
+  #sidebar, #workspace, #topchrome, #bookmarks-bar { background-image: none; }
+}

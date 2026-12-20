@@ -115,6 +115,30 @@ async function main() {
     model: '', system: '', tools: [], messages: [], signal: new AbortController().signal,
   })) actionOnlyTurn.push(event);
   assert.deepEqual(actionOnlyTurn, [{ type: 'stop', reason: 'end_turn' }]);
+  let imageOptions;
+  let vision = true;
+  signIn.client = Promise.resolve({
+    ...originalClient,
+    createSession: async () => ({
+      ...fixtureSession,
+      rpc: { ...fixtureSession.rpc, model: {
+        getCurrent: async () => ({ modelId: 'fixture-model' }),
+        list: async () => ({ list: [{ id: 'fixture-model', capabilities: { supports: { vision } } }] }),
+      } },
+      sendAndWait: async options => { imageOptions = options; },
+    }),
+  });
+  const imageRequest = {
+    model: '', system: '', tools: [], messages: [{ role: 'user', content: [{ type: 'image', ...image }] }],
+    signal: new AbortController().signal,
+  };
+  for await (const _event of signIn.stream(imageRequest)) { /* drain turn */ }
+  assert.deepEqual(imageOptions.attachments, [{ type: 'blob', data: image.data, mimeType: image.mediaType }]);
+  assert.doesNotMatch(imageOptions.prompt, /base64/);
+  vision = false;
+  imageOptions = undefined;
+  await assert.rejects(signIn.stream(imageRequest).next(), /could not confirm image support/);
+  assert.equal(imageOptions, undefined);
   let onMessage;
   let finishReply;
   const finalReply = { data: { messageId: 'final', content: 'Done.' } };

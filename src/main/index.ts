@@ -223,6 +223,7 @@ async function boot() {
       serverPath: configured.serverPath.trim() || bundled.serverPath,
       modelPath: configured.modelPath.trim() ||
         (regularFile(bundled.modelPath) ? bundled.modelPath : localModelDownload.providerModelPath()),
+      visionProjectorPath: configured.modelPath.trim() ? configured.visionProjectorPath?.trim() || undefined : undefined,
     };
   };
 

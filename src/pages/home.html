@@ -166,6 +166,12 @@
         font-size: 11.5px; color: var(--text-dim); max-width: 100%;
         overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
       }
+      #search, .assistant-tip, .quick-tools a, .tile {
+        background: var(--glass-surface);
+        box-shadow: var(--glass-depth);
+      }
+      #search:focus-within { box-shadow: 0 0 0 3px var(--accent-tint), var(--glass-depth); }
+      .quick-tools a:hover, .tile:hover { background: linear-gradient(var(--accent-tint), var(--accent-tint)), var(--glass-surface); }
     </style>
   </head>
   <body>

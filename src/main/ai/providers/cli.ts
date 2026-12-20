@@ -6,6 +6,7 @@ import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import type { ProviderId, TokenUsage } from '../../../shared/types';
 import type { ModelMessage, Provider, StreamEvent, StreamRequest } from '../provider';
+import { latestUserImages } from '../provider';
 import { stopProcessTree } from './processTree';
 
 export interface CliBridgeInfo {
@@ -602,6 +603,8 @@ export abstract class CliProvider implements Provider {
 
   protected abstract buildArgs(req: StreamRequest, bridge: CliBridgeInfo): string[];
 
+  protected stdin(_req: StreamRequest, prompt: string): string { return prompt; }
+
   /** Translates one line of the CLI's JSONL output into stream events. */
   protected abstract handleLine(line: string): StreamEvent[];
 
@@ -689,7 +692,7 @@ export abstract class CliProvider implements Provider {
     child.stdin.on('error', () => {
       /* the CLI may exit before we finish writing */
     });
-    child.stdin.end(prompt, 'utf8');
+    child.stdin.end(this.stdin(req, prompt), 'utf8');
 
     // Bridge the callback-style child streams into an async iterator.
     const queue: StreamEvent[] = [];
@@ -821,6 +824,17 @@ export class ClaudeCodeProvider extends CliProvider {
   readonly label = 'Claude Code (CLI)';
   protected readonly binName = 'claude';
 
+  override supportsVision() { return true; }
+
+  protected override stdin(req: StreamRequest, prompt: string) {
+    const images = latestUserImages(req.messages);
+    if (!images.length) return prompt;
+    return JSON.stringify({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [
+      { type: 'text', text: prompt },
+      ...images.map(image => ({ type: 'image', source: { type: 'base64', media_type: image.mediaType, data: image.data } })),
+    ] } }) + '\n';
+  }
+
   private pendingKey: string | null = null;
 
   protected buildArgs(req: StreamRequest, bridge: CliBridgeInfo): string[] {
@@ -864,6 +878,7 @@ export class ClaudeCodeProvider extends CliProvider {
       'mcp__nabsun',
     ];
 
+    if (latestUserImages(req.messages).length) args.push('--input-format', 'stream-json');
     const model = req.model.trim();
     if (model) args.push('--model', model);
 
@@ -925,6 +940,7 @@ export interface CodexArgOptions {
   bridge: CliBridgeInfo;
   /** The Node-capable binary the MCP server is launched with. */
   mcpCommand: string;
+  images?: string[];
 }
 
 /**
@@ -983,6 +999,7 @@ export function buildCodexArgs(opts: CodexArgOptions): string[] {
 
   const model = opts.model.trim();
   if (model) args.push('--model', model);
+  for (const image of opts.images ?? []) args.push('--image', image);
 
   // "-" tells codex to read the instructions from stdin.
   args.push('-');
@@ -1071,6 +1088,16 @@ export function codexBrowserStartupFailure(diagnostics: string): string | null {
 }
 
 export class CodexProvider extends CliProvider {
+  private imageDirectory?: string;
+
+  override supportsVision() { return true; }
+
+  protected override cleanup() {
+    if (!this.imageDirectory) return;
+    try { fs.rmSync(this.imageDirectory, { recursive: true, force: true }); }
+    catch { console.warn('[codex] Could not remove temporary image attachments.'); }
+    this.imageDirectory = undefined;
+  }
   protected override startupFailure(stderr: string): string | null {
     return codexBrowserStartupFailure([stderr, this.lastError ?? ''].join('\n'));
   }
@@ -1094,7 +1121,16 @@ export class CodexProvider extends CliProvider {
     this.lastError = null;
     this.threadId = null;
 
-    return buildCodexArgs({ model: req.model, bridge, mcpCommand: process.execPath });
+    const images = latestUserImages(req.messages);
+    const paths = images.map((image, index) => {
+      const directory = this.imageDirectory ??= fs.mkdtempSync(path.join(os.tmpdir(), 'nabsun-codex-images-'));
+      // The attachment store passes normalized PNGs. Only these per-turn
+      // copies are exposed to Codex, never the user's source file paths.
+      const file = path.join(directory, `image-${index + 1}.png`);
+      fs.writeFileSync(file, Buffer.from(image.data, 'base64'), { flag: 'wx', mode: 0o600 });
+      return path.relative(os.tmpdir(), file);
+    });
+    return buildCodexArgs({ model: req.model, bridge, mcpCommand: process.execPath, images: paths });
   }
 
   protected handleLine(line: string): StreamEvent[] {
