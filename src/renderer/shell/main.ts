@@ -9,7 +9,7 @@ import { SettingsView } from './settings';
 import { OnboardingView } from './onboarding';
 import { SavedWorkspacesView } from './savedWorkspaces';
 import { ScheduledTasksView } from './scheduledTasks';
-import { startUpdateChecks } from './updates';
+import { downloadUpdate, startUpdateChecks } from './updates';
 
 const assistantWindow = new URLSearchParams(location.search).get('assistant') === '1';
 document.documentElement.classList.add(assistantWindow ? 'assistant-window' : 'browser-window');
@@ -373,7 +373,7 @@ function renderDownloads(items: DownloadEntry[]) {
 
     const name = document.createElement('div');
     name.className = 'name';
-    name.textContent = item.filename;
+    name.textContent = item.installer ? 'Nabsun update' : item.filename;
     name.title = item.savePath;
 
     const meta = document.createElement('div');
@@ -383,9 +383,11 @@ function renderDownloads(items: DownloadEntry[]) {
         ? `${formatBytes(item.receivedBytes)} of ${formatBytes(item.totalBytes)}${item.paused ? ' · paused' : ''}`
         : `${formatBytes(item.receivedBytes)}${item.paused ? ' · paused' : ''}`;
     } else if (item.state === 'completed') {
-      meta.textContent = `${formatBytes(item.receivedBytes)} · done`;
+      meta.textContent = item.installer
+        ? window.nabsun.platform === 'darwin' ? 'Open the installer, then drag Nabsun into Applications.' : 'Ready to install. Open the installer and follow the prompts.'
+        : `${formatBytes(item.receivedBytes)} · done`;
     } else {
-      meta.textContent = item.state === 'cancelled' ? 'Cancelled' : 'Interrupted';
+      meta.textContent = item.state === 'cancelled' ? 'Cancelled' : item.installer ? 'The update download didn’t finish.' : 'Interrupted';
     }
 
     row.append(name, meta);
@@ -418,9 +420,12 @@ function renderDownloads(items: DownloadEntry[]) {
       );
     } else if (item.state === 'completed') {
       actions.append(
-        button('Open', () => window.nabsun.downloads.open(item.id)),
+        button(item.installer ? 'Open installer' : 'Open', () => window.nabsun.downloads.open(item.id)),
         button('Show in folder', () => window.nabsun.downloads.reveal(item.id)),
       );
+    }
+    if (item.installer && (item.state === 'cancelled' || item.state === 'interrupted')) {
+      actions.append(button('Try again', () => void downloadUpdate()));
     }
     if (actions.childElementCount) row.append(actions);
 
@@ -972,6 +977,8 @@ window.nabsun.onCommand((command, arg) => {
         void revealSettingsWhenReady('about', 'settings-about');
       } else if (arg === 'feedback') {
         void revealSettingsWhenReady('feedback', 'settings-feedback');
+      } else if (arg === 'updates') {
+        void revealSettingsWhenReady('updates', 'app-update-controls');
       }
       break;
   }

@@ -11,7 +11,7 @@ import { once } from 'node:events';
 import { app, dialog, session, shell } from 'electron';
 import { pathToFileURL } from 'node:url';
 import { uiIpc } from './uiSecurity';
-import { UpdateChecker, RELEASE_PAGE } from './updates';
+import { UpdateChecker } from './updates';
 import { CH } from '../shared/ipc';
 import { approvalMode, approvalSettings, needsUsageAgreement } from '../shared/assistantSettings';
 import type {
@@ -114,7 +114,12 @@ export function registerIpc(deps: IpcDeps): void {
   });
   ipcMain.on(CH.voiceStop,(event,requestId:string)=>voice.stop(event.sender.id,requestId));
   ipcMain.handle(CH.updateCheck, (_event, manual?: boolean) => updates.check(manual === true));
-  ipcMain.handle(CH.updateOpen, () => shell.openExternal(RELEASE_PAGE));
+  ipcMain.handle(CH.updateDownload, async () => {
+    if (!updates.availableInstaller) await updates.check(true);
+    const installer = updates.availableInstaller;
+    if (!installer) throw Error('No update installer is available');
+    await downloads.downloadUpdate(installer);
+  });
 
   /* ---------------------------------------------------------------- tabs */
 
@@ -251,7 +256,7 @@ export function registerIpc(deps: IpcDeps): void {
     if (name === null || name === 'settings' || name === 'onboarding' || name === 'workflows' || name === 'activity') {
       if (name === null) win.closeWorkspace();
       else win.openWorkspace(name);
-      if (name === 'settings' && (target === 'approvals' || target === 'assistant-choice' || target === 'company-ai')) {
+      if (name === 'settings' && (target === 'approvals' || target === 'assistant-choice' || target === 'company-ai' || target === 'updates')) {
         win.send(CH.overlayCommand, { command: 'reveal-settings', arg: target });
       }
     }

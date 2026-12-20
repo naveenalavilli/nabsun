@@ -406,6 +406,7 @@ export interface DownloadEntry {
   startedAt: number;
   completedAt?: number;
   paused: boolean;
+  installer?: boolean;
 }
 
 export interface Bookmark {

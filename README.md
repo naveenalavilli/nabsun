@@ -89,8 +89,9 @@ this form and let me review it before submitting." The video above shows an
 earlier version; current releases also work with approved local folders.
 
 Nabsun checks for new releases at startup and every 24 hours. Click **Update
-available** in the toolbar to download one, or use **Settings > App updates** to
-check manually. Updates require downloading and running the new installer.
+available** in the toolbar to download the installer inside Nabsun. You can
+watch it in Downloads. When it finishes, choose **Open installer** and follow
+the prompts. To check manually, open **Settings > App updates**.
 
 Reopen the setup tour from **Settings → Getting started**. It explains the
 toolbar, gives examples of tasks, and shows how action approvals work.

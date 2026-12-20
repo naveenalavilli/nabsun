@@ -1122,6 +1122,16 @@ app.whenReady().then(async () => {
       entry ? entry.savePath : 'no entry',
     );
     check('the download is named from the server', entry?.filename === 'notes.txt', entry?.filename);
+    const installer = { url: `${origin}/file.txt`, filename: 'Nabsun-test-x64-setup.exe' };
+    const updateStart = downloads.downloadUpdate(installer);
+    check('repeated update clicks join the same pending download', downloads.downloadUpdate(installer) === updateStart);
+    await updateStart;
+    const updateDone = await until(() => downloads.list().some(item => item.installer && item.state === 'completed'), 15_000);
+    const update = downloads.list().find(item => item.installer);
+    check('an update downloads directly with the expected installer filename',
+      updateDone && update?.filename === installer.filename && fs.readFileSync(update.savePath, 'utf8') === 'hello world');
+    await downloads.downloadUpdate(installer);
+    check('opening an already downloaded update reuses the file', downloads.list().filter(item => item.installer).length === 1);
     /* --------------------------------------------- chrome extensions ---- */
 
     const extDir = path.join(__dirname, '..', '..', 'scripts', 'fixtures', 'test-extension');

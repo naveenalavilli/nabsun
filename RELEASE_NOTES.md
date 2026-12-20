@@ -11,6 +11,12 @@ are marked accordingly, and their behavior may differ from the current product.
 
 ## Unreleased
 
+## 1.0.15-rc.1 - Release candidate
+
+- Download the next stable update inside Nabsun. **Update available** starts the Windows installer or Apple silicon Mac DMG download and shows its progress in Downloads.
+- Choose **Open installer** when the download finishes. On Mac, quit Nabsun before replacing the copy in Applications.
+- Retry an interrupted update from Downloads without visiting GitHub.
+
 ## 1.0.14 - Prepared for release
 
 - Save groups of tabs as named workspaces, reopen them together, and use the assistant across those tabs.

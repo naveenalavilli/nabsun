@@ -57,7 +57,7 @@ export const CH = {
   sitePermissionsList:'site-permissions:list',
   sitePermissionsRevoke:'site-permissions:revoke',
   updateCheck: 'updates:check',
-  updateOpen: 'updates:open',
+  updateDownload: 'updates:download',
   // shell lifecycle
   shellReady: 'shell:ready',
   windowState: 'window:state', // main -> renderer push
@@ -273,7 +273,7 @@ export interface ShellApi {
   activity:{list(day?:string):Promise<{days:string[];records:import('./types').ActivityRecord[]}>;export(day:string):Promise<void>};
   sitePermissions:{list():Promise<{origin:string;capability:string;allowed:boolean}[]>;revoke(origin?:string):Promise<void>};
   readonly platform: string;
-  updates: { check(manual?: boolean): Promise<UpdateStatus>; open(): Promise<void> };
+  updates: { check(manual?: boolean): Promise<UpdateStatus>; download(): Promise<void> };
   onWindowState(cb: (state: WindowState) => void): () => void;
   onAgentEvent(cb: (event: AgentEvent) => void): () => void;
   onApprovalRequest(cb: (req: ApprovalRequest) => void): () => void;
@@ -323,7 +323,7 @@ export interface ShellApi {
     toggleSidebar(open?: boolean): void;
     resizeSidebar(width: number): void;
     prefillAssistant(prompt: string): void;
-    openWorkspace(name: 'settings' | 'onboarding' | 'workflows' | 'activity' | null, target?: 'approvals' | 'assistant-choice' | 'company-ai'): void;
+    openWorkspace(name: 'settings' | 'onboarding' | 'workflows' | 'activity' | null, target?: 'approvals' | 'assistant-choice' | 'company-ai' | 'updates'): void;
     openAssistantView(name: string): void;
     zoomAssistant(delta: number | null): void;
     detachAssistant(detached: boolean): void;
