@@ -64,6 +64,9 @@ async function main() {
       if (Date.now() >= focusDeadline) throw new Error('The input test page did not receive keyboard focus.');
       await delay(50);
     }
+    // X11 can report DOM focus before the native view has submitted a frame.
+    // Wait for the compositor before the first trusted pointer gesture.
+    assert.ok(!(await tab.wc.capturePage()).isEmpty(), 'The input test page did not paint.');
     const refs = async () => {
       const snapshot = await tabs.callBridge<PageSnapshot>(
         tab,
