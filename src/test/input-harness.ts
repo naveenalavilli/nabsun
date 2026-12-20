@@ -14,6 +14,8 @@ import { browserTools } from '../main/ai/tools/browser';
 import type { PageSnapshot } from '../shared/types';
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'nabsun-input-'));
 app.setPath('userData', profile);
+// The virtual Linux desktop has no hardware compositor.
+if (process.platform === 'linux') app.disableHardwareAcceleration();
 process.env.ELECTRON_DISABLE_SECURITY_WARNINGS = 'true';
 async function main() {
   await app.whenReady();
@@ -64,9 +66,10 @@ async function main() {
       if (Date.now() >= focusDeadline) throw new Error('The input test page did not receive keyboard focus.');
       await delay(50);
     }
-    // X11 can report DOM focus before the native view has submitted a frame.
-    // Wait for the compositor before the first trusted pointer gesture.
-    assert.ok(!(await tab.wc.capturePage()).isEmpty(), 'The input test page did not paint.');
+    // Let layout paint before the first trusted pointer gesture.
+    await tab.wc.executeJavaScript(
+      'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))',
+    );
     const refs = async () => {
       const snapshot = await tabs.callBridge<PageSnapshot>(
         tab,
