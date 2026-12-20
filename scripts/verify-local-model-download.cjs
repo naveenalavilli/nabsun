@@ -64,7 +64,9 @@ async function main() {
 
   const requests = [];
   const stalledRoot = path.join(root, 'stalled-transfer');
-  const stalled = new LocalModelDownload(stalledRoot, session.defaultSession, () => null, 250, async (_session, headers) => {
+  // Leave time for the Windows CI runner to open the first file before
+  // testing that an idle transfer times out with its partial bytes intact.
+  const stalled = new LocalModelDownload(stalledRoot, session.defaultSession, () => null, 2_000, async (_session, headers) => {
     requests.push(headers);
     const body = requests.length > 1 ? Readable.from([]) : new Readable({
       read() {

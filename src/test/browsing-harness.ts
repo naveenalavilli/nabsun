@@ -981,6 +981,20 @@ app.whenReady().then(async () => {
       delay(2500).then(() => { throw Error('The test page did not acknowledge wheel input'); }),
     ]);
     try {
+      const visualScale = () => tab.wc.executeJavaScript('visualViewport.scale') as Promise<number>;
+      const pinch = (scaleFactor: number) => Promise.race([
+        tab.wc.debugger.sendCommand('Input.synthesizePinchGesture', {
+          x: 200, y: 150, scaleFactor, relativeSpeed: 900, gestureSourceType: 'mouse',
+        }),
+        delay(4000).then(() => { throw Error('The test page did not acknowledge pinch input'); }),
+      ]);
+      await pinch(1.6);
+      const magnified = await visualScale();
+      check('a native pinch magnifies the webpage without changing layout zoom',
+        magnified > 1.2 && Math.abs(tab.wc.getZoomFactor() - wheelScale) < 0.001,
+        `visual scale ${magnified}, layout scale ${tab.wc.getZoomFactor()}`);
+      await pinch(0.5);
+      check('pinching back returns to the original visual scale', Math.abs(await visualScale() - 1) < 0.02);
       await wheel(-120);
       check('an unhandled Ctrl+wheel zooms the page in', await until(() => tab.wc.getZoomFactor() > wheelScale, 2000));
       await delay(150);

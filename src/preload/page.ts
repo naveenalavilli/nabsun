@@ -15,9 +15,16 @@ window.addEventListener('wheel', event => {
   if (pending.length < 32) pending.push(event);
   if (timer !== undefined) return;
   const initialZoom = webFrame.getZoomFactor();
+  const initialVisualScale = window.visualViewport?.scale;
   timer = window.setTimeout(() => {
     timer = undefined;
     const now = performance.now();
+    if (window.visualViewport?.scale !== initialVisualScale) {
+      // Chromium already handled a native pinch. Avoid also changing page zoom.
+      pending = [];
+      distance = 0;
+      return;
+    }
     if (now - lastGesture > 180) distance = 0;
     // Run after website listeners and leave any consumed gesture alone.
     for (const wheel of pending) {
