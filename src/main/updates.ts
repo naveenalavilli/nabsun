@@ -1,7 +1,23 @@
-import type { UpdateStatus } from '../shared/updates';
+import type { UpdateInstaller, UpdateStatus } from '../shared/updates';
 
-export const RELEASE_PAGE = 'https://github.com/naveenalavilli/nabsun/releases/latest';
+const RELEASE_DOWNLOAD = 'https://github.com/naveenalavilli/nabsun/releases/download';
 const ENDPOINT = 'https://api.github.com/repos/naveenalavilli/nabsun/releases/latest';
+
+export function installerSuffix(platform: NodeJS.Platform, arch: string): string | undefined {
+  if (platform === 'win32' && arch === 'x64') return 'x64-setup.exe';
+  if (platform === 'darwin' && arch === 'arm64') return 'arm64.dmg';
+}
+
+function installerFor(tag: string, suffix: string, assets: unknown): UpdateInstaller {
+  if (!/^v\d+\.\d+\.\d+$/.test(tag) || !Array.isArray(assets)) throw Error('Invalid installer release');
+  const filename = `Nabsun-${tag.slice(1)}-${suffix}`;
+  const url = `${RELEASE_DOWNLOAD}/${tag}/${filename}`;
+  if (!assets.some(asset => asset?.name === filename && asset.browser_download_url === url &&
+    asset.state === 'uploaded' && Number.isSafeInteger(asset.size) && asset.size > 0)) {
+    throw Error('No published installer');
+  }
+  return { url, filename };
+}
 
 function version(value: string): number[] | null {
   const match = /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:\+[\da-zA-Z.-]+)?$/.exec(value);
@@ -26,9 +42,15 @@ export class UpdateChecker {
   private pending?: Promise<UpdateStatus>;
   private cached?: UpdateStatus;
   private checkedAt = 0;
+  private installer?: UpdateInstaller;
 
   constructor(private readonly currentVersion: string, private readonly request: typeof fetch = fetch,
-    private readonly now = Date.now, private readonly timeoutMs = 10_000) {}
+    private readonly now = Date.now, private readonly timeoutMs = 10_000,
+    private readonly target = { platform: process.platform, arch: process.arch }) {}
+
+  get availableInstaller(): UpdateInstaller | undefined {
+    return this.installer;
+  }
 
   check(manual = false): Promise<UpdateStatus> {
     if (this.pending) return this.pending;
@@ -55,8 +77,15 @@ export class UpdateChecker {
       if (release.draft !== false || release.prerelease !== false || typeof release.tag_name !== 'string') {
         throw new Error('Invalid stable release');
       }
-      return { ...base, state: isNewerRelease(release.tag_name, this.currentVersion) ? 'available' : 'current',
-        latestVersion: release.tag_name.replace(/^v/, '') };
+      const latestVersion = release.tag_name.replace(/^v/, '');
+      if (!isNewerRelease(release.tag_name, this.currentVersion)) {
+        this.installer = undefined;
+        return { ...base, state: 'current', latestVersion };
+      }
+      const suffix = installerSuffix(this.target.platform, this.target.arch);
+      if (!suffix) return { ...base, state: 'unsupported', latestVersion };
+      this.installer = installerFor(release.tag_name, suffix, release.assets);
+      return { ...base, state: 'available', latestVersion };
     } catch {
       return { ...base, state: 'error' };
     }

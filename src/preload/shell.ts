@@ -14,7 +14,7 @@ const api: ShellApi = {
   platform: process.platform,
   updates: {
     check: manual => ipcRenderer.invoke(CH.updateCheck, manual),
-    open: () => ipcRenderer.invoke(CH.updateOpen),
+    download: () => ipcRenderer.invoke(CH.updateDownload),
   },
   onWindowState: (cb) => on(CH.windowState, cb),
   onAgentEvent: (cb) => on(CH.agentEvent, cb),

@@ -981,20 +981,6 @@ app.whenReady().then(async () => {
       delay(2500).then(() => { throw Error('The test page did not acknowledge wheel input'); }),
     ]);
     try {
-      const visualScale = () => tab.wc.executeJavaScript('visualViewport.scale') as Promise<number>;
-      const pinch = (scaleFactor: number) => Promise.race([
-        tab.wc.debugger.sendCommand('Input.synthesizePinchGesture', {
-          x: 200, y: 150, scaleFactor, relativeSpeed: 900, gestureSourceType: 'mouse',
-        }),
-        delay(4000).then(() => { throw Error('The test page did not acknowledge pinch input'); }),
-      ]);
-      await pinch(1.6);
-      const magnified = await visualScale();
-      check('a native pinch magnifies the webpage without changing layout zoom',
-        magnified > 1.2 && Math.abs(tab.wc.getZoomFactor() - wheelScale) < 0.001,
-        `visual scale ${magnified}, layout scale ${tab.wc.getZoomFactor()}`);
-      await pinch(0.5);
-      check('pinching back returns to the original visual scale', Math.abs(await visualScale() - 1) < 0.02);
       await wheel(-120);
       check('an unhandled Ctrl+wheel zooms the page in', await until(() => tab.wc.getZoomFactor() > wheelScale, 2000));
       await delay(150);
@@ -1038,6 +1024,37 @@ app.whenReady().then(async () => {
     })()`) && tab.wc.getZoomLevel() === 0);
 
     /* ---------------------------------------------------------- tab model */
+
+    // Native pinch synthesizes a compositor gesture. Test it on its own
+    // tab after the wheel and layout checks so its input state stays isolated.
+    const pinchTab = tabs.create(`${origin}/`);
+    try {
+      await until(() => pinchTab.wc.getTitle() === 'Home Page' && !pinchTab.wc.isLoading());
+      window.show();
+      window.focus();
+      pinchTab.wc.focus();
+      const pinchLayoutScale = pinchTab.wc.getZoomFactor();
+      pinchTab.wc.debugger.attach();
+      const visualScale = () => pinchTab.wc.executeJavaScript('visualViewport.scale') as Promise<number>;
+      const pinch = (scaleFactor: number) => Promise.race([
+        pinchTab.wc.debugger.sendCommand('Input.synthesizePinchGesture', {
+          x: 200, y: 150, scaleFactor, relativeSpeed: 900, gestureSourceType: 'mouse',
+        }),
+        delay(4000).then(() => { throw Error('The test page did not acknowledge pinch input'); }),
+      ]);
+      await pinch(1.6);
+      const magnified = await visualScale();
+      check('a native pinch magnifies the webpage without changing layout zoom',
+        magnified > 1.2 && Math.abs(pinchTab.wc.getZoomFactor() - pinchLayoutScale) < 0.001,
+        `visual scale ${magnified}, layout scale ${pinchTab.wc.getZoomFactor()}`);
+      await pinch(0.5);
+      check('pinching back returns to the original visual scale', Math.abs(await visualScale() - 1) < 0.02);
+    } finally {
+      if (pinchTab.wc.debugger.isAttached()) pinchTab.wc.debugger.detach();
+      tabs.close(pinchTab.id);
+      tabs.activate(tab.id);
+      window.hide();
+    }
 
     const second = tabs.create(`${origin}/page2`);
     await until(() => !second.wc.isLoading());
@@ -1105,6 +1122,16 @@ app.whenReady().then(async () => {
       entry ? entry.savePath : 'no entry',
     );
     check('the download is named from the server', entry?.filename === 'notes.txt', entry?.filename);
+    const installer = { url: `${origin}/file.txt`, filename: 'Nabsun-test-x64-setup.exe' };
+    const updateStart = downloads.downloadUpdate(installer);
+    check('repeated update clicks join the same pending download', downloads.downloadUpdate(installer) === updateStart);
+    await updateStart;
+    const updateDone = await until(() => downloads.list().some(item => item.installer && item.state === 'completed'), 15_000);
+    const update = downloads.list().find(item => item.installer);
+    check('an update downloads directly with the expected installer filename',
+      updateDone && update?.filename === installer.filename && fs.readFileSync(update.savePath, 'utf8') === 'hello world');
+    await downloads.downloadUpdate(installer);
+    check('opening an already downloaded update reuses the file', downloads.list().filter(item => item.installer).length === 1);
     /* --------------------------------------------- chrome extensions ---- */
 
     const extDir = path.join(__dirname, '..', '..', 'scripts', 'fixtures', 'test-extension');
