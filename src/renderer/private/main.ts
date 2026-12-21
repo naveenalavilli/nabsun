@@ -19,25 +19,36 @@ const privacyNote = note.textContent;
 const back = document.querySelector<HTMLButtonElement>('[data-command="back"]')!;
 const forward = document.querySelector<HTMLButtonElement>('[data-command="forward"]')!;
 let previousActive: string | null = null;
+let previousUrl = '';
 let previousTabs = '';
+let editingAddress = false;
 
 document.querySelector('#toolbar')!.addEventListener('submit', event => {
   event.preventDefault();
+  editingAddress = false;
   note.textContent = privacyNote;
   api.command('navigate', address.value);
 });
 document.querySelectorAll<HTMLButtonElement>('[data-command]').forEach(button => {
   button.addEventListener('click', () => api.command(button.dataset.command!));
 });
+address.addEventListener('input', () => { editingAddress = true; });
+address.addEventListener('blur', () => {
+  editingAddress = false;
+  address.value = previousUrl;
+});
 api.onFocus(() => { address.focus(); address.select(); });
 api.onMessage(message => { note.textContent = message; });
 api.onState((items, active) => {
   const current = items.find(tab => tab.id === active);
-  if (active !== previousActive || document.activeElement !== address) {
-    address.value = current?.url && current.url !== 'about:blank' ? current.url : '';
+  const url = current?.url && current.url !== 'about:blank' ? current.url : '';
+  if (active !== previousActive || url !== previousUrl) editingAddress = false;
+  if (!editingAddress) {
+    address.value = url;
     note.textContent = privacyNote;
   }
   previousActive = active;
+  previousUrl = url;
   back.disabled = !current?.canGoBack;
   forward.disabled = !current?.canGoForward;
   const tabKey = JSON.stringify(items.map(tab => [tab.id, tab.title, tab.id === active]));

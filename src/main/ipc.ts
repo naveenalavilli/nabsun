@@ -12,7 +12,7 @@ import { app, dialog, session, shell } from 'electron';
 import { pathToFileURL } from 'node:url';
 import { uiIpc } from './uiSecurity';
 import { UpdateChecker } from './updates';
-import { openPrivateWindow } from './privateWindow';
+import { applyPrivateBrowserNetwork, openPrivateWindow, withBrowserNetworkLock } from './privateWindow';
 import { CH } from '../shared/ipc';
 import { approvalMode, approvalSettings, needsUsageAgreement } from '../shared/assistantSettings';
 import type {
@@ -82,6 +82,21 @@ export function registerIpc(deps: IpcDeps): void {
   const { win, settings, secrets, history, sessions, agent, approvals, questions, mcp, plugins, providers, localModelDownload, downloads, extensions, accounts, passwords } =
     deps;
   const copilot = providers.get('copilot-cli') as CopilotProvider | undefined;
+  const saveWithBrowserNetwork = (config: NonNullable<Settings['browserNetwork']>, save: () => Settings) =>
+    withBrowserNetworkLock(async () => {
+      const previous = settings.get().browserNetwork ?? defaultNetwork;
+      const regularSession = session.fromPartition('persist:nabsun');
+      try {
+        await applyBrowserNetwork(regularSession, config);
+        await applyPrivateBrowserNetwork(config);
+        return save();
+      } catch (error) {
+        await Promise.allSettled([
+          applyBrowserNetwork(regularSession, previous), applyPrivateBrowserNetwork(previous),
+        ]);
+        throw error;
+      }
+    });
   const ipcMain = uiIpc([
     {
       contents: win.assistant.webContents,
@@ -451,9 +466,11 @@ export function registerIpc(deps: IpcDeps): void {
       patch = { ...patch, approvalMode: patch.autoApprove.write ? 'automatic' : 'ask', autoApprove: { ...patch.autoApprove, dangerous: false } };
     }
     if (patch.approvalMode && patch.approvalMode !== approvalMode(before)) patch.siteToolGrants = [];
-    if(patch.browserNetwork){patch={...patch,browserNetwork:validateNetwork(patch.browserNetwork)};await applyBrowserNetwork(session.fromPartition('persist:nabsun'),patch.browserNetwork!)}
     let next:Settings;
-    try{next=settings.save(patch)}catch(error){if(patch.browserNetwork)await applyBrowserNetwork(session.fromPartition('persist:nabsun'),before.browserNetwork??defaultNetwork);throw error}
+    if (patch.browserNetwork) {
+      const config = validateNetwork(patch.browserNetwork);
+      next = await saveWithBrowserNetwork(config, () => settings.save({ ...patch, browserNetwork: config }));
+    } else next = settings.save(patch);
     if (patch.approvalMode && patch.approvalMode !== approvalMode(before)) approvals.resetGrants();
     win.applySettings(next);
     if (patch.mcpServers && JSON.stringify(before.mcpServers) !== JSON.stringify(next.mcpServers)) {
@@ -670,7 +687,7 @@ export function registerIpc(deps: IpcDeps): void {
   });
 
   ipcMain.handle(CH.configReset, async () => {
-    const next = settings.reset();
+    const next = await saveWithBrowserNetwork(defaultNetwork, () => settings.reset());
     win.applySettings(next);
     await deps.reloadIntegrations();
     return next;
@@ -1116,7 +1133,7 @@ export function handleCommand(deps: IpcDeps, command: string, arg?: unknown): vo
 
   switch (command) {
     case 'new-private-window':
-      void openPrivateWindow(settings.get()).catch(() => {
+      void openPrivateWindow(() => settings.get(), win.window).catch(() => {
         dialog.showErrorBox('Private window', 'Could not open a private window. Check your browser network settings and try again.');
       });
       break;

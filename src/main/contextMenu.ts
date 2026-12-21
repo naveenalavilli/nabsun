@@ -2,6 +2,7 @@ import { Menu, type BaseWindow, type ContextMenuParams, clipboard, shell } from 
 import type { Settings } from '../shared/types';
 import { searchUrlFor } from './history';
 import type { Tab, TabManager } from './tabs';
+import { isPrivateWebUrl } from './tabs';
 
 export interface ContextMenuDeps {
   window: BaseWindow;
@@ -9,7 +10,8 @@ export interface ContextMenuDeps {
   getSettings: () => Settings;
   /** Content-area rectangle, so menu coordinates land in the right place. */
   contentBounds: () => { x: number; y: number };
-  askAssistant: (prompt: string) => void;
+  askAssistant?: (prompt: string) => void;
+  privateBrowsing?: boolean;
 }
 
 const truncate = (s: string, n = 32) =>
@@ -54,7 +56,7 @@ function buildTemplate(
     if (!params.dictionarySuggestions.length) {
       items.push({ label: 'No spelling suggestions', enabled: false });
     }
-    items.push({
+    if (!deps.privateBrowsing) items.push({
       label: 'Add to dictionary',
       click: () => wc.session.addWordToSpellCheckerDictionary(params.misspelledWord),
     });
@@ -67,16 +69,18 @@ function buildTemplate(
     items.push(
       {
         label: 'Open link in new tab',
+        enabled: !deps.privateBrowsing || isPrivateWebUrl(params.linkURL),
         click: () => tabs.create(params.linkURL, { background: true }),
       },
       {
         label: 'Open link in new tab and switch',
+        enabled: !deps.privateBrowsing || isPrivateWebUrl(params.linkURL),
         click: () => tabs.create(params.linkURL),
       },
-      {
+      ...(!deps.privateBrowsing ? [{
         label: 'Open link in default browser',
         click: () => void shell.openExternal(params.linkURL),
-      },
+      }] : []),
       {
         label: 'Copy link address',
         click: () => clipboard.writeText(params.linkURL),
@@ -89,14 +93,14 @@ function buildTemplate(
 
   if (params.mediaType === 'image' && params.srcURL) {
     items.push(
-      { label: 'Open image in new tab', click: () => tabs.create(params.srcURL) },
+      { label: 'Open image in new tab', enabled: !deps.privateBrowsing || isPrivateWebUrl(params.srcURL), click: () => tabs.create(params.srcURL) },
       { label: 'Copy image', click: () => wc.copyImageAt(params.x, params.y) },
       { label: 'Copy image address', click: () => clipboard.writeText(params.srcURL) },
       { label: 'Save image as…', click: () => wc.downloadURL(params.srcURL) },
-      {
+      ...(deps.askAssistant ? [{
         label: 'Ask the assistant about this image',
-        click: () => deps.askAssistant(`Look at the image at ${params.srcURL} on this page and describe it.`),
-      },
+        click: () => deps.askAssistant?.(`Look at the image at ${params.srcURL} on this page and describe it.`),
+      }] : []),
     );
     sep();
   }
@@ -135,13 +139,13 @@ function buildTemplate(
         label: `Search for “${truncate(text)}”`,
         click: () => tabs.create(searchUrlFor(deps.getSettings().searchEngine, text)),
       },
-      {
+      ...(deps.askAssistant ? [{
         label: `Ask the assistant about “${truncate(text, 24)}”`,
         click: () =>
-          deps.askAssistant(
+          deps.askAssistant?.(
             `About this passage from ${wc.getURL()}:\n\n"""\n${text.slice(0, 2000)}\n"""\n\n`,
           ),
-      },
+      }] : []),
     );
     // Selected text that is itself a URL is worth offering as a destination.
     if (/^https?:\/\/\S+$/i.test(text.trim())) {
@@ -166,19 +170,18 @@ function buildTemplate(
       },
       { label: 'Reload', click: () => wc.reload() },
       { type: 'separator' },
-      {
+      ...(deps.askAssistant ? [{
         label: 'Summarise this page',
-        click: () => deps.askAssistant('Summarise this page for me.'),
-      },
-      { type: 'separator' },
+        click: () => deps.askAssistant?.('Summarise this page for me.'),
+      }, { type: 'separator' as const }] : []),
       { label: 'Copy page address', click: () => clipboard.writeText(wc.getURL()) },
       { label: 'Save page as…', click: () => void wc.downloadURL(wc.getURL()) },
       { label: 'Print…', click: () => wc.print() },
       { type: 'separator' },
-      {
+      ...(!deps.privateBrowsing ? [{
         label: 'View page source',
         click: () => tabs.create(`view-source:${wc.getURL()}`),
-      },
+      }] : []),
     );
   }
 

@@ -17,7 +17,8 @@ import { HistoryStore } from '../main/history';
 import { registerInternalProtocol } from '../main/internalPages';
 import { handleCommand, suggestedFileName, type IpcDeps } from '../main/ipc';
 import { PasswordStore } from '../main/passwords';
-import { openPrivateWindow } from '../main/privateWindow';
+import { applyPrivateBrowserNetwork, openPrivateWindow } from '../main/privateWindow';
+import { defaultNetwork } from '../main/browserNetwork';
 import { MIGRATION_MARKER, migrateProfile, rewriteInternalUrl } from '../main/rebrand';
 import { applyPermissionPolicy } from '../main/security';
 import { SettingsStore } from '../main/store';
@@ -54,7 +55,7 @@ function startServer(): Promise<{ server: Server; origin: string }> {
     // Close each socket: Chromium allows only six connections per host, and
     // lingering keep-alive sockets from closed tabs would stall later loads.
     res.setHeader('Connection', 'close');
-    if (req.url === '/' || req.url === '/index.html') {
+    if (req.url === '/' || req.url === '/index.html' || req.url === '/?private=fixture') {
       res.writeHead(200, { 'content-type': 'text/html' });
       res.end('<title>Home Page</title><h1>Home</h1><a id="next" href="/page2">Go to page two</a>');
     } else if (req.url === '/identity') {
@@ -161,7 +162,8 @@ app.whenReady().then(async () => {
   tabs.setBounds({ x: 0, y: 0, width: 1200, height: 800 });
 
   try {
-    const privateWindow = await openPrivateWindow(new SettingsStore().get());
+    const privateSettings = new SettingsStore();
+    const privateWindow = await openPrivateWindow(() => privateSettings.get());
     if (!privateWindow) throw new Error('Private window closed during startup');
     const { tabs: privateTabs, privateSession, window: privateHost } = privateWindow;
     const privateUrl = origin + '/?private=fixture';
@@ -177,6 +179,31 @@ app.whenReady().then(async () => {
         await until(() => privateTab.url === privateUrl) && privateSession.storagePath === null);
       check('private pages receive neither regular cookies nor the Assistant preload',
         await privateTab.wc.executeJavaScript("!document.cookie.includes('regular=') && !window.nabsun && !window.privateBrowser"));
+      await privateTab.wc.executeJavaScript("document.querySelector('#next').click()");
+      check('the private address bar follows links after submitting an address',
+        await until(() => privateTab.url === origin + '/page2') &&
+        await privateChrome.webContents.executeJavaScript(`new Promise(resolve => {
+          const expected = ${JSON.stringify(origin + '/page2')};
+          const check = setInterval(() => {
+            if (document.querySelector('#address').value !== expected) return;
+            clearInterval(check);
+            resolve(true);
+          }, 20);
+          setTimeout(() => { clearInterval(check); resolve(false); }, 1000);
+        })`));
+      privateSettings.save({ blockAds: true });
+      const blocked = await privateSession.fetch('https://sub.doubleclick.net/tracker')
+        .then(() => '', error => String(error));
+      check('tracker blocking also applies to an open private window', blocked.includes('ERR_BLOCKED_BY_CLIENT'), blocked);
+      const badPrivateUrl = 'http://private-does-not-exist.invalid/';
+      privateTabs.navigate(privateTab.id, badPrivateUrl);
+      check('a mistyped domain shows one private error page and retains its address',
+        await until(() => privateTab.wc.getURL().startsWith('nabsun://error/') && !privateTab.wc.isLoading()) &&
+        privateTab.state.url === badPrivateUrl &&
+        await privateTab.wc.executeJavaScript("document.querySelector('h1')?.textContent.length > 0"),
+        JSON.stringify({ committed: privateTab.wc.getURL(), visible: privateTab.state.url }));
+      privateTabs.navigate(privateTab.id, privateUrl);
+      await until(() => privateTab.wc.getURL() === privateUrl && !privateTab.wc.isLoading());
       await privateSession.cookies.set({ url: origin, name: 'private', value: 'yes' });
       await privateTab.wc.executeJavaScript("window.open('/page2', '_blank'); true");
       check('popups stay in private tabs and share only the private session',
@@ -187,16 +214,33 @@ app.whenReady().then(async () => {
         !history.search('', 100).some(entry => entry.url.includes('private=fixture')) &&
         !tabs.snapshot().urls.includes(privateUrl) &&
         !(await ses.cookies.get({ url: origin, name: 'private' })).length);
+      const popup = privateTabs.active!;
+      const closeTab = privateWindow.menu.getMenuItemById('close-private-tab');
+      const closeWindow = privateWindow.menu.getMenuItemById('close-private-window');
+      check('private tabs and windows have distinct close accelerators',
+        closeTab?.accelerator === 'CmdOrCtrl+W' && closeWindow?.accelerator === 'CmdOrCtrl+Shift+W');
+      privateTabs.activate(privateTab.id);
+      closeTab?.click();
+      check('the close-tab menu action keeps the window and other tabs open',
+        await until(() => privateTabs.all.length === 1) && !privateHost.isDestroyed());
+      await popup.wc.executeJavaScript('setTimeout(() => window.close(), 0); true');
+      check('closing the last private popup leaves a usable New Tab',
+        await until(() => privateTabs.all.length === 1 && privateTabs.active?.id !== popup.id));
+      await applyPrivateBrowserNetwork({ ...defaultNetwork, mode: 'manual', proxy: '127.0.0.1:19276' });
+      check('open private windows receive proxy changes',
+        (await privateSession.resolveProxy('https://example.com/')).includes('127.0.0.1:19276'));
     } finally {
       privateHost.destroy();
     }
-    const freshPrivate = await openPrivateWindow(new SettingsStore().get());
+    const owner = new BaseWindow({ show: false });
+    const freshPrivate = await openPrivateWindow(() => privateSettings.get(), owner);
     if (!freshPrivate) throw new Error('Second private window closed during startup');
     try {
       check('a new private window starts with fresh site data',
         freshPrivate.privateSession !== privateSession && !(await freshPrivate.privateSession.cookies.get({ url: origin })).length);
     } finally {
-      freshPrivate.window.destroy();
+      owner.destroy();
+      check('closing the main window closes its private window', freshPrivate.window.isDestroyed());
     }
     /* ------------------------------------------------------- navigation -- */
 

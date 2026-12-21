@@ -110,6 +110,7 @@ export function registerInternalProtocol(
   ses: Session,
   tokens: () => Record<string, string>,
   pagesRoot = path.join(__dirname, '..', 'pages'),
+  errorOnly = false,
 ): void {
   const brandFile = path.join(pagesRoot, 'brand-mark.svg');
   const brandMark = fs.existsSync(brandFile)
@@ -121,7 +122,7 @@ export function registerInternalProtocol(
     const file = path.join(pagesRoot, `${name.replace(/[^a-z0-9/_-]/gi, '')}.html`);
 
     // Keep the resolved path inside the pages directory.
-    if (!file.startsWith(pagesRoot) || !fs.existsSync(file)) {
+    if ((errorOnly && name !== 'error') || !file.startsWith(pagesRoot) || !fs.existsSync(file)) {
       return new Response('<h1>Page not found</h1>', {
         status: 404,
         headers: {

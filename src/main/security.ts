@@ -1,4 +1,11 @@
 import type { Session } from 'electron';
+import { isBlockedHost } from './blockedHosts';
+import type { Settings } from '../shared/types';
+
+export function applyTrackerBlocking(ses: Session, getSettings: () => Settings): void {
+  ses.webRequest.onBeforeRequest((details, callback) =>
+    callback({ cancel: getSettings().blockAds && isBlockedHost(details.url) }));
+}
 import type {SitePermissions,SiteCapability} from './sitePermissions';
 
 /**
@@ -58,14 +65,14 @@ function reportDenial(permission: string, origin: string | undefined): void {
  * an API is exposed at all. With only the first, a denied capability can still
  * report itself as granted.
  */
-export function applyPermissionPolicy(ses: Session,sites?:SitePermissions): void {
+export function applyPermissionPolicy(ses: Session,sites?:SitePermissions, report = true): void {
   ses.setPermissionRequestHandler((wc, permission, callback, details) => {
     const allowed = permissionAllowed(permission);
     if(!allowed&&sites){
       const capability:SiteCapability[] = permission==='media'?((details as {mediaTypes?:string[]}).mediaTypes??[]).flatMap(type=>type==='video'?['camera' as const]:type==='audio'?['microphone' as const]:[]):permission==='geolocation'?['location']:permission==='notifications'?['notifications']:permission==='clipboard-read'?['clipboard-read']:[];
       if(capability.length){void sites.request(wc,details?.requestingUrl??wc?.getURL()??'',capability).then(callback,()=>callback(false));return}
     }
-    if (!allowed) reportDenial(permission, details?.requestingUrl ?? wc?.getURL());
+    if (!allowed && report) reportDenial(permission, details?.requestingUrl ?? wc?.getURL());
     callback(allowed);
   });
 

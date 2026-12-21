@@ -458,12 +458,14 @@ export class TabManager extends EventEmitter {
       update();
       if (!this.opts.privateBrowsing && this.contentVisible && this.activeId === tab.id) void this.capturePreview(tab);
     });
+    let navigationVersion = 0;
     wc.on('did-start-navigation', (details) => {
       if (!details.isMainFrame) return;
       // A failed load produces extra navigations of its own — Chromium's error
       // commit, and ours replacing it. Neither is a fresh attempt, so neither
       // may clear the failure they exist to report.
       if (!isErrorArtefact(details.url, tab.failedUrl)) {
+        navigationVersion++;
         tab.error = null;
         tab.failedUrl = null;
       }
@@ -481,11 +483,13 @@ export class TabManager extends EventEmitter {
     });
     wc.on('did-fail-load', (_e, code, desc, url, isMainFrame) => {
       // -3 is ERR_ABORTED, emitted on ordinary navigation cancellation.
-      if (!isMainFrame || code === -3) return;
+      if (!isMainFrame || code === -3 || url.startsWith('nabsun://error')) return;
       tab.error = `${desc} (${code}) while loading ${url}`;
       tab.failedUrl = url;
+      const failedVersion = navigationVersion;
       // `desc` is the symbolic name, e.g. ERR_NAME_NOT_RESOLVED.
-      renderErrorPage(wc, { url, code: desc, desc: `${desc} (${code})` });
+      renderErrorPage(wc, { url, code: desc, desc: `${desc} (${code})` },
+        () => navigationVersion === failedVersion && tab.failedUrl === url);
       update();
     });
     wc.on('media-started-playing', update);
@@ -726,14 +730,12 @@ export function isPrivateWebUrl(url: string): boolean {
  * A failed first navigation commits no entry, so `getURL()` stays empty
  * afterwards. `Tab.failedUrl` records the address for the omnibox.
  */
-function renderErrorPage(wc: WebContents, params: { url: string; code: string; desc: string }): void {
+function renderErrorPage(
+  wc: WebContents, params: { url: string; code: string; desc: string }, stillFailed: () => boolean,
+): void {
   const query = new URLSearchParams(params).toString();
   setTimeout(() => {
-    if (wc.isDestroyed()) return;
-    // Only skip when the tab has genuinely moved on. Counting navigation
-    // events was unreliable here: a failed load emits extra ones of its own,
-    // which made this skip at random and leave Chromium's page in place.
-    if (!isErrorArtefact(wc.getURL(), params.url)) return;
+    if (wc.isDestroyed() || !stillFailed()) return;
     void wc.loadURL(`nabsun://error?${query}`).catch(() => {});
   }, 0);
 }
