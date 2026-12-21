@@ -106,13 +106,8 @@ export class AppWindow {
     // than as key events, so no menu accelerator can pick them up — and they
     // are how a lot of people navigate without thinking about it.
     this.window.on('app-command', (_event, command) => {
-      const wc = this.tabs.active?.wc;
-      if (!wc) return;
-      if (command === 'browser-backward' && wc.navigationHistory.canGoBack()) {
-        wc.navigationHistory.goBack();
-      } else if (command === 'browser-forward' && wc.navigationHistory.canGoForward()) {
-        wc.navigationHistory.goForward();
-      }
+      if (command === 'browser-backward') this.tabs.active?.goHistory(-1);
+      else if (command === 'browser-forward') this.tabs.active?.goHistory(1);
     });
 
     this.shell = new WebContentsView({

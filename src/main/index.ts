@@ -748,7 +748,7 @@ function buildMenu(deps: IpcDeps) {
         {
           label: 'Hard Reload',
           accelerator: 'CmdOrCtrl+Shift+R',
-          click: () => deps.win.tabs.active?.wc.reloadIgnoringCache(),
+          click: () => deps.win.tabs.active?.reload(true),
         },
         {
           label: 'Stop',

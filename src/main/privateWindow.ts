@@ -40,7 +40,10 @@ async function createPrivateWindow(getSettings: () => Settings, owner?: BaseWind
   const partition = 'private-' + randomUUID();
   const privateSession = session.fromPartition(partition);
   await applyBrowserNetwork(privateSession, { ...(getSettings().browserNetwork ?? defaultNetwork), integratedDomains: '' });
-  if (owner?.isDestroyed()) return;
+  if (owner?.isDestroyed()) {
+    await privateSession.closeAllConnections().catch(() => {});
+    return;
+  }
   applyPermissionPolicy(privateSession, undefined, false);
   applyTrackerBlocking(privateSession, getSettings);
   registerInternalProtocol(privateSession, () => ({ THEME: 'dark' }), undefined, true);
@@ -73,8 +76,9 @@ async function createPrivateWindow(getSettings: () => Settings, owner?: BaseWind
     complete();
   };
   app.on('select-client-certificate', blockClientCertificate);
+  let closing = false;
   const sendState = () => {
-    if (contents.isDestroyed() || window.isDestroyed()) return;
+    if (closing || contents.isDestroyed() || window.isDestroyed()) return;
     if (!tabs.all.length) addTab();
     contents.send('private:state', tabs.states, tabs.activeTabId);
   };
@@ -87,19 +91,17 @@ async function createPrivateWindow(getSettings: () => Settings, owner?: BaseWind
     focusAddress();
   };
   const closeTab = (id: string) => {
+    if (tabs.all.length === 1 && tabs.activeTabId === id) {
+      window.close();
+      return;
+    }
     tabs.close(id);
-    if (!tabs.all.length) window.close();
   };
   const refresh = () => {
-    const tab = tabs.active;
-    if (!tab) return;
-    if (tab.failedUrl) tabs.navigate(tab.id, tab.failedUrl);
-    else tab.liveWc?.reload();
+    tabs.active?.reload();
   };
   const navigateHistory = (direction: 'back' | 'forward') => {
-    const history = tabs.active?.liveWc?.navigationHistory;
-    if (direction === 'back' && history?.canGoBack()) history.goBack();
-    if (direction === 'forward' && history?.canGoForward()) history.goForward();
+    tabs.active?.goHistory(direction === 'back' ? -1 : 1);
   };
   tabs.on('update', sendState);
   tabs.on('tab-created', tab => attachContextMenu({
@@ -120,10 +122,11 @@ async function createPrivateWindow(getSettings: () => Settings, owner?: BaseWind
         if (typeof value !== 'string' || value.length > 8192) break;
         const input = value.trim();
         if (!input) break;
-        const url = resolveNavigationInput(input, getSettings().searchEngine);
+        const url = /^blob:/i.test(input) ? input : resolveNavigationInput(input, getSettings().searchEngine);
         if (!isPrivateWebUrl(url)) contents.send('private:message', 'Enter a website address or search term.');
         else {
           const tab = tabs.active ?? tabs.create(undefined, { focus: false });
+          contents.send('private:navigation-accepted', value);
           tabs.navigate(tab.id, url);
           tab.liveWc?.focus();
         }
@@ -165,7 +168,9 @@ async function createPrivateWindow(getSettings: () => Settings, owner?: BaseWind
     tabs.setBounds({ x: 0, y: 120, width, height: Math.max(0, height - 120) });
   };
   window.on('resize', layout);
+  window.on('close', () => { closing = true; });
   window.once('closed', () => {
+    closing = true;
     privateSessions.delete(privateSession);
     owner?.removeListener('closed', closeWithOwner);
     removeLogin();
@@ -173,7 +178,12 @@ async function createPrivateWindow(getSettings: () => Settings, owner?: BaseWind
     restoreMenu();
     tabs.destroyAll();
     if (!contents.isDestroyed()) contents.close();
-    void privateSession.clearData().catch(() => { /* Session is in memory and will not be reused. */ });
+    privateSession.webRequest.onBeforeRequest(null);
+    privateSession.protocol.unhandle('nabsun');
+    privateSession.protocol.unhandle('smart');
+    void Promise.allSettled([
+      privateSession.closeAllConnections(), privateSession.clearAuthCache(), privateSession.clearData(),
+    ]);
   });
   try {
     await contents.loadFile(shellFile);
@@ -183,7 +193,8 @@ async function createPrivateWindow(getSettings: () => Settings, owner?: BaseWind
     addTab();
     return { window, tabs, privateSession, menu };
   } catch (error) {
-    if (!window.isDestroyed()) window.destroy();
+    if (closing || window.isDestroyed() || owner?.isDestroyed()) return;
+    window.destroy();
     throw error;
   }
 }

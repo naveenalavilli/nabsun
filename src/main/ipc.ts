@@ -163,19 +163,9 @@ export function registerIpc(deps: IpcDeps): void {
     win.openWorkspace(null);
     win.tabs.navigate(id, resolveNavigationInput(input, settings.get().searchEngine));
   });
-  ipcMain.on(CH.tabBack, (_e, id: string) => {
-    const wc = win.tabs.byId(id)?.wc;
-    if (wc?.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
-  });
-  ipcMain.on(CH.tabForward, (_e, id: string) => {
-    const wc = win.tabs.byId(id)?.wc;
-    if (wc?.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
-  });
-  ipcMain.on(CH.tabReload, (_e, id: string, hard?: boolean) => {
-    const wc = win.tabs.byId(id)?.wc;
-    if (hard) wc?.reloadIgnoringCache();
-    else wc?.reload();
-  });
+  ipcMain.on(CH.tabBack, (_e, id: string) => win.tabs.byId(id)?.goHistory(-1));
+  ipcMain.on(CH.tabForward, (_e, id: string) => win.tabs.byId(id)?.goHistory(1));
+  ipcMain.on(CH.tabReload, (_e, id: string, hard?: boolean) => win.tabs.byId(id)?.reload(hard));
   ipcMain.on(CH.tabStop, (_e, id: string) => win.tabs.byId(id)?.wc.stop());
   ipcMain.on(CH.tabMute, (_e, id: string, muted: boolean) => {
     win.tabs.byId(id)?.wc.setAudioMuted(muted);
@@ -1134,6 +1124,7 @@ export function handleCommand(deps: IpcDeps, command: string, arg?: unknown): vo
   switch (command) {
     case 'new-private-window':
       void openPrivateWindow(() => settings.get(), win.window).catch(() => {
+        if (win.window.isDestroyed()) return;
         dialog.showErrorBox('Private window', 'Could not open a private window. Check your browser network settings and try again.');
       });
       break;
@@ -1158,19 +1149,17 @@ export function handleCommand(deps: IpcDeps, command: string, arg?: unknown): vo
       if (active) win.tabs.close(active);
       break;
     case 'reload':
-      win.tabs.byId(active ?? '')?.wc.reload();
+      win.tabs.active?.reload();
       break;
 
     /* The ordinary navigation a browser is expected to have. The toolbar had
        buttons for these; the keyboard and the mouse's side buttons did not. */
     case 'back': {
-      const wc = win.tabs.byId(active ?? '')?.wc;
-      if (wc?.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
+      win.tabs.active?.goHistory(-1);
       break;
     }
     case 'forward': {
-      const wc = win.tabs.byId(active ?? '')?.wc;
-      if (wc?.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
+      win.tabs.active?.goHistory(1);
       break;
     }
     case 'stop':

@@ -116,8 +116,8 @@ export class Tab {
       title: wc.getTitle() || this.failedUrl || wc.getURL() || 'New Tab',
       favicon: this.favicon,
       loading: wc.isLoading(),
-      canGoBack: wc.navigationHistory.canGoBack(),
-      canGoForward: wc.navigationHistory.canGoForward(),
+      canGoBack: this.historyIndex(-1) !== undefined,
+      canGoForward: this.historyIndex(1) !== undefined,
       audible: wc.isCurrentlyAudible(),
       muted: wc.isAudioMuted(),
       pinned: this.pinned,
@@ -131,6 +131,37 @@ export class Tab {
   /** The tab's address, safe to ask for after the renderer has gone. */
   get url(): string {
     return this.liveWc?.getURL() ?? this.lastState?.url ?? this.failedUrl ?? '';
+  }
+
+  private historyIndex(direction: -1 | 1): number | undefined {
+    const history = this.liveWc?.navigationHistory;
+    if (!history) return;
+    const count = history.length();
+    for (let i = history.getActiveIndex() + direction; i >= 0 && i < count; i += direction) {
+      const entry = history.getEntryAtIndex(i);
+      if (!entry || isErrorDocument(entry.url)) continue;
+      const next = i + 1 < count ? history.getEntryAtIndex(i + 1) : null;
+      // Chromium may record a failed address immediately before our error UI.
+      if (next?.url.startsWith('nabsun://error') &&
+          new URL(next.url).searchParams.get('url') === entry.url) continue;
+      return i;
+    }
+  }
+
+  goHistory(direction: -1 | 1): boolean {
+    const index = this.historyIndex(direction);
+    const wc = this.liveWc;
+    if (index === undefined || !wc) return false;
+    wc.navigationHistory.goToIndex(index);
+    return true;
+  }
+
+  reload(hard = false): void {
+    const wc = this.liveWc;
+    if (!wc) return;
+    if (this.failedUrl) void wc.loadURL(this.failedUrl).catch(() => {});
+    else if (hard) wc.reloadIgnoringCache();
+    else wc.reload();
   }
 
   favicon: string | null = null;
@@ -472,6 +503,10 @@ export class TabManager extends EventEmitter {
       update();
     });
     wc.on('did-navigate', (_e, url) => {
+      if (!isErrorDocument(url)) {
+        tab.error = null;
+        tab.failedUrl = null;
+      }
       if (this.findTabId === tab.id) this.findTabId = null;
       this.opts.history?.record(url, wc.getTitle());
       this.emit('tab-navigated', tab);
@@ -513,9 +548,10 @@ export class TabManager extends EventEmitter {
     });
 
     wc.setWindowOpenHandler(({ url, disposition }) => {
-      if (this.opts.privateBrowsing && !isPrivateWebUrl(url)) return { action: 'deny' };
-      if (!/^(https?|file|about|data|nabsun|smart|view-source|chrome):/i.test(url)) {
-        void requestExternalLink(this.opts.window, wc, url);
+      const allowed = this.opts.privateBrowsing ? isPrivateWebUrl(url)
+        : /^(https?|file|about|data|nabsun|smart|view-source|chrome):/i.test(url);
+      if (!allowed) {
+        if (!this.opts.privateBrowsing) void requestExternalLink(this.opts.window, wc, url);
         return { action: 'deny' };
       }
       // Preserve Chromium's opener, window proxy, referrer and POST navigation.
@@ -537,13 +573,11 @@ export class TabManager extends EventEmitter {
 
     // External schemes (mailto:, tel:, custom app links) leave the browser.
     wc.on('will-navigate', (event, url) => {
-      if (this.opts.privateBrowsing && !isPrivateWebUrl(url)) {
+      const allowed = this.opts.privateBrowsing ? isPrivateWebUrl(url)
+        : /^(https?|file|about|data|nabsun|smart|view-source|chrome):/i.test(url);
+      if (!allowed) {
         event.preventDefault();
-        return;
-      }
-      if (!/^(https?|file|about|data|nabsun|smart|view-source|chrome):/i.test(url)) {
-        event.preventDefault();
-        void requestExternalLink(this.opts.window, wc, url);
+        if (!this.opts.privateBrowsing) void requestExternalLink(this.opts.window, wc, url);
       }
     });
     if (this.opts.privateBrowsing) {
@@ -714,7 +748,13 @@ export function delay(ms: number): Promise<void> {
 }
 
 export function isPrivateWebUrl(url: string): boolean {
-  return /^https?:\/\//i.test(url) || url === 'about:blank';
+  if (/^https?:\/\//i.test(url) || url === 'about:blank') return true;
+  if (!/^blob:/i.test(url)) return false;
+  try {
+    return /^https?:\/\//i.test(new URL(url).origin);
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -744,9 +784,13 @@ function renderErrorPage(
  * True for the URLs a failed navigation leaves behind: nothing committed, the
  * address that failed, Chromium's internal error document, or our replacement.
  */
+function isErrorDocument(url: string): boolean {
+  return url.startsWith('chrome-error://') || url.startsWith('nabsun://error');
+}
+
 function isErrorArtefact(url: string, failedUrl: string | null): boolean {
   if (!url) return true;
-  if (url.startsWith('chrome-error://') || url.startsWith('nabsun://error')) return true;
+  if (isErrorDocument(url)) return true;
   return failedUrl !== null && url === failedUrl;
 }
 

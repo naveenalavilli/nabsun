@@ -51,11 +51,21 @@ async function until(predicate: () => boolean, timeoutMs = 10_000): Promise<bool
 }
 
 function startServer(): Promise<{ server: Server; origin: string }> {
+  let retryAvailable = false;
   const server = createServer((req, res) => {
     // Close each socket: Chromium allows only six connections per host, and
     // lingering keep-alive sockets from closed tabs would stall later loads.
     res.setHeader('Connection', 'close');
-    if (req.url === '/' || req.url === '/index.html' || req.url === '/?private=fixture') {
+    if (req.url === '/enable-retry') {
+      retryAvailable = true;
+      res.end('ready');
+    } else if (req.url === '/retry') {
+      if (!retryAvailable) req.socket.destroy();
+      else {
+        res.writeHead(302, { Location: '/page2' });
+        res.end();
+      }
+    } else if (req.url === '/' || req.url === '/index.html' || req.url === '/?private=fixture') {
       res.writeHead(200, { 'content-type': 'text/html' });
       res.end('<title>Home Page</title><h1>Home</h1><a id="next" href="/page2">Go to page two</a>');
     } else if (req.url === '/identity') {
@@ -229,6 +239,47 @@ app.whenReady().then(async () => {
       await applyPrivateBrowserNetwork({ ...defaultNetwork, mode: 'manual', proxy: '127.0.0.1:19276' });
       check('open private windows receive proxy changes',
         (await privateSession.resolveProxy('https://example.com/')).includes('127.0.0.1:19276'));
+      await applyPrivateBrowserNetwork({ ...defaultNetwork, mode: 'direct' });
+      const draftTab = privateTabs.active!;
+      privateTabs.navigate(draftTab.id, privateUrl);
+      await until(() => draftTab.wc.getURL() === privateUrl && !draftTab.wc.isLoading());
+      const draftChrome = privateChrome.webContents;
+      await draftChrome.executeJavaScript(`(() => {
+        const input = document.querySelector('#address');
+        input.focus();
+        input.value = 'my in-progress search';
+        input.dispatchEvent(new Event('input'));
+        input.blur();
+      })()`);
+      privateTabs.navigate(draftTab.id, origin + '/page2');
+      await until(() => draftTab.wc.getURL() === origin + '/page2');
+      check('navigation and blur preserve a private address draft',
+        await draftChrome.executeJavaScript("document.querySelector('#address').value === 'my in-progress search'"));
+      await draftChrome.executeJavaScript(`(() => {
+        const input = document.querySelector('#address');
+        input.value = 'file:///not-allowed';
+        document.querySelector('#toolbar').requestSubmit();
+      })()`);
+      await delay(80);
+      check('a rejected address keeps the draft and guidance across updates',
+        await draftChrome.executeJavaScript(`document.querySelector('#address').value === 'file:///not-allowed' &&
+          document.querySelector('#note').textContent.includes('Enter a website address')`));
+      await draftChrome.executeJavaScript(`document.querySelector('#address').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
+      check('Escape restores the latest committed address',
+        await draftChrome.executeJavaScript(`document.querySelector('#address').value === ${JSON.stringify(origin + '/page2')}`));
+      await draftTab.wc.executeJavaScript(`(() => {
+        const blob = new Blob(['<title>Private blob</title>'], { type: 'text/html' });
+        window.open(URL.createObjectURL(blob), '_blank');
+      })()`);
+      check('website-created blob popups load in the private session',
+        await until(() => privateTabs.active?.liveWc?.getTitle() === 'Private blob') &&
+        privateTabs.active?.wc.session === privateSession);
+      await draftTab.wc.executeJavaScript(`(() => {
+        const blob = new Blob(['<title>Private document</title>'], { type: 'text/html' });
+        setTimeout(() => location.assign(URL.createObjectURL(blob)), 0);
+      })()`);
+      check('a private tab can navigate to a website-created blob',
+        await until(() => draftTab.liveWc?.getTitle() === 'Private document'));
     } finally {
       privateHost.destroy();
     }
@@ -242,11 +293,31 @@ app.whenReady().then(async () => {
       owner.destroy();
       check('closing the main window closes its private window', freshPrivate.window.isDestroyed());
     }
+    const closingOwner = new BaseWindow({ show: false });
+    const openingPrivate = openPrivateWindow(() => privateSettings.get(), closingOwner);
+    closingOwner.destroy();
+    check('closing the owner during private startup cancels without an error',
+      (await openingPrivate) === undefined);
     /* ------------------------------------------------------- navigation -- */
 
     const tab = tabs.create(`${origin}/`);
     await until(() => tab.wc.getTitle() === 'Home Page');
     check('a page loads over HTTP', tab.wc.getTitle() === 'Home Page', tab.wc.getTitle());
+
+    const retryTab = tabs.create(origin);
+    await until(() => retryTab.wc.getTitle() === 'Home Page');
+    tabs.navigate(retryTab.id, origin + '/retry');
+    check('a failed navigation displays the failed address',
+      await until(() => retryTab.wc.getURL().startsWith('nabsun://error/')) &&
+      retryTab.state.url === origin + '/retry');
+    await ses.fetch(origin + '/enable-retry');
+    retryTab.reload();
+    check('Reload retries the failed site and displays the final redirect',
+      await until(() => retryTab.wc.getURL() === origin + '/page2') &&
+      retryTab.state.url === origin + '/page2' && retryTab.failedUrl === null);
+    check('Back skips the error screen and the failed navigation',
+      retryTab.goHistory(-1) && await until(() => retryTab.wc.getURL() === origin + '/'));
+    tabs.close(retryTab.id);
 
     const identityScript = `JSON.stringify({
       ua: navigator.userAgent, platform: navigator.platform,

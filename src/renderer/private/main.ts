@@ -7,6 +7,7 @@ declare global {
       onState(listener: (tabs: TabState[], active: string | null) => void): void;
       onFocus(listener: () => void): void;
       onMessage(listener: (message: string) => void): void;
+      onNavigationAccepted(listener: (value: string) => void): void;
     };
   }
 }
@@ -25,24 +26,30 @@ let editingAddress = false;
 
 document.querySelector('#toolbar')!.addEventListener('submit', event => {
   event.preventDefault();
-  editingAddress = false;
   note.textContent = privacyNote;
+  editingAddress = true;
   api.command('navigate', address.value);
 });
 document.querySelectorAll<HTMLButtonElement>('[data-command]').forEach(button => {
   button.addEventListener('click', () => api.command(button.dataset.command!));
 });
 address.addEventListener('input', () => { editingAddress = true; });
-address.addEventListener('blur', () => {
+address.addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return;
+  event.preventDefault();
   editingAddress = false;
   address.value = previousUrl;
+  note.textContent = privacyNote;
 });
 api.onFocus(() => { address.focus(); address.select(); });
 api.onMessage(message => { note.textContent = message; });
+api.onNavigationAccepted(value => {
+  if (address.value === value) editingAddress = false;
+});
 api.onState((items, active) => {
   const current = items.find(tab => tab.id === active);
   const url = current?.url && current.url !== 'about:blank' ? current.url : '';
-  if (active !== previousActive || url !== previousUrl) editingAddress = false;
+  if (active !== previousActive) editingAddress = false;
   if (!editingAddress) {
     address.value = url;
     note.textContent = privacyNote;

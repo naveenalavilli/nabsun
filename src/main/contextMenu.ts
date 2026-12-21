@@ -160,15 +160,15 @@ function buildTemplate(
     items.push(
       {
         label: 'Back',
-        enabled: wc.navigationHistory.canGoBack(),
-        click: () => wc.navigationHistory.goBack(),
+        enabled: tab.state.canGoBack,
+        click: () => tab.goHistory(-1),
       },
       {
         label: 'Forward',
-        enabled: wc.navigationHistory.canGoForward(),
-        click: () => wc.navigationHistory.goForward(),
+        enabled: tab.state.canGoForward,
+        click: () => tab.goHistory(1),
       },
-      { label: 'Reload', click: () => wc.reload() },
+      { label: 'Reload', click: () => tab.reload() },
       { type: 'separator' },
       ...(deps.askAssistant ? [{
         label: 'Summarise this page',

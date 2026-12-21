@@ -523,8 +523,7 @@ export function browserTools(): Tool[] {
       },
       async (input, ctx) => {
         const tab = target(ctx, input);
-        if (!tab.wc.navigationHistory.canGoBack()) return 'No earlier page in this tab.';
-        tab.wc.navigationHistory.goBack();
+        if (!tab.goHistory(-1)) return 'No earlier page in this tab.';
         await settle(ctx, tab, 600);
         return `Went back to ${tab.wc.getURL()}`;
       },

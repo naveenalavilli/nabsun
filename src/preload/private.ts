@@ -8,4 +8,6 @@ contextBridge.exposeInMainWorld('privateBrowser', {
   onFocus: (listener: () => void) => ipcRenderer.on('private:focus-address', () => listener()),
   onMessage: (listener: (message: string) => void) =>
     ipcRenderer.on('private:message', (_event, message) => listener(message)),
+  onNavigationAccepted: (listener: (value: string) => void) =>
+    ipcRenderer.on('private:navigation-accepted', (_event, value) => listener(value)),
 });
