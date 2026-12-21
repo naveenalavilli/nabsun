@@ -39,7 +39,7 @@
             <span id="dl-badge" class="badge-dot" hidden></span>
           </button>
           <div id="ext-actions" role="toolbar" aria-label="Extension buttons"></div>
-          <button id="update-btn" class="pill" hidden><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg><span>Update available</span><span id="update-version" aria-hidden="true"></span></button>
+          <button id="update-btn" class="pill" hidden><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg><span id="update-label">Update available</span><span id="update-version" aria-hidden="true"></span></button>
           <button id="browser-settings-btn" class="icon-btn" title="Settings" aria-label="Settings"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 2-.5 2-2 1-2-.5-2 3 1.5 1.5v2L1.5 13l2 3 2-.5 2 1 .5 2h4l.5-2 2-1 2 .5 2-3-1.5-1.5v-2L18.5 8l-2-3-2 .5-2-1L12 2Z"/><circle cx="10" cy="10.5" r="3"/></svg></button>
           <button id="extensions-btn" class="icon-btn" title="Browser extensions" aria-label="Browser extensions"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 3H3v5a2.5 2.5 0 1 1 0 5v4h5a2.5 2.5 0 1 1 5 0h4v-5a2.5 2.5 0 1 0 0-5V3h-5a2.5 2.5 0 1 0-5 0Z"/></svg></button>
           <button id="saved-workspaces-btn" class="icon-btn" title="Saved workspaces" aria-label="Saved workspaces"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="6" y="6" width="11" height="11" rx="2"/><path d="M14 3H5a2 2 0 0 0-2 2v9"/></svg></button>
@@ -83,9 +83,11 @@
         <aside id="sidebar" aria-label="AI assistant">
           <div id="sidebar-head">
             <div class="assistant-titlebar">
+              <img class="assistant-titlebar-logo" src="../../pages/brand-mark.svg" width="92" height="58" alt="">
               <strong id="sidebar-title">Assistant</strong>
               <div class="grow"></div>
               <button id="new-chat" class="icon-btn" title="New chat" aria-label="New chat"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg></button>
+              <button id="scheduled-task-bell" class="icon-btn" title="Scheduled tasks" aria-label="Scheduled tasks"><svg viewBox="0 0 20 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" d="M7.5 16h5m-9-3c1.5-1 2-2 2-5a4.5 4.5 0 0 1 9 0c0 3 .5 4 2 5z"/></svg><span id="scheduled-task-badge" hidden aria-hidden="true"></span></button>
               <details id="assistant-menu" class="assistant-menu">
                 <summary class="icon-btn" title="Assistant options" aria-label="Assistant options"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="4" cy="10" r="1"/><circle cx="10" cy="10" r="1"/><circle cx="16" cy="10" r="1"/></svg></summary>
                 <div class="assistant-options" aria-label="Assistant options">
@@ -94,7 +96,6 @@
                   <button id="history-btn">Chat history</button>
                   <button id="workflows-btn">Data &amp; workflows</button>
                   <button id="assistant-detach" title="Detach assistant into a separate window">Detach assistant</button>
-                  <div id="assistant-zoom" role="group" aria-label="Assistant text size"><span>Text size</span><button id="assistant-zoom-out" title="Smaller text (Ctrl+-)" aria-label="Smaller text">A&#8722;</button><button id="assistant-zoom-reset" title="Reset text size (Ctrl+0)" aria-label="Reset text size">100%</button><button id="assistant-zoom-in" title="Larger text (Ctrl++)" aria-label="Larger text">A+</button></div>
                   <div class="assistant-menu-divider"></div>
                   <p class="assistant-menu-label">Browser</p>
                   <button id="assistant-extensions">Browser extensions</button>
@@ -119,25 +120,31 @@
               </div>
               <div id="transcript" aria-live="polite"></div>
               <div id="composer">
-                <details id="chat-attachments" hidden>
-                  <summary id="chat-attachments-summary">Attachments</summary>
-                  <fieldset class="attachment-tabs" aria-label="Attachment type">
-                    <input type="radio" id="attachment-tab-files" name="attachment-tab" checked />
-                    <label for="attachment-tab-files" id="attachment-files-label">Files (0)</label>
-                    <input type="radio" id="attachment-tab-folders" name="attachment-tab" />
-                    <label for="attachment-tab-folders" id="attachment-folders-label">Folders (0)</label>
-                    <div class="attachment-scroll">
-                      <div class="attachment-files-panel">
-                        <div id="attached-files" aria-label="Attached files" aria-live="polite" hidden></div>
-                        <p class="attachment-empty">No files attached.</p>
+                <div class="attachment-section">
+                  <details id="chat-attachments" hidden>
+                    <summary id="chat-attachments-summary">Attachments</summary>
+                    <fieldset class="attachment-tabs" aria-label="Attachment type">
+                      <input type="radio" id="attachment-tab-files" name="attachment-tab" checked />
+                      <label for="attachment-tab-files" id="attachment-files-label">Files (0)</label>
+                      <input type="radio" id="attachment-tab-folders" name="attachment-tab" />
+                      <label for="attachment-tab-folders" id="attachment-folders-label">Folders (0)</label>
+                      <div class="attachment-scroll">
+                        <div class="attachment-files-panel">
+                          <div id="attached-files" aria-label="Attached files" aria-live="polite" hidden></div>
+                          <p class="attachment-empty">No files attached.</p>
+                        </div>
+                        <div class="attachment-folders-panel">
+                          <div id="local-folder-access" aria-label="Connected local folders" hidden></div>
+                          <p class="attachment-empty">No folders shared.</p>
+                        </div>
                       </div>
-                      <div class="attachment-folders-panel">
-                        <div id="local-folder-access" aria-label="Connected local folders" hidden></div>
-                        <p class="attachment-empty">No folders shared.</p>
-                      </div>
-                    </div>
-                  </fieldset>
-                </details>
+                    </fieldset>
+                  </details>
+                  <button id="attachment-image-info" class="icon-btn" type="button" aria-label="About image attachments" aria-controls="attachment-image-note" aria-expanded="false" title="About image attachments" hidden>
+                    <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 9v5m0-8v1"/></svg>
+                  </button>
+                  <p id="attachment-image-note" class="hint" hidden>To ask about an image, choose a model that can read images in Settings.</p>
+                </div>
                 <p id="local-folder-status" class="hint" role="status" aria-live="polite"></p>
                 <div id="session-tool-grants" aria-label="Session tool permissions" hidden></div>
                 <div id="batch-progress" aria-label="Batch progress" aria-live="polite" hidden></div>
@@ -240,6 +247,8 @@
                     <label>Name<input name="name" maxlength="80" placeholder="Morning price check" required></label>
                     <label>Website<input name="url" type="url" maxlength="4096" placeholder="https://example.com" required></label>
                     <label>What should Nabsun do?<textarea name="prompt" maxlength="4000" rows="3" placeholder="Check the price and tell me if it’s under $100." required></textarea></label>
+                    <label>Notify me when (optional)<input name="notifyWhen" maxlength="500" placeholder="Rain is expected today"></label>
+                    <p class="muted">Leave blank to get a notification for every result.</p>
                     <label>Repeat<select name="cadence"><option value="once">Once</option><option value="hourly">Every hour</option><option value="daily">Every day</option></select></label>
                     <label>First run (local time)<input name="firstAt" type="datetime-local" required></label>
                     <div class="saved-workspace-actions">

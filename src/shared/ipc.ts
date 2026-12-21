@@ -46,18 +46,20 @@ export const CH = {
   scheduledTaskRemove: 'scheduled-tasks:remove',
   scheduledTaskStop: 'scheduled-tasks:stop',
   scheduledTasksChanged: 'scheduled-tasks:changed',
+  scheduledTaskMarkRead: 'scheduled-tasks:mark-read',
   savedWorkspaceList: 'saved-workspace:list',
   savedWorkspaceCandidates: 'saved-workspace:candidates',
   savedWorkspaceSave: 'saved-workspace:save',
   savedWorkspaceRename: 'saved-workspace:rename',
   savedWorkspaceRemove: 'saved-workspace:remove',
+  savedWorkspaceRemovePage: 'saved-workspace:remove-page',
   savedWorkspaceOpen: 'saved-workspace:open',
   activityList:'activity:list',
   activityExport:'activity:export',
   sitePermissionsList:'site-permissions:list',
   sitePermissionsRevoke:'site-permissions:revoke',
   updateCheck: 'updates:check',
-  updateOpen: 'updates:open',
+  updateDownload: 'updates:download',
   // shell lifecycle
   shellReady: 'shell:ready',
   windowState: 'window:state', // main -> renderer push
@@ -86,7 +88,6 @@ export const CH = {
   workspace: 'window:workspace',
   pageDevTools: 'window:page-devtools',
   assistantView: 'assistant:view',
-  assistantZoom: 'assistant:zoom',
   assistantDetach: 'assistant:detach',
 
   // find in page
@@ -273,7 +274,7 @@ export interface ShellApi {
   activity:{list(day?:string):Promise<{days:string[];records:import('./types').ActivityRecord[]}>;export(day:string):Promise<void>};
   sitePermissions:{list():Promise<{origin:string;capability:string;allowed:boolean}[]>;revoke(origin?:string):Promise<void>};
   readonly platform: string;
-  updates: { check(manual?: boolean): Promise<UpdateStatus>; open(): Promise<void> };
+  updates: { check(manual?: boolean): Promise<UpdateStatus>; download(): Promise<void> };
   onWindowState(cb: (state: WindowState) => void): () => void;
   onAgentEvent(cb: (event: AgentEvent) => void): () => void;
   onApprovalRequest(cb: (req: ApprovalRequest) => void): () => void;
@@ -286,6 +287,7 @@ export interface ShellApi {
   ready(): void;
 
   scheduledTasks: {
+    markRead(id: string, through: number): Promise<void>;
     list(): Promise<ScheduledTask[]>;
     save(input: ScheduledTaskInput, id?: string): Promise<void>;
     setEnabled(id: string, enabled: boolean): Promise<void>;
@@ -297,6 +299,7 @@ export interface ShellApi {
     list(): Promise<SavedWorkspace[]>;
     candidates(): Promise<TabState[]>;
     save(name: string, ids: string[]): Promise<SavedWorkspace>;
+    removePage(id: string, index: number, expectedPages: string): Promise<SavedWorkspace>;
     rename(id: string, name: string): Promise<void>;
     remove(id: string): Promise<void>;
     open(id: string): Promise<string[]>;
@@ -323,9 +326,8 @@ export interface ShellApi {
     toggleSidebar(open?: boolean): void;
     resizeSidebar(width: number): void;
     prefillAssistant(prompt: string): void;
-    openWorkspace(name: 'settings' | 'onboarding' | 'workflows' | 'activity' | null, target?: 'approvals' | 'assistant-choice' | 'company-ai'): void;
+    openWorkspace(name: 'settings' | 'onboarding' | 'workflows' | 'activity' | null, target?: 'approvals' | 'assistant-choice' | 'company-ai' | 'updates'): void;
     openAssistantView(name: string): void;
-    zoomAssistant(delta: number | null): void;
     detachAssistant(detached: boolean): void;
     pageDevTools(action: 'toggle' | 'detach'): void;
     /** Asks the main process to attach the overlay view (omnibox / palette). */

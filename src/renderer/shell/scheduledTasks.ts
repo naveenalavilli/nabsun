@@ -23,7 +23,8 @@ export class ScheduledTasksView {
   private revision = 0;
   private busy = false;
 
-  constructor(private readonly root: HTMLElement, private readonly openChat: (id: string) => Promise<boolean>) {
+  constructor(private readonly root: HTMLElement, private readonly openChat: (id: string) => Promise<boolean>,
+    private readonly bell: HTMLButtonElement) {
     this.editor = root.querySelector('#scheduled-task-editor')!;
     this.form = root.querySelector('#scheduled-task-form')!;
     this.status = root.querySelector('#scheduled-tasks-status')!;
@@ -47,14 +48,16 @@ export class ScheduledTasksView {
         return;
       }
       void this.perform(async () => {
-        await this.api.save({ name, prompt, url, firstAt, cadence: this.field('cadence').value as ScheduledTaskInput['cadence'] }, this.editing);
+        await this.api.save({
+          name, prompt, url, firstAt, cadence: this.field('cadence').value as ScheduledTaskInput['cadence'],
+          notifyWhen: this.field('notifyWhen').value.trim(),
+        }, this.editing);
         this.reset();
         this.status.textContent = 'Schedule saved.';
       }, 'Could not save the schedule. Check the website and start time, then try again.');
     });
-    this.api.onChanged(() => {
-      if (this.root.closest('.view')?.classList.contains('active')) void this.render();
-    });
+    this.api.onChanged(() => void this.render());
+    void this.render();
   }
 
   async render() {
@@ -62,7 +65,15 @@ export class ScheduledTasksView {
     try {
       const tasks = await this.api.list();
       if (revision !== this.revision) return;
+      const unread = tasks.reduce((count, task) => count + task.runs.filter(run => run.unread === true).length, 0);
+      const badge = this.bell.querySelector<HTMLElement>('#scheduled-task-badge')!;
+      badge.hidden = unread === 0;
+      badge.textContent = unread > 99 ? '99+' : String(unread);
+      this.bell.setAttribute('aria-label', unread
+        ? `Scheduled tasks, ${unread} unread ${unread === 1 ? 'result' : 'results'}` : 'Scheduled tasks');
+      if (!this.root.closest('.view')?.classList.contains('active')) return;
       const expanded = new Set([...this.list.querySelectorAll<HTMLDetailsElement>('details[open]')].map(item => item.dataset.task));
+      tasks.sort((a, b) => Number(b.runs.some(run => run.unread)) - Number(a.runs.some(run => run.unread)));
       this.list.replaceChildren(...tasks.map(task => this.card(task, expanded.has(task.id))));
       if (!tasks.length) this.list.textContent = 'No scheduled tasks yet.';
     } catch {
@@ -96,6 +107,8 @@ export class ScheduledTasksView {
     const actions = document.createElement('div');
     actions.className = 'saved-workspace-actions';
     const running = task.runs[0]?.state === 'running';
+    const unread = task.runs.filter(run => run.unread === true);
+    if (unread.length) actions.append(this.button('Mark as read', () => this.api.markRead(task.id, Math.max(...unread.map(run => run.at)))));
     if (running) actions.append(this.button('Stop run', () => this.api.stop(task.id)));
     if (!running) {
       actions.append(this.button('Edit', async () => {
@@ -103,6 +116,7 @@ export class ScheduledTasksView {
         this.field('name').value = task.name;
         this.field('url').value = task.url;
         this.field('prompt').value = task.prompt;
+        this.field('notifyWhen').value = task.notifyWhen ?? '';
         this.field('cadence').value = task.cadence;
         const time = task.nextAt !== null && task.nextAt > Date.now() ? task.nextAt : Date.now() + 5 * 60_000;
         this.field('firstAt').value = inputDate(time);
@@ -123,13 +137,19 @@ export class ScheduledTasksView {
     if (task.runs.length) {
       const history = document.createElement('details');
       history.dataset.task = task.id;
-      history.open = expanded || running;
+      history.open = expanded || running || unread.length > 0;
       const summary = document.createElement('summary');
-      summary.textContent = `Latest run: ${runLabels[task.runs[0].state]}`;
+      summary.textContent = unread.length ? `Results · ${unread.length} unread` : `Results · ${runLabels[task.runs[0].state]}`;
       const list = document.createElement('ul');
       for (const run of task.runs) {
         const row = document.createElement('li');
-        row.textContent = `${formatter.format(run.at)} · ${runLabels[run.state]}`;
+        row.textContent = `${formatter.format(run.at)} · ${runLabels[run.state]}${run.unread ? ' · New' : ''}`;
+        if (typeof run.result === 'string' && run.result) {
+          const result = document.createElement('p');
+          result.className = 'scheduled-task-result';
+          result.textContent = run.result;
+          row.append(result);
+        }
         if (run.chatId) {
           const id = run.chatId;
           row.append(' ', this.button('Open chat', async () => {

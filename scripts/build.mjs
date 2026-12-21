@@ -95,6 +95,10 @@ const configs = [
   webBundle('src/renderer/shell/main.ts', `${out}/renderer/shell/main.js`),
   webBundle('src/renderer/overlay/overlay.ts', `${out}/renderer/overlay/overlay.js`),
   {
+    ...webBundle('src/page/home-tip.ts', `${out}/pages/home-tip.js`),
+    format: 'iife',
+  },
+  {
     ...shared,
     entryPoints: ['src/page/agent-bridge.ts'],
     outfile: `${out}/page/agent-bridge.js`,

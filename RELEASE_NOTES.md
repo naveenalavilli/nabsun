@@ -11,6 +11,29 @@ are marked accordingly, and their behavior may differ from the current product.
 
 ## Unreleased
 
+## 1.0.15 - Prepared for release
+
+- Download stable updates inside Nabsun. Follow progress in Downloads, retry an interrupted download, and open the installer when it finishes.
+- Choose a signed Mac build for Apple silicon or Intel. Both require macOS 13 Ventura or later.
+- Ask compatible assistants about image attachments. Image setup guidance opens from the info icon beside Attachments.
+- See unread scheduled results from the bell beside New chat. Add a condition to get notified only for results you care about.
+- Zoom Assistant with keyboard shortcuts, modified scrolling, or a pinch gesture.
+- Remove individual tabs from saved workspaces without closing open tabs.
+- Explore 20 Assistant examples on New Tab and try the refreshed Arcade, To-do, Scratchpad, Calendar, and Pomodoro.
+
+## 1.0.15-rc.2 - Release candidate
+
+- Analyze image attachments using compatible models through connected ChatGPT, Claude, and GitHub Copilot accounts. Advanced Local AI settings accept a custom vision model and its image projector.
+- See unread scheduled results from the bell beside New chat. Set a notification condition to keep routine results in the task's history.
+- Zoom the chat with keyboard shortcuts, modified scrolling, or a pinch gesture, and use the new glass treatment with your existing color theme.
+- Preview an Intel Mac build alongside Apple silicon. Both Mac previews require macOS 13 Ventura or later.
+
+## 1.0.15-rc.1 - Release candidate
+
+- Download the next stable update inside Nabsun. **Update available** starts the Windows installer or Apple silicon Mac DMG download and shows its progress in Downloads.
+- Choose **Open installer** when the download finishes. On Mac, quit Nabsun before replacing the copy in Applications.
+- Retry an interrupted update from Downloads without visiting GitHub.
+
 ## 1.0.14 - Prepared for release
 
 - Save groups of tabs as named workspaces, reopen them together, and use the assistant across those tabs.

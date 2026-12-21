@@ -621,10 +621,10 @@ export class SettingsView {
       this.updateLocalModelControls();
 
       const localInput = (
-        key: 'serverPath' | 'modelPath',
+        key: 'serverPath' | 'modelPath' | 'visionProjectorPath',
         placeholder: string,
       ): HTMLInputElement => {
-        const input = el('input', { type: 'text', value: s.localModel[key], placeholder });
+        const input = el('input', { type: 'text', value: s.localModel[key] ?? '', placeholder });
         input.addEventListener('change', async () => {
           await this.patch({ localModel: { ...s.localModel, [key]: input.value.trim() } });
           await this.render();
@@ -675,6 +675,8 @@ export class SettingsView {
           localInput('serverPath', 'Leave blank to use the included llama-server'),
           'Only needed to run your own build of llama.cpp.',
         ),
+        field('Image projector file', localInput('visionProjectorPath', 'Optional mmproj GGUF path'),
+          'For image analysis, enter the projector file that comes with your custom vision model and restart Nabsun.'),
         field(
           'Context size',
           numberInput('contextSize', 2048, 'Tokens held in the window'),

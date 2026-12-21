@@ -15,6 +15,7 @@ export interface LocalPaths {
   serverPath: string;
   /** `.gguf` weights; the caller resolves bundled or managed defaults. */
   modelPath: string;
+  visionProjectorPath?: string;
 }
 
 export interface LocalOptions {
@@ -95,6 +96,7 @@ export class LocalProvider implements Provider {
     threads: number;
     serverPath: string;
     modelPath: string;
+    visionProjectorPath?: string;
   } | null = null;
   /** Kept for the error message when the server dies during startup. */
   private lastStderr = '';
@@ -135,6 +137,7 @@ export class LocalProvider implements Provider {
     if (options.threads !== this.active.threads) changed.push('threads');
     if (paths.serverPath !== this.active.serverPath) changed.push('engine path');
     if (paths.modelPath !== this.active.modelPath) changed.push('model file');
+    if (paths.visionProjectorPath !== this.active.visionProjectorPath) changed.push('image projector');
     return changed;
   }
 
@@ -165,9 +168,8 @@ export class LocalProvider implements Provider {
   }
 
   supportsVision(): boolean {
-    // A text model. Screenshots would be silently dropped, so say so honestly:
-    // the agent loop uses this to decide whether to offer the screenshot tool.
-    return false;
+    const paths = this.active ?? this.resolved();
+    return Boolean(paths.visionProjectorPath && isFile(paths.modelPath) && isFile(paths.visionProjectorPath));
   }
 
   async *stream(req: StreamRequest): AsyncGenerator<StreamEvent> {
@@ -198,7 +200,7 @@ export class LocalProvider implements Provider {
   }
 
   private async start(signal?: AbortSignal): Promise<void> {
-    const { serverPath, modelPath } = this.resolved();
+    const { serverPath, modelPath, visionProjectorPath } = this.resolved();
 
     // isFile(), not existsSync(): a directory passes an existence check and
     // then fails asynchronously inside spawn, where the error was reaching
@@ -222,6 +224,7 @@ export class LocalProvider implements Provider {
     const port = await freePort();
     const args = [
       '--model', modelPath,
+      ...(visionProjectorPath && isFile(visionProjectorPath) ? ['--mmproj', visionProjectorPath] : []),
       '--host', '127.0.0.1',
       '--port', String(port),
       '--ctx-size', String(Math.max(2048, options.contextSize)),
@@ -313,6 +316,7 @@ export class LocalProvider implements Provider {
       threads: options.threads,
       serverPath,
       modelPath,
+      visionProjectorPath: visionProjectorPath && isFile(visionProjectorPath) ? visionProjectorPath : undefined,
     };
     console.log('[local] engine ready');
   }

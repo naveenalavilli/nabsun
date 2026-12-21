@@ -1,8 +1,15 @@
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
-import { app, shell, type DownloadItem, type Session } from 'electron';
+import { app, dialog, session, shell, type DownloadItem, type Session } from 'electron';
 import type { DownloadEntry } from '../shared/types';
+import type { UpdateInstaller } from '../shared/updates';
+
+const releaseAssetOrigins = new Set([
+  'https://release-assets.githubusercontent.com',
+  'https://objects.githubusercontent.com',
+  'https://github-releases.githubusercontent.com',
+]);
 
 /**
  * Download manager.
@@ -15,23 +22,48 @@ import type { DownloadEntry } from '../shared/types';
 export class DownloadManager extends EventEmitter {
   private items = new Map<string, { entry: DownloadEntry; item: DownloadItem }>();
   private nextId = 1;
+  private updateSession?: Session;
+  private pendingUpdate?: {
+    installer: UpdateInstaller;
+    started: Promise<void>;
+    finish(error?: Error): void;
+  };
 
-  attach(session: Session) {
+  attach(session: Session, installers = false) {
     session.on('will-download', (_event, item, contents) => {
+      const attempt = installers ? this.pendingUpdate : undefined;
+      if (installers) {
+        const [url, ...redirects] = item.getURLChain();
+        if (!attempt || attempt.installer.url !== url ||
+            redirects.some(redirect => !releaseAssetOrigins.has(new URL(redirect).origin))) {
+          _event.preventDefault();
+          attempt?.finish(Error('Unexpected update download'));
+          return;
+        }
+      }
       const id = String(this.nextId++);
-      const savePath = this.uniquePath(item.getFilename());
-      item.setSavePath(savePath);
+      let savePath: string;
+      try {
+        savePath = this.uniquePath(attempt?.installer.filename ?? item.getFilename());
+        item.setSavePath(savePath);
+      } catch (error) {
+        _event.preventDefault();
+        if (!attempt) throw error;
+        attempt.finish(Error('Could not save the update'));
+        return;
+      }
 
       const entry: DownloadEntry = {
         id,
         filename: path.basename(savePath),
-        url: item.getURL(),
+        url: attempt?.installer.url ?? item.getURL(),
         savePath,
         state: 'progressing',
         receivedBytes: 0,
         totalBytes: item.getTotalBytes(),
         startedAt: Date.now(),
         paused: false,
+        ...(attempt && { installer: true }),
       };
       this.items.set(id, { entry, item });
       this.emit('created',entry,contents?.id);
@@ -53,7 +85,32 @@ export class DownloadManager extends EventEmitter {
         this.emit('finished',entry);
         this.emit('change');
       });
+      attempt?.finish();
     });
+  }
+
+  downloadUpdate(installer: UpdateInstaller): Promise<void> {
+    const existing = this.list().find(entry => entry.installer && entry.url === installer.url &&
+      (entry.state === 'progressing' || (entry.state === 'completed' && fs.existsSync(entry.savePath))));
+    if (existing) return Promise.resolve();
+    if (this.pendingUpdate) return this.pendingUpdate.started;
+    if (!this.updateSession) {
+      this.updateSession = session.fromPartition('nabsun-updates');
+      this.attach(this.updateSession, true);
+    }
+    let resolve!: () => void;
+    let reject!: (error: Error) => void;
+    const started = new Promise<void>((ok, fail) => { resolve = ok; reject = fail; });
+    const finish = (error?: Error) => {
+      clearTimeout(timer);
+      this.pendingUpdate = undefined;
+      if (error) reject(error); else resolve();
+    };
+    const timer = setTimeout(() => finish(Error('Update download did not start')), 15_000);
+    this.pendingUpdate = { installer, started, finish };
+    try { this.updateSession.downloadURL(installer.url); }
+    catch { finish(Error('Could not start the update download')); }
+    return started;
   }
 
   /**
@@ -100,7 +157,13 @@ export class DownloadManager extends EventEmitter {
 
   open(id: string) {
     const entry = this.items.get(id)?.entry;
-    if (entry?.state === 'completed') void shell.openPath(entry.savePath);
+    if (entry?.state !== 'completed') return;
+    void shell.openPath(entry.savePath).then(error => {
+      if (entry.installer && error) dialog.showErrorBox('Could not open the installer',
+        'Find the installer in Downloads or download the update again if you moved or deleted it.');
+    }).catch(() => {
+      if (entry.installer) dialog.showErrorBox('Could not open the installer', 'Open it from your Downloads folder and try again.');
+    });
   }
 
   reveal(id: string) {

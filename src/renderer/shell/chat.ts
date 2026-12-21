@@ -17,6 +17,7 @@ import {LocalFoldersView} from './localFolders';
 import type { Batch } from '../../shared/workflows';
 
 const $ = <T extends HTMLElement>(sel: string): T => document.querySelector<T>(sel)!;
+const isImageAttachment = (name: string) => /\.(png|jpe?g|webp|gif)$/i.test(name);
 
 /** One streaming assistant turn's live DOM handles. */
 interface LiveTurn {
@@ -65,6 +66,12 @@ export class ChatView {
     if (!enabled) return;
     this.wireComposer();
     this.wireFiles();
+    const imageInfo = $<HTMLButtonElement>('#attachment-image-info');
+    const imageNote = $('#attachment-image-note');
+    imageInfo.addEventListener('click', () => {
+      imageNote.hidden = !imageNote.hidden;
+      imageInfo.setAttribute('aria-expanded', String(!imageNote.hidden));
+    });
     const attachments = $<HTMLDetailsElement>('#chat-attachments');
     attachments.addEventListener('toggle', () => {
       if (!attachments.open) return;
@@ -108,6 +115,7 @@ export class ChatView {
     $('#attached-files').replaceChildren();
     $('#attached-files').hidden = true;
     $('#attachment-status').textContent = '';
+    this.updateImageNote(false);
     this.fileCount = 0;
     this.folderCount = 0;
     this.updateAttachments();
@@ -186,6 +194,14 @@ export class ChatView {
     $('#attachment-folders-label').textContent = `Folders (${this.folderCount})`;
   }
 
+  private updateImageNote(hasImages: boolean) {
+    const button = $<HTMLButtonElement>('#attachment-image-info');
+    button.hidden = !hasImages;
+    if (hasImages) return;
+    $('#attachment-image-note').hidden = true;
+    button.setAttribute('aria-expanded', 'false');
+  }
+
   private async refreshFiles(){
     const sessionId=this.sessionId;if(!sessionId)return;
     const generation = ++this.fileRefresh;
@@ -193,6 +209,7 @@ export class ChatView {
     if(this.sessionId!==sessionId || generation !== this.fileRefresh)return;
     this.fileCount = files.length;
     this.updateAttachments();
+    this.updateImageNote(files.some(file => isImageAttachment(file.name)));
     const list=$('#attached-files');list.replaceChildren();list.hidden=!files.length;
     for(const file of files){
       const item=document.createElement('span');item.className='attached-file';
@@ -200,7 +217,7 @@ export class ChatView {
       const remove=document.createElement('button');remove.textContent='Remove';remove.setAttribute('aria-label',`Remove ${file.name}`);
       remove.addEventListener('click',async()=>{try{await window.nabsun.files.remove(sessionId,file.id);await this.refreshFiles()}catch{$('#attachment-status').textContent='Could not remove this file. Try again.'}});
       item.append(name,remove);list.append(item);
-      if(/\.(png|jpe?g|webp|gif)$/i.test(file.name)){
+      if(isImageAttachment(file.name)){
         void window.nabsun.files.preview(sessionId,file.id).then(url=>{
           if(!url||this.sessionId!==sessionId||!item.isConnected)return;
           const preview=document.createElement('img');preview.src=url;preview.alt=`Preview of ${file.name}`;preview.className='attachment-preview';item.prepend(preview);
@@ -213,7 +230,7 @@ export class ChatView {
     button.addEventListener('click',async()=>{
       if(!this.sessionId)return;
       button.disabled=true;$('#attachment-status').textContent='';
-      try{const files=await window.nabsun.files.attach(this.sessionId);await this.refreshFiles();if(files.some(file=>/\.(png|jpe?g|webp|gif)$/i.test(file.name)))$('#attachment-status').textContent='Images are attached. To discuss their contents, choose a vision-capable model with image support enabled in Settings.'}
+      try{await window.nabsun.files.attach(this.sessionId);await this.refreshFiles()}
       catch(error){$('#attachment-status').textContent=errorMessage(error,'Could not attach these files. Check that they are available and try again.')}
       finally{button.disabled=false}
     });

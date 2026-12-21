@@ -32,29 +32,41 @@
       --border:color-mix(in srgb, var(--tool-color) 42%, var(--surface));
       --accent:color-mix(in srgb, var(--tool-color) 53%, var(--text));
       --accent-tint:var(--bg);
-      margin:0; min-height:100vh; padding:clamp(16px,5vw,56px); color:var(--text);
-      background:radial-gradient(ellipse at 12% 0%, color-mix(in srgb, var(--tool-color) 35%, var(--canvas)), transparent 68%), var(--canvas);
+      margin:0; min-height:100vh; padding:clamp(16px,4vw,48px); color:var(--text);
+      background:
+        radial-gradient(ellipse at 13% 0%, color-mix(in srgb, var(--tool-color) 35%, var(--canvas)), transparent 60%),
+        radial-gradient(ellipse at 92% 75%, color-mix(in srgb, var(--tool-color) 22%, var(--canvas)), transparent 57%),
+        var(--canvas);
     }
     body[data-view="notes"] { --tool-tint:#ffdb98; --tool-ink:#593207; --tool-color:#dc8d32; --tool-deep:#563019; }
     body[data-view="calendar"] { --tool-tint:#b0deff; --tool-ink:#17366f; --tool-color:#527de9; --tool-deep:#252b66; }
     body[data-view="timer"] { --tool-tint:#ffc1d9; --tool-ink:#68204e; --tool-color:#db4b89; --tool-deep:#522654; }
-    main { max-width:760px; margin:auto; }
-    nav { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:26px; }
-    nav a { color:var(--text); font-weight:650; text-decoration:none; border:1px solid transparent; border-radius:999px; padding:6px 12px; }
+    .desk-lines {
+      position:fixed; inset:0; width:100%; height:100%; pointer-events:none;
+      color:var(--tool-color); opacity:.30;
+    }
+    .desk-lines path { fill:none; stroke:currentColor; stroke-width:1.25; vector-effect:non-scaling-stroke; }
+    main { position:relative; max-width:880px; margin:auto; }
+    nav { display:flex; flex-wrap:wrap; align-items:center; gap:5px; margin-bottom:18px; }
+    nav a { color:var(--text); font-weight:650; text-decoration:none; border:1px solid transparent; border-radius:999px; padding:5px 10px; }
     nav a:first-child { color:var(--accent); margin-right:auto; padding-left:0; }
     nav a[aria-current="page"] { color:var(--tool-ink); background:var(--tool-tint); }
     nav a:hover { border-color:var(--border); }
     .page-heading {
-      display:flex; align-items:center; gap:14px; margin-bottom:14px; padding:clamp(16px,4vw,30px);
-      border:1px solid var(--tool-deep); border-radius:22px; color:#fff;
-      background:linear-gradient(135deg,var(--tool-deep),color-mix(in srgb,var(--tool-color) 42%,var(--tool-deep)));
-      box-shadow:0 14px 28px var(--shadow);
+      display:flex; align-items:center; gap:12px; margin-bottom:14px; padding:3px 2px;
+      color:var(--text);
     }
-    .page-mark { display:grid; place-items:center; flex:none; width:46px; height:46px; border-radius:14px; color:var(--tool-ink); background:var(--tool-tint); font-size:24px; }
+    .page-mark { display:grid; place-items:center; flex:none; width:46px; height:46px; border-radius:15px;
+      color:var(--tool-ink); background:linear-gradient(150deg,#ffffff9c,transparent 66%),var(--tool-tint);
+      box-shadow:inset 0 1px 0 #fffc, 0 8px 18px var(--shadow); font-size:24px; }
     h1 { margin:0; font-size:clamp(28px,6vw,42px); letter-spacing:-.035em; line-height:1.15; }
     .panel {
-      padding:clamp(14px,4vw,26px); border:1px solid var(--border); border-radius:20px;
-      background:var(--bg-raised); box-shadow:0 16px 40px var(--shadow);
+      padding:clamp(12px,3vw,26px); border:1px solid var(--border); border-radius:24px;
+      background: linear-gradient(150deg, var(--glass-light), transparent 52%),
+        radial-gradient(ellipse at 100% 0%, color-mix(in srgb,var(--tool-color) 24%,transparent),transparent 78%),
+        color-mix(in srgb,var(--bg-raised) 84%,transparent);
+      backdrop-filter:blur(22px);
+      box-shadow:var(--glass-depth),0 18px 44px var(--shadow);
     }
     form { display:flex; flex-wrap:wrap; align-items:end; gap:8px; }
     input, textarea, button { font:inherit; color:inherit; }
@@ -65,10 +77,9 @@
     .deadline-field input, form button { min-height:44px; }
     textarea {
       display:block; min-height:280px; height:48vh; resize:vertical;
-      padding:16px 18px 16px 25px; font-size:16px; line-height:28px;
-      background:linear-gradient(90deg, var(--tool-color) 3px, transparent 3px),
-        repeating-linear-gradient(180deg, transparent 0 27px, var(--border) 27px 28px) 0 12px / 100% 28px,
-        var(--bg);
+      padding:clamp(14px,3vw,22px); font-size:16px; line-height:1.65;
+      background:color-mix(in srgb,var(--bg-raised) 86%,transparent);
+      box-shadow:inset 0 1px 4px var(--shadow);
     }
     button { flex:none; padding:8px 13px; border:1px solid var(--border); border-radius:10px; background:var(--accent-tint); font-weight:650; cursor:pointer; }
     button:hover { border-color:var(--accent); }
@@ -87,12 +98,12 @@
     .task-deadline input { margin:5px 5px 0 0; }
     #status, #tasks-empty { margin:12px 0 0; color:var(--text-dim); font-size:13px; }
     #status { padding-top:10px; border-top:1px solid var(--border); }
-    #tasks-empty { padding:18px 10px; text-align:center; background:var(--bg); border-radius:12px; }
+    #tasks-empty { padding:24px 10px; text-align:center; border:1px dashed var(--border); border-radius:14px; }
     .month-bar, .timer-controls, .timer-modes { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:8px; }
     .month-bar h2 { flex:1; text-align:center; font-size:17px; margin:0; }
-    .calendar-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px; margin:12px 0; }
+    .calendar-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:clamp(3px,1vw,8px); margin:14px 0; }
     .calendar-grid > span { text-align:center; color:var(--text-dim); font-size:12px; font-weight:650; }
-    .calendar-grid button { min-width:0; min-height:38px; padding:3px; background:var(--bg); }
+    .calendar-grid button { min-width:0; min-height:clamp(34px,5.5vw,49px); padding:3px; background:color-mix(in srgb,var(--bg) 75%,transparent); }
     .calendar-grid button[aria-pressed="true"], .timer-modes [aria-pressed="true"] { background:var(--tool-tint); color:var(--tool-ink); }
     .calendar-grid button[aria-current="date"] { border-color:var(--accent); }
     .calendar-grid button[data-due] { box-shadow:inset 0 -3px var(--accent); }
@@ -110,9 +121,11 @@
     .calendar-hint { margin:6px 0 0; }
     #timer { text-align:center; }
     #timer-display {
-      display:grid; place-items:center; width:min(100%, 250px); aspect-ratio:1; margin:22px auto;
-      border:2px solid var(--border); border-radius:50%; color:var(--tool-tint);
-      background:radial-gradient(circle at 50% 36%,color-mix(in srgb,var(--tool-color) 42%,var(--tool-deep)),var(--tool-deep) 75%);
+      display:grid; place-items:center; width:min(100%, 295px); aspect-ratio:1; margin:28px auto;
+      border:2px solid color-mix(in srgb,var(--tool-tint) 55%,var(--tool-deep)); border-radius:50%; color:var(--tool-tint);
+      background:radial-gradient(ellipse at 32% 16%,#ffffff29,transparent 47%),
+        radial-gradient(circle at 50% 36%,color-mix(in srgb,var(--tool-color) 42%,var(--tool-deep)),var(--tool-deep) 75%);
+      box-shadow:inset 0 1px 0 #fff6, inset 0 0 0 8px #ffffff13, 0 12px 36px var(--shadow);
       font-size:clamp(32px,11vw,72px); font-weight:700; line-height:1.12; font-variant-numeric:tabular-nums; letter-spacing:-.05em;
     }
     #timer-toggle { color:var(--tool-ink); background:var(--tool-tint); }
@@ -121,9 +134,21 @@
       .calendar-grid button[data-due] { border-bottom:3px solid Highlight; }
     }
     @media (max-width:440px) { #task-input { flex-basis:100%; } }
+    @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors:active) {
+      .desk-lines { display:none; }
+      .panel, textarea, .calendar-grid button:not([aria-pressed="true"]) { background:var(--bg-raised); backdrop-filter:none; }
+    }
   </style>
 </head>
 <body>
+  <svg class="desk-lines" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <path d="M-150 590C114 190 185 650 470 410S686 62 1020 72"/>
+    <path d="M-150 620C114 220 195 678 480 438S696 90 1030 100"/>
+    <path d="M-150 650C114 250 205 706 490 466S706 118 1040 128"/>
+    <path d="M398 960C670 635 871 1020 1130 701S1355 445 1550 477"/>
+    <path d="M418 986C690 661 891 1046 1150 727S1375 471 1570 503"/>
+    <path d="M438 1012C710 687 911 1072 1170 753S1395 497 1590 529"/>
+  </svg>
   <main>
     <nav aria-label="Offline tools">
       <a href="nabsun://home">← New Tab</a>

@@ -9,7 +9,7 @@ import { SettingsView } from './settings';
 import { OnboardingView } from './onboarding';
 import { SavedWorkspacesView } from './savedWorkspaces';
 import { ScheduledTasksView } from './scheduledTasks';
-import { startUpdateChecks } from './updates';
+import { downloadUpdate, startUpdateChecks } from './updates';
 
 const assistantWindow = new URLSearchParams(location.search).get('assistant') === '1';
 document.documentElement.classList.add(assistantWindow ? 'assistant-window' : 'browser-window');
@@ -373,7 +373,7 @@ function renderDownloads(items: DownloadEntry[]) {
 
     const name = document.createElement('div');
     name.className = 'name';
-    name.textContent = item.filename;
+    name.textContent = item.installer ? 'Nabsun update' : item.filename;
     name.title = item.savePath;
 
     const meta = document.createElement('div');
@@ -383,9 +383,11 @@ function renderDownloads(items: DownloadEntry[]) {
         ? `${formatBytes(item.receivedBytes)} of ${formatBytes(item.totalBytes)}${item.paused ? ' · paused' : ''}`
         : `${formatBytes(item.receivedBytes)}${item.paused ? ' · paused' : ''}`;
     } else if (item.state === 'completed') {
-      meta.textContent = `${formatBytes(item.receivedBytes)} · done`;
+      meta.textContent = item.installer
+        ? window.nabsun.platform === 'darwin' ? 'Open the installer, then drag Nabsun into Applications.' : 'Ready to install. Open the installer and follow the prompts.'
+        : `${formatBytes(item.receivedBytes)} · done`;
     } else {
-      meta.textContent = item.state === 'cancelled' ? 'Cancelled' : 'Interrupted';
+      meta.textContent = item.state === 'cancelled' ? 'Cancelled' : item.installer ? 'The update download didn’t finish.' : 'Interrupted';
     }
 
     row.append(name, meta);
@@ -418,9 +420,12 @@ function renderDownloads(items: DownloadEntry[]) {
       );
     } else if (item.state === 'completed') {
       actions.append(
-        button('Open', () => window.nabsun.downloads.open(item.id)),
+        button(item.installer ? 'Open installer' : 'Open', () => window.nabsun.downloads.open(item.id)),
         button('Show in folder', () => window.nabsun.downloads.reveal(item.id)),
       );
+    }
+    if (item.installer && (item.state === 'cancelled' || item.state === 'interrupted')) {
+      actions.append(button('Try again', () => void downloadUpdate()));
     }
     if (actions.childElementCount) row.append(actions);
 
@@ -706,7 +711,7 @@ const scheduledTasksView = new ScheduledTasksView($('#scheduled-tasks-body'), as
   if (chat.currentSessionId !== id) return false;
   showView('chat');
   return true;
-});
+}, $<HTMLButtonElement>('#scheduled-task-bell'));
 const passwordsView = new PasswordsView();
 const extensionsView = new ExtensionsView();
 const workflowsView = assistantWindow ? null : new WorkflowsView($('#workflows-body'));
@@ -766,7 +771,7 @@ function wireSidebarButtons() {
   const menu = $<HTMLDetailsElement>('#assistant-menu');
   menu.addEventListener('click', event => {
     const button = (event.target as HTMLElement).closest('button');
-    if (button && !button.closest('#assistant-zoom')) menu.open = false;
+    if (button) menu.open = false;
   });
   document.addEventListener('pointerdown', event => {
     if (!menu.contains(event.target as Node)) menu.open = false;
@@ -789,6 +794,7 @@ function wireSidebarButtons() {
     await chat.start();
     showView('chat');
   });
+  $('#scheduled-task-bell').addEventListener('click', () => showView('scheduled-tasks'));
   $('#history-btn').addEventListener('click', () => showView('history'));
   $('#extensions-btn').addEventListener('click', () => showView('extensions'));
   $('#bookmarks-btn').addEventListener('click', () => showView('bookmarks'));
@@ -864,7 +870,6 @@ window.nabsun.onSettingsChanged((next) => {
  * dark whatever it said.
  */
 function applyTheme(theme: Settings['theme']): void {
-  $('#assistant-zoom-reset').textContent = `${Math.round((settings?.assistantZoom ?? 1) * 100)}%`;
   const root = document.documentElement;
   root.dataset.appearance = settings?.appearance ?? 'classic';
   if (theme === 'light' || theme === 'dark') root.dataset.theme = theme;
@@ -972,6 +977,8 @@ window.nabsun.onCommand((command, arg) => {
         void revealSettingsWhenReady('about', 'settings-about');
       } else if (arg === 'feedback') {
         void revealSettingsWhenReady('feedback', 'settings-feedback');
+      } else if (arg === 'updates') {
+        void revealSettingsWhenReady('updates', 'app-update-controls');
       }
       break;
   }
@@ -1003,9 +1010,6 @@ async function revealSettingsWhenReady(category: string, id: string, focusSelect
 }
 
 async function boot() {
-  $('#assistant-zoom-in').addEventListener('click', () => window.nabsun.window.zoomAssistant(0.1));
-  $('#assistant-zoom-out').addEventListener('click', () => window.nabsun.window.zoomAssistant(-0.1));
-  $('#assistant-zoom-reset').addEventListener('click', () => window.nabsun.window.zoomAssistant(null));
   wireToolbar();
   startUpdateChecks();
   wireFind();

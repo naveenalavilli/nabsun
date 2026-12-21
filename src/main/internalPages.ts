@@ -134,6 +134,10 @@ export function registerInternalProtocol(
     // Internal pages have no IPC bridge, so live values are substituted here
     // rather than fetched by the page.
     let html = fs.readFileSync(file, 'utf8');
+    if (name === 'home') {
+      const tipScript = fs.readFileSync(path.join(pagesRoot, 'home-tip.js'), 'utf8');
+      html = html.replace('<!-- HOME_TIP_SCRIPT -->', () => `<script>${tipScript}</script>`);
+    }
     // Trusted bundled styles, included before CSP hashes are calculated.
     const themesFile = path.join(pagesRoot, 'themes.css');
     if (fs.existsSync(themesFile)) {

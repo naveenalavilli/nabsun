@@ -22,14 +22,14 @@ test('releases wait for real native connection checks on all supported operating
   for (const name of ['package', 'package-macos']) assert([workflow.jobs[name].needs].flat().includes('verify-connections'));
 });
 
-function fixture(t) {
+function fixture(t, version = '0.0.0') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nabsun-artifact-test-'));
   t.after(() => {
     assert.equal(path.dirname(dir), path.resolve(os.tmpdir()));
     fs.rmSync(dir, { recursive: true, force: true });
   });
   fs.mkdirSync(path.join(dir, 'release'));
-  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ version: '0.0.0-ci' }));
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ version }));
   return dir;
 }
 
@@ -57,7 +57,7 @@ test('successful package jobs must upload both installers and checksums on every
   assert.notEqual(upload['continue-on-error'], true);
   assert.equal(upload.with['if-no-files-found'], 'error');
   assert.match(upload.with.path, /-x64-setup\.exe/);
-  assert.match(upload.with.path, /-portable\.exe/);
+  assert.match(upload.with.path, /steps\.installers\.outputs\.portable/);
   assert.match(upload.with.path, /-arm64\.dmg/);
   assert.match(upload.with.path, /SHA256SUMS\.txt/);
   assert.ok(job.steps.indexOf(installers) < job.steps.indexOf(upload));
@@ -65,10 +65,11 @@ test('successful package jobs must upload both installers and checksums on every
 
 /** Everything a release ships, as the checksum step expects to find it. */
 const ARTIFACTS = [
-  'Nabsun-0.0.0-ci-x64-setup.exe',
-  'Nabsun-0.0.0-ci-portable.exe',
+  'Nabsun-0.0.0-x64-setup.exe',
+  'Nabsun-0.0.0-portable.exe',
   // Built on the macOS runner and downloaded into release/ before this step.
-  'Nabsun-0.0.0-ci-arm64.zip',
+  'Nabsun-0.0.0-arm64.zip',
+  'Nabsun-0.0.0-x64.zip',
 ];
 
 test('the workflow generates correct checksums for every artifact it ships', t => {
@@ -83,19 +84,37 @@ test('the workflow generates correct checksums for every artifact it ships', t =
       `no checksum for ${name} in:\n${hashes}`,
     );
   }
-  assert.match(fs.readFileSync(path.join(dir, 'outputs.txt'), 'utf8'), /version=0\.0\.0-ci/);
+  assert.match(fs.readFileSync(path.join(dir, 'outputs.txt'), 'utf8'), /version=0\.0\.0/);
 });
 
 test('a missing or empty portable installer fails even if setup exists', t => {
   const dir = fixture(t);
-  fs.writeFileSync(path.join(dir, 'release/Nabsun-0.0.0-ci-x64-setup.exe'), 'setup');
+  fs.writeFileSync(path.join(dir, 'release/Nabsun-0.0.0-x64-setup.exe'), 'setup');
+  fs.writeFileSync(path.join(dir, 'release/Nabsun-0.0.0-arm64.zip'), 'mac archive');
+  fs.writeFileSync(path.join(dir, 'release/Nabsun-0.0.0-x64.zip'), 'intel archive');
   for (const empty of [false, true]) {
-    if (empty) fs.writeFileSync(path.join(dir, 'release/Nabsun-0.0.0-ci-portable.exe'), '');
+    if (empty) fs.writeFileSync(path.join(dir, 'release/Nabsun-0.0.0-portable.exe'), '');
     const result = runStep(dir, installers);
     assert.equal(result.status, 1, String(result.error));
     assert.match(result.stderr, empty ? /Installer is empty/ : /Expected installer missing/);
     assert.equal(fs.existsSync(path.join(dir, 'outputs.txt')), false);
   }
+});
+
+test('candidate checksums exclude portable builds even if a stale copy exists', t => {
+  const version = '0.0.0-rc.1';
+  const dir = fixture(t, version);
+  for (const name of ARTIFACTS) {
+    fs.writeFileSync(path.join(dir, 'release', name.replace('0.0.0', version)), name);
+  }
+  const result = runStep(dir, installers);
+  assert.equal(result.status, 0, result.stderr || String(result.error));
+  const hashes = fs.readFileSync(path.join(dir, 'release/SHA256SUMS.txt'), 'utf8').trim().split(/\r?\n/);
+  assert.equal(hashes.length, 3);
+  assert.ok(hashes.some(line => line.endsWith('-x64-setup.exe')));
+  assert.ok(hashes.some(line => line.endsWith('-arm64.zip')));
+  assert.ok(hashes.some(line => line.endsWith('-x64.zip')));
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, 'outputs.txt'), 'utf8'), /portable=/);
 });
 
 test('a missing macOS archive fails the release, like a missing installer', t => {
@@ -118,11 +137,13 @@ test('a production release requires the marker created after notarization verifi
   const noDmg = runStep(dir, installers, { PRODUCTION_RELEASE: 'true' });
   assert.equal(noDmg.status, 1, noDmg.stderr || String(noDmg.error));
   assert.match(noDmg.stderr, /arm64\.dmg/);
-  fs.writeFileSync(path.join(dir, 'release/Nabsun-0.0.0-ci-arm64.dmg'), 'signed dmg');
+  fs.writeFileSync(path.join(dir, 'release/Nabsun-0.0.0-arm64.dmg'), 'signed dmg');
+  fs.writeFileSync(path.join(dir, 'release/Nabsun-0.0.0-x64.dmg'), 'signed Intel dmg');
   const missing = runStep(dir, installers, { PRODUCTION_RELEASE: 'true' });
   assert.equal(missing.status, 1, missing.stderr || String(missing.error));
   assert.match(missing.stderr, /missing the verified macOS signing marker/);
-  fs.writeFileSync(path.join(dir, 'release/MACOS-SIGNING.txt'), 'verified');
+  fs.writeFileSync(path.join(dir, 'release/MACOS-SIGNING-arm64.txt'), 'verified');
+  fs.writeFileSync(path.join(dir, 'release/MACOS-SIGNING-x64.txt'), 'verified');
   const noWindowsMarker = runStep(dir, installers, { PRODUCTION_RELEASE: 'true' });
   assert.equal(noWindowsMarker.status, 1, noWindowsMarker.stderr || String(noWindowsMarker.error));
   assert.match(noWindowsMarker.stderr, /verified Windows signing marker/);
@@ -136,7 +157,7 @@ test('the summary links successful uploads and reports failed uploads honestly',
   for (const outcome of ['success', 'failure']) {
     const dir = fixture(t);
     const url = 'https://github.com/example/test/actions/runs/1/artifacts/2';
-    const result = runStep(dir, summary, { UPLOAD_OUTCOME: outcome, INSTALLER_URL: url, PACKAGE_VERSION: '0.0.0-ci' });
+    const result = runStep(dir, summary, { UPLOAD_OUTCOME: outcome, INSTALLER_URL: url, PACKAGE_VERSION: '0.0.0' });
     assert.equal(result.status, 0, result.stderr || String(result.error));
     const markdown = fs.readFileSync(path.join(dir, 'summary.md'), 'utf8');
     if (outcome === 'success') assert.ok(markdown.includes(`](${url})`));

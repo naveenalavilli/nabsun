@@ -17,16 +17,45 @@ async function main() {
   for (const tag of ['v0.2.0-beta.1', 'bad', 'v01.2.3', 'v99999999999999999999.0.0']) {
     assert.throws(() => isNewerRelease(tag, '0.1.8'));
   }
-  const release = { tag_name: 'v0.2.0', draft: false, prerelease: false };
+  const asset = filename => ({
+    name: filename, browser_download_url: `https://github.com/naveenalavilli/nabsun/releases/download/v0.2.0/${filename}`,
+    size: 100, state: 'uploaded',
+  });
+  const windows = asset('Nabsun-0.2.0-x64-setup.exe');
+  const mac = asset('Nabsun-0.2.0-arm64.dmg');
+  const intelMac = asset('Nabsun-0.2.0-x64.dmg');
+  const release = { tag_name: 'v0.2.0', draft: false, prerelease: false, assets: [mac, intelMac, asset('Nabsun-0.2.0-portable.exe'), windows] };
+  const windowsTarget = { platform: 'win32', arch: 'x64' };
   let calls = 0, now = 0;
   const checker = new UpdateChecker('0.1.8', async (url, options) => {
     calls++;
     assert.equal(url, 'https://api.github.com/repos/naveenalavilli/nabsun/releases/latest');
     assert.equal(options.redirect, 'error');
     return { ok: true, json: async () => release };
-  }, () => now);
+  }, () => now, 10000, windowsTarget);
   const [first, second] = await Promise.all([checker.check(), checker.check()]);
   assert.equal(first.state, 'available'); assert.deepEqual(first, second); assert.equal(calls, 1);
+  assert.deepEqual(checker.availableInstaller, { url: windows.browser_download_url, filename: windows.name });
+  const targetCheck = (platform, arch, assets = release.assets) => new UpdateChecker(
+    '0.1.8', async () => ({ ok: true, json: async () => ({ ...release, assets }) }), Date.now, 10000, { platform, arch });
+  const macChecker = targetCheck('darwin', 'arm64');
+  assert.equal((await macChecker.check()).state, 'available');
+  assert.equal(macChecker.availableInstaller.url, mac.browser_download_url);
+  const intelChecker = targetCheck('darwin', 'x64');
+  assert.equal((await intelChecker.check()).state, 'available');
+  assert.equal(intelChecker.availableInstaller.url, intelMac.browser_download_url);
+  for (const [platform, arch] of [['darwin', 'ia32'], ['linux', 'x64']]) {
+    const target = targetCheck(platform, arch);
+    assert.equal((await target.check()).state, 'unsupported');
+    assert.equal(target.availableInstaller, undefined);
+  }
+  for (const assets of [[mac], [{ ...windows, state: 'new' }], [{ ...windows, size: 0 }],
+    [{ ...windows, browser_download_url: 'https://example.com/' + windows.name }],
+    [{ ...windows, browser_download_url: windows.browser_download_url.replace('v0.2.0', 'v0.1.9') }]]) {
+    const target = targetCheck('win32', 'x64', assets);
+    assert.equal((await target.check()).state, 'error');
+    assert.equal(target.availableInstaller, undefined);
+  }
   await checker.check(); assert.equal(calls, 1);
   await checker.check(true); assert.equal(calls, 1);
   now = 30001; await checker.check(true); assert.equal(calls, 2);
@@ -42,7 +71,7 @@ async function main() {
   const retry = new UpdateChecker('0.1.8', async () => {
     if (offline) throw Error('offline');
     return { ok: true, json: async () => release };
-  }, () => now);
+  }, () => now, 10000, windowsTarget);
   assert.equal((await retry.check()).state, 'error');
   offline = false; now = 30001; assert.equal((await retry.check()).state, 'available');
   const timeout = new UpdateChecker('0.1.8', async (_url, { signal }) => new Promise((_resolve, reject) => {
@@ -56,18 +85,19 @@ async function main() {
   await app.whenReady();
   const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true } });
   try {
-    await win.loadURL('data:text/html,<button id="update-btn" hidden>Update available</button><button id="settings-btn">Settings</button><main></main>');
+    await win.loadURL('data:text/html,<button id="update-btn" hidden>Update available</button><button id="downloads-btn">Downloads</button><main></main>');
     const results = await win.webContents.executeJavaScript(`(async () => {
       ${ui.outputFiles[0].text}
       const checks = [], check = (name, ok) => { if (!ok) throw Error(name); checks.push(name); };
       const tick = () => new Promise(r => setTimeout(r, 0));
-      let reply = { state: 'current', currentVersion: '0.1.8' }, opened = 0, failOpen = false, settingsOpened = false;
+      let reply = { state: 'current', currentVersion: '0.1.8' }, requested = 0, failDownload = false, settingsOpened = false, downloadsOpened = 0;
       let manualCheck = false;
       window.nabsun = {
-        updates: { check: async manual => { manualCheck = manual; return reply; }, open: async () => { if (failOpen) throw Error('offline'); opened++; } },
+        updates: { check: async manual => { manualCheck = manual; return reply; }, download: async () => { if (failDownload) throw Error('offline'); requested++; } },
+        window: { openWorkspace: (name, target) => { settingsOpened = name === 'settings' && target === 'updates'; } },
         localModel: { onStatus: () => () => {} },
       };
-      document.querySelector('#settings-btn').onclick = () => { settingsOpened = true; };
+      document.querySelector('#downloads-btn').onclick = () => { downloadsOpened++; };
       document.querySelector('main').append(Updates.updatesSection());
       Updates.startUpdateChecks(); await tick();
       const text = () => document.querySelector('[data-update-status]').textContent;
@@ -75,15 +105,17 @@ async function main() {
       reply = { state: 'available', currentVersion: '0.1.8', latestVersion: '0.2.0' };
       document.querySelector('[data-update-check]').click(); await tick();
       check('manual check requests fresh release metadata', manualCheck === true);
-      check('manual check shows toolbar notification and download action', !document.querySelector('#update-btn').hidden && !document.querySelector('[data-update-open]').hidden && text().includes('0.2.0'));
-      document.querySelector('#update-btn').click(); await tick();
-      document.querySelector('[data-update-open]').click(); await tick();
-      check('both actions open the release page', opened === 2);
+      check('manual check shows toolbar notification and download action', !document.querySelector('#update-btn').hidden && !document.querySelector('[data-update-download]').hidden && text().includes('0.2.0'));
+      document.querySelector('#update-btn').click();
+      document.querySelector('[data-update-download]').click(); await tick();
+      check('starting a download blocks duplicate clicks and opens Downloads', requested === 1 && downloadsOpened === 1);
+      document.querySelector('[data-update-download]').click(); await tick();
+      check('Settings also starts the download inside Nabsun', requested === 2 && downloadsOpened === 2);
       reply = { state: 'error', currentVersion: '0.1.8' };
       await Updates.checkForUpdates();
       check('failure allows retry and preserves known update', text().includes('Could not check') && !document.querySelector('[data-update-check]').disabled && !document.querySelector('#update-btn').hidden);
-      failOpen = true; document.querySelector('#update-btn').click(); await tick();
-      check('download open failure is visible', settingsOpened && text().includes('Could not open'));
+      failDownload = true; document.querySelector('#update-btn').click(); await tick();
+      check('download failure is visible in App updates', settingsOpened && text().includes('Could not start the update download'));
       reply = { state: 'current', currentVersion: '0.2.0' };
       await Updates.checkForUpdates();
       check('successful retry clears error and stale notification', text().includes('up to date') && document.querySelector('#update-btn').hidden);
@@ -157,7 +189,8 @@ async function main() {
       const panel = view.modelSection({ provider: 'local', localModel: { serverPath: '', modelPath: '', contextSize: 8192, threads: 0 } });
       root.replaceChildren(panel);
       const advanced = panel.querySelector('.settings-advanced');
-      if (!advanced || advanced.open || advanced.querySelectorAll('input').length !== 4) throw Error('Advanced local controls must be preserved but collapsed');
+      if (!advanced || advanced.open || advanced.querySelectorAll('input').length !== 5 ||
+          !advanced.querySelector('input[placeholder="Optional mmproj GGUF path"]')) throw Error('Advanced local controls must include the optional vision projector and stay collapsed');
       advanced.querySelector('summary').click();
       if (!advanced.open) throw Error('Advanced controls cannot be opened');
       const input = advanced.querySelector('input');

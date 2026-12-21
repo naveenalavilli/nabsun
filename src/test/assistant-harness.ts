@@ -328,6 +328,22 @@ async function main() {
       assert.ok(reopened.every(tab => formDraft.includes(tab.id)));
       assert.equal(provider.requests.length, promptsBefore, 'preparing a draft sends no assistant request');
       await assistantUI.executeJavaScript('document.querySelector("#prompt").value = ""');
+      await win.shell.webContents.executeJavaScript('document.querySelector("#saved-workspaces-btn").click()');
+      await until(() => assistantUI.executeJavaScript('document.querySelector("#view-saved-workspaces").classList.contains("active")'));
+      await assistantUI.executeJavaScript(`
+        const workspace = document.querySelector('.saved-workspace-card');
+        workspace.querySelector('details').open = true;
+        workspace.querySelector('.remove-saved-tab').click();
+      `);
+      await until(() => assistantUI.executeJavaScript('document.querySelector(".saved-workspace-card summary")?.textContent === "1 tab"'));
+      const [edited] = new SavedWorkspaces().list();
+      assert.deepEqual(edited.pages.map(page => page.url), [secondUrl]);
+      assert.equal(edited.activeIndex, 0);
+      assert.ok(reopened.every(tab => win.tabs.states.some(live => live.id === tab.id)));
+      assert.equal(await assistantUI.executeJavaScript('document.querySelector(".saved-workspace-card details").open'), true);
+      assert.throws(() => new SavedWorkspaces().removePage(saved.id, 0, JSON.stringify(saved.pages)), /saved tabs changed/);
+      assert.throws(() => new SavedWorkspaces().removePage(saved.id, 0, JSON.stringify(edited.pages)), /at least one/);
+      console.log('PASS removing a saved tab updates the workspace without closing any live tabs');
       for (const tab of reopened) win.tabs.close(tab.id);
       win.tabs.activate(browserTab.id);
       await assistantUI.executeJavaScript(`window.nabsun.savedWorkspaces.rename(${JSON.stringify(saved.id)}, 'Trip')`);
@@ -439,7 +455,7 @@ async function main() {
       const address = scheduleServer.address();
       assert.ok(address && typeof address !== 'string');
       const ui = win.assistant.webContents;
-      await ui.executeJavaScript('document.querySelector("#scheduled-tasks-btn").click()');
+      await ui.executeJavaScript('document.querySelector("#scheduled-task-bell").click()');
       await until(() => ui.executeJavaScript('document.querySelector("#view-scheduled-tasks").classList.contains("active")'));
       await ui.executeJavaScript(`(() => {
         document.querySelector('#scheduled-task-editor summary').click();
@@ -464,6 +480,9 @@ async function main() {
       const [task] = new ScheduledTasks(schedulerDeps).list();
       assert.equal(task.enabled, false);
       assert.ok(task.runs[0].chatId && sessions.load(task.runs[0].chatId));
+      await until(() => ui.executeJavaScript('document.querySelector("#scheduled-task-badge").textContent === "1" && !document.querySelector("#scheduled-task-badge").hidden'));
+      await ui.executeJavaScript('[...document.querySelectorAll("#scheduled-tasks-list button")].find(button => button.textContent === "Mark as read").click()');
+      await until(() => ui.executeJavaScript('document.querySelector("#scheduled-task-badge").hidden'));
       assert.equal(win.tabs.activeTabId, before);
       console.log('PASS a schedule created in the UI checks its own website in the background and saves the result to chat');
 
@@ -916,12 +935,11 @@ async function main() {
     assert.equal(await win.assistant.webContents.executeJavaScript('document.querySelector("#assistant-menu").open'), true);
     const compactHeader = await win.assistant.webContents.executeJavaScript(`(() => {
       const head = document.querySelector('#sidebar-head').getBoundingClientRect();
-      const zoom = document.querySelector('#assistant-zoom').getBoundingClientRect();
       const options = document.querySelector('.assistant-options').getBoundingClientRect();
-      return { height: head.height, zoom: zoom.height, fits: options.left >= 0 && options.right <= innerWidth };
+      return { height: head.height, hasZoomButtons: !!document.querySelector('#assistant-zoom'), fits: options.left >= 0 && options.right <= innerWidth };
     })()`);
     assert.ok(compactHeader.height < 55, JSON.stringify(compactHeader));
-    assert.ok(compactHeader.zoom > 0 && compactHeader.fits);
+    assert.ok(!compactHeader.hasZoomButtons && compactHeader.fits);
     for (const zoom of [0.75, 2]) {
       win.assistant.webContents.setZoomFactor(zoom);
       const fits = await win.assistant.webContents.executeJavaScript(`(() => {
@@ -938,7 +956,7 @@ async function main() {
     await until(() => win.assistant.webContents.executeJavaScript('!document.querySelector("#assistant-menu").open'));
     await delay(150);
     fs.writeFileSync(path.join(artifacts, 'assistant-clean-header.png'), (await win.assistant.webContents.capturePage()).toPNG());
-    console.log('PASS compact assistant header keeps zoom and tools in a keyboard-dismissible overflow menu');
+    console.log('PASS compact assistant header keeps tools in a keyboard-dismissible overflow menu');
     await win.assistant.webContents.executeJavaScript('document.querySelector(".starter-tour").click()');
     await until(() => win.shell.webContents.executeJavaScript('document.querySelector("#view-onboarding").classList.contains("active")'));
     await win.shell.webContents.executeJavaScript('document.querySelector("[data-model-action=skip]").click()');
@@ -963,7 +981,13 @@ async function main() {
     console.log('PASS task guide opens the chosen draft with the current assistant without running it');
 
 
-    await win.assistant.webContents.executeJavaScript('document.querySelector("#prompt").value = "Preserved draft"; document.querySelector("#assistant-zoom-in").click()');
+    const zoomModifiers: Electron.KeyboardInputEvent['modifiers'] = process.platform === 'darwin' ? ['meta'] : ['control'];
+    const assistantZoomKey = (keyCode: string) => {
+      win.assistant.webContents.sendInputEvent({ type: 'keyDown', keyCode, modifiers: zoomModifiers });
+      win.assistant.webContents.sendInputEvent({ type: 'keyUp', keyCode, modifiers: zoomModifiers });
+    };
+    await win.assistant.webContents.executeJavaScript('document.querySelector("#prompt").value = "Preserved draft"; document.querySelector("#prompt").focus()');
+    assistantZoomKey('=');
     await until(() => settings.get().assistantZoom === 1.1);
     const assistantContentsId = win.assistant.webContents.id;
     await win.assistant.webContents.executeJavaScript('document.querySelector("#assistant-detach").click()');
@@ -1003,12 +1027,18 @@ async function main() {
     assert.equal(win.assistant.webContents.getZoomFactor(), 0.75);
     win.zoomAssistant(null);
     assert.equal(win.assistant.webContents.getZoomFactor(), 1);
-    win.assistant.webContents.sendInputEvent({ type: 'keyDown', keyCode: '=', modifiers: ['control'] });
+    assistantZoomKey('=');
     await until(() => settings.get().assistantZoom === 1.1);
-    win.assistant.webContents.sendInputEvent({ type: 'keyDown', keyCode: '0', modifiers: ['control'] });
+    assistantZoomKey('0');
     await until(() => settings.get().assistantZoom === 1);
     win.assistant.setSize(560, 820);
-    console.log('PASS hide/reopen preserves draft; independent zoom persists, clamps and resets');
+    // The browsing harness exercises trusted wheel input. Verify that the
+    // assistant forwards the resulting native zoom event to its own view.
+    win.assistant.webContents.emit('zoom-changed', {}, 'in');
+    await until(() => settings.get().assistantZoom === 1.1);
+    assistantZoomKey('0');
+    await until(() => settings.get().assistantZoom === 1);
+    console.log('PASS assistant zoom uses keyboard and modified scrolling, preserves drafts and stays independent of webpage zoom');
 
 
     const folderScope=fs.readdirSync(path.join(tmp,'sessions')).find(name=>name.endsWith('.json'))!.slice(0,-5);

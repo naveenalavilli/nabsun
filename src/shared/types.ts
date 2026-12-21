@@ -48,12 +48,15 @@ export interface ScheduledTaskInput {
   prompt: string;
   cadence: 'once' | 'hourly' | 'daily';
   firstAt: number;
+  notifyWhen?: string;
 }
 
 export interface ScheduledTaskRun {
   at: number;
   state: 'running' | 'finished' | 'failed' | 'interrupted' | 'missed';
   chatId?: string;
+  result?: string;
+  unread?: boolean;
 }
 
 export interface ScheduledTask extends ScheduledTaskInput {
@@ -276,6 +279,7 @@ export interface Settings {
     serverPath: string;
     /** Path to a .gguf file, to override the downloaded/default model. */
     modelPath: string;
+    visionProjectorPath?: string;
     /** Context window in tokens. Bigger costs RAM. */
     contextSize: number;
     /** CPU threads; 0 lets llama.cpp decide. */
@@ -406,6 +410,7 @@ export interface DownloadEntry {
   startedAt: number;
   completedAt?: number;
   paused: boolean;
+  installer?: boolean;
 }
 
 export interface Bookmark {

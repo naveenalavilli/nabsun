@@ -624,7 +624,7 @@ app.whenReady().then(async () => {
     // the hashed script executed rather than merely that something rendered.
     // `about` has no inline script, so its own static text is the marker.
     const ranMarker: Record<string, string> = {
-      home: 'Open a website and select Assistant',
+      home: 'Do more with Assistant:',
       about: 'Nabsun',
       // Rendered from the JSON fixture, so this proves the payload survived
       // substitution and parsed — not merely that the page loaded.
@@ -671,6 +671,9 @@ app.whenReady().then(async () => {
         ));
       }
       if (page === 'home') {
+        check('new tab starts the bundled assistant tip rotation with twenty examples', await cspTab.wc.executeJavaScript(
+          'document.querySelectorAll(".assistant-tip-examples span:not(.typed-example)").length === 20 && !document.querySelector(".assistant-tip-toggle").hidden',
+        ));
         check('new tab search leaves focus to the browser', await cspTab.wc.executeJavaScript(
           'document.activeElement.id !== "q" && !document.getElementById("q").autofocus',
         ));
@@ -1122,6 +1125,16 @@ app.whenReady().then(async () => {
       entry ? entry.savePath : 'no entry',
     );
     check('the download is named from the server', entry?.filename === 'notes.txt', entry?.filename);
+    const installer = { url: `${origin}/file.txt`, filename: 'Nabsun-test-x64-setup.exe' };
+    const updateStart = downloads.downloadUpdate(installer);
+    check('repeated update clicks join the same pending download', downloads.downloadUpdate(installer) === updateStart);
+    await updateStart;
+    const updateDone = await until(() => downloads.list().some(item => item.installer && item.state === 'completed'), 15_000);
+    const update = downloads.list().find(item => item.installer);
+    check('an update downloads directly with the expected installer filename',
+      updateDone && update?.filename === installer.filename && fs.readFileSync(update.savePath, 'utf8') === 'hello world');
+    await downloads.downloadUpdate(installer);
+    check('opening an already downloaded update reuses the file', downloads.list().filter(item => item.installer).length === 1);
     /* --------------------------------------------- chrome extensions ---- */
 
     const extDir = path.join(__dirname, '..', '..', 'scripts', 'fixtures', 'test-extension');

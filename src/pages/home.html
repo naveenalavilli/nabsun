@@ -113,11 +113,36 @@
       .search-button:hover { border-color: var(--accent); }
       .search-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       .assistant-tip {
-        margin: 0 auto; width: fit-content; max-width: 100%;
-        padding: 10px 15px; border: 1px solid var(--border); border-radius: 12px;
+        position: relative;
+        display: flex; justify-content: center; align-items: baseline;
+        column-gap: 0.45em; row-gap: 6px;
+        margin: 0 auto; width: 100%;
+        padding: clamp(14px, 3vw, 22px); border: 1px solid var(--border-strong); border-radius: 18px;
+        border-top: 3px solid var(--accent);
         background: var(--bg-raised); color: var(--text-dim); text-align: center;
+        font-size: clamp(15px, 2.4vw, 18px);
+      }
+      .assistant-tip > em { flex: none; }
+      @media (max-width: 500px) {
+        .assistant-tip { flex-direction: column; align-items: center; }
       }
       .assistant-tip strong { color: var(--text); }
+      .assistant-tip-examples {
+        display: grid; grid-template-columns: minmax(0, 1fr);
+        flex: 0 1 auto; min-width: 0; max-width: 100%;
+        color: var(--text); font-weight: 700;
+        line-height: inherit; text-wrap: balance;
+      }
+      .assistant-tip-examples span { grid-area: 1 / 1; }
+      .assistant-tip-examples span:not(.current):not(.typed-example) { display: none; }
+      .assistant-tip-examples .current.typing-source { color: transparent; }
+      .assistant-tip-toggle {
+        position: absolute; inset: 0;
+        width: 100%; padding: 0; border: 0; border-radius: inherit;
+        background: transparent; cursor: pointer;
+      }
+      .assistant-tip-toggle:hover { background: var(--hover); }
+      .assistant-tip-toggle:focus-visible { outline: 2px solid var(--accent); }
       .quick-tools { justify-self: start; display:flex; flex-wrap:wrap; gap:8px; margin-top:24px; }
       .quick-tools a {
         display: grid; place-items: center;
@@ -166,6 +191,13 @@
         font-size: 11.5px; color: var(--text-dim); max-width: 100%;
         overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
       }
+      #search, .assistant-tip, .quick-tools a, .tile {
+        background: var(--glass-surface);
+        box-shadow: var(--glass-depth);
+      }
+      #search:focus-within { box-shadow: 0 0 0 3px var(--accent-tint), var(--glass-depth); }
+      .assistant-tip { background: linear-gradient(135deg, var(--accent-tint), transparent 70%), var(--glass-surface); }
+      .quick-tools a:hover, .tile:hover { background: linear-gradient(var(--accent-tint), var(--accent-tint)), var(--glass-surface); }
     </style>
   </head>
   <body>
@@ -186,7 +218,32 @@
         <div id="tiles"></div>
       </section>
 
-      <p class="assistant-tip">Open a website and select <strong>Assistant</strong> to fill out a form or compare options across tabs.</p>
+      <div class="assistant-tip">
+        <em>Do more with <strong>Assistant</strong>:</em>
+        <div class="assistant-tip-examples">
+          <span class="current">Fill out a form so you can review it.</span>
+          <span>Compare prices across your open tabs.</span>
+          <span>Find a return policy and tell you the deadline.</span>
+          <span>Pull key dates out of a PDF you attach.</span>
+          <span>Explain what’s in a screenshot you share.</span>
+          <span>Tell you each morning if rain is expected.</span>
+          <span>Find flights that fit your budget and dates.</span>
+          <span>Compare hotel cancellation policies.</span>
+          <span>Find the right size using a store’s size chart.</span>
+          <span>Check whether a product is available for pickup.</span>
+          <span>Find opening hours for places you want to visit.</span>
+          <span>Put recipes from several tabs into one shopping list.</span>
+          <span>Turn an event page into a checklist of what to bring.</span>
+          <span>Draft a reply to an email you have open.</span>
+          <span>Collect names and dates from a page into a spreadsheet.</span>
+          <span>Find a specific charge in a statement you attach.</span>
+          <span>Explain an unfamiliar term on the page you’re reading.</span>
+          <span>Find the steps to cancel a subscription.</span>
+          <span>Find help instructions for your device.</span>
+          <span>Find upcoming events that fit your schedule.</span>
+        </div>
+        <button class="assistant-tip-toggle" type="button" aria-label="Pause examples" hidden></button>
+      </div>
     </main>
     <nav class="quick-tools" aria-label="Offline tools">
     <a class="games-launcher" href="nabsun://games" title="Offline games" aria-label="Offline games">
@@ -225,6 +282,7 @@
 
     <!-- Substituted by the internal-page handler; this page has no IPC bridge. -->
     <script id="tiles-data" type="application/json">{{TOP_SITES_JSON}}</script>
+    <!-- HOME_TIP_SCRIPT -->
     <script>
       // Favourites: bookmarks on the bar first, then most-visited sites.
       (() => {

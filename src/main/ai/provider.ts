@@ -41,6 +41,11 @@ export interface StreamRequest {
   conversationKey?: string;
 }
 
+export function latestUserImages(messages: ModelMessage[]) {
+  return messages.findLast(message => message.role === 'user')?.content
+    .filter((block): block is Extract<ModelBlock, { type: 'image' }> => block.type === 'image') ?? [];
+}
+
 export type StreamEvent =
   | { type: 'text'; delta: string }
   | { type: 'thinking'; delta: string }

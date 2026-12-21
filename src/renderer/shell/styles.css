@@ -461,8 +461,6 @@ body.no-bookmarks-bar #bookmarks-bar { display: none; }
 .assistant-window #sidebar { width: 100% !important; flex: 1; min-width: 0; border: 0; }
 .assistant-window #sidebar-head .row, .assistant-window #composer-chips { flex-wrap: wrap; }
 .assistant-window #prompt { min-width: 0; }
-#assistant-zoom { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-bottom: 8px; }
-#assistant-zoom button { padding: 4px 7px; }
 #content-placeholder { flex: 1; min-width: 0; background: var(--bg); }
 
 #sidebar-resizer { flex: 0 0 3px; cursor: col-resize; background: transparent; }
@@ -478,6 +476,7 @@ body.sidebar-closed #sidebar, body.sidebar-closed #sidebar-resizer { display: no
 
 #sidebar-head { padding: 10px 12px; border-bottom: 1px solid var(--border); }
 .assistant-titlebar { display:flex; align-items:center; gap:4px; min-height:30px; }
+.assistant-titlebar-logo { display:block; flex:none; width:21px; height:auto; margin-inline-end:3px; }
 .assistant-titlebar .icon-btn { width:28px; height:28px; color:var(--text-dim); }
 .assistant-titlebar #sidebar-title { font-size:13px; font-weight:650; }
 #sidebar-head { position:relative; z-index:5; padding:8px 10px; }
@@ -492,10 +491,6 @@ body.sidebar-closed #sidebar, body.sidebar-closed #sidebar-resizer { display: no
 .assistant-options > button:hover { background:var(--hover); }
 .assistant-menu-label { margin:8px 10px 4px; font-size:10px; color:var(--text-dim); font-weight:650; }
 .assistant-menu-divider { height:1px; margin:8px 2px; background:var(--border); }
-.assistant-options #assistant-zoom { margin:6px 2px; padding:8px; gap:6px; }
-.assistant-options #assistant-zoom > span { flex:1 0 100%; font-size:11px; color:var(--text-dim); margin-bottom:4px; }
-.assistant-options #assistant-zoom button { min-width:34px; min-height:30px; padding:4px 8px; border:1px solid var(--border); border-radius:6px; background:var(--bg-raised); color:var(--text); font:inherit; font-size:11px; cursor:pointer; }
-.assistant-options #assistant-zoom button:hover { border-color:var(--accent); }
 .assistant-options button:focus-visible { outline:2px solid var(--accent-text); outline-offset:1px; }
 #sidebar-title { color: var(--text); }
 .row { display: flex; align-items: center; gap: 8px; }
@@ -519,6 +514,8 @@ body.sidebar-closed #sidebar, body.sidebar-closed #sidebar-resizer { display: no
 #saved-workspaces-status:empty { display: none; }
 .saved-workspace-card h3 { margin: 0 0 6px; overflow-wrap: anywhere; }
 .saved-workspace-card li { overflow-wrap: anywhere; }
+.saved-workspace-card li:has(.remove-saved-tab) { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:4px; }
+.saved-workspace-card .remove-saved-tab { flex:none; }
 .saved-workspace-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 .saved-workspace-actions[hidden] { display: none; }
 .saved-workspace-card form { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
@@ -1350,6 +1347,11 @@ legend { padding: 0 6px; color: var(--text-dim); font-size: 11px; text-transform
 
 #chat-attachments { margin-bottom:8px; border:1px solid var(--border); border-radius:10px; background:var(--bg-input); }
 #chat-attachments > summary { padding:6px 9px; font-size:11px; color:var(--text-dim); cursor:pointer; }
+.attachment-section { position:relative; }
+.attachment-section:has(#attachment-image-info:not([hidden])) summary { padding-inline-end:32px; }
+#attachment-image-info { position:absolute; inset-block-start:1px; inset-inline-end:4px; width:26px; height:26px; color:var(--text-dim); }
+#attachment-image-info[hidden], #attachment-image-note[hidden] { display:none; }
+#attachment-image-note { margin:0 0 8px; }
 .attachment-tabs { position:relative; min-inline-size:0; margin:0; padding:0 8px 8px; border:0; }
 .attachment-tabs > input { position:absolute; width:1px; height:1px; opacity:0; }
 .attachment-tabs > label { display:inline-block; padding:4px 8px; border-radius:5px; color:var(--text-dim); font-size:11px; cursor:pointer; }
@@ -1494,3 +1496,47 @@ legend { padding: 0 6px; color: var(--text-dim); font-size: 11px; text-transform
 #update-version { font-size:10px; padding-left:7px; border-left:1px solid currentColor; }
 #update-btn[hidden] { display:none !important; }
 @media(max-width:1000px) { #update-version { display:none; } }
+#scheduled-task-bell { position: relative; }
+#scheduled-task-badge { position: absolute; inset: 0 0 auto auto; min-width: 15px; padding: 0 3px; border-radius: 12px; background: var(--accent-text); color: var(--bg); font-size: 10px; line-height: 15px; text-align: center; }
+.scheduled-task-result { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0; }
+
+/* Glass finish for app-owned surfaces. The native webpage keeps its own canvas. */
+#topchrome {
+  background: radial-gradient(ellipse at 86% -20%, var(--glass-tint), transparent 62%),
+    radial-gradient(ellipse at 8% 0%, #ffffff14, transparent 55%),
+    linear-gradient(160deg, var(--chrome-raised), var(--chrome) 85%);
+}
+#tabstrip, #toolbar { background-color: transparent; }
+#bookmarks-bar { background: linear-gradient(180deg, var(--chrome-raised), var(--chrome)); }
+#omnibox, #new-tab-address, .tab.active {
+  background-image: linear-gradient(155deg, #ffffff25, transparent 47%, #ffffff09);
+  box-shadow: inset 0 1px 0 #ffffff33, inset 0 -1px 0 #0003;
+}
+#omnibox:focus-within, #new-tab-address:focus { box-shadow: 0 0 0 2px var(--ring), inset 0 1px 0 #ffffff20; }
+#sidebar, #workspace { background-image: var(--glass-wash); }
+#sidebar-head, .workspace-top, .settings-rail {
+  background: var(--glass-solid);
+  box-shadow: inset 0 1px 0 var(--glass-edge);
+}
+.settings-category fieldset, .settings-card, .assistant-connection-card,
+.saved-workspace-card, #scheduled-task-editor, #save-workspace, .starter-questions button,
+.welcome-illustration, .assistant-options, .composer-box {
+  background: var(--glass-surface);
+  box-shadow: var(--glass-depth);
+}
+.assistant-connection-card.active, .starter-questions button[aria-pressed=true] {
+  background: linear-gradient(140deg, var(--accent-tint), transparent), var(--glass-surface);
+  background-color: var(--bg-input);
+}
+.composer-box:focus-within {
+  box-shadow: 0 0 0 3px var(--accent-tint), var(--glass-depth);
+}
+.assistant-options { backdrop-filter: blur(24px) saturate(1.35); }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .assistant-options { backdrop-filter: none; }
+  #topchrome, #bookmarks-bar { background: var(--chrome); }
+}
+@media (forced-colors: active) {
+  .assistant-options { backdrop-filter: none; }
+  #sidebar, #workspace, #topchrome, #bookmarks-bar { background-image: none; }
+}

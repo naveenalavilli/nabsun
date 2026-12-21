@@ -64,6 +64,10 @@ async function main() {
       if (Date.now() >= focusDeadline) throw new Error('The input test page did not receive keyboard focus.');
       await delay(50);
     }
+    // Let layout paint before the first trusted pointer gesture.
+    await tab.wc.executeJavaScript(
+      'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))',
+    );
     const refs = async () => {
       const snapshot = await tabs.callBridge<PageSnapshot>(
         tab,

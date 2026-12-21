@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { app } from 'electron';
-import { ScheduledTasks } from '../main/scheduledTasks';
+import { ScheduledTasks, scheduledResult } from '../main/scheduledTasks';
 import type { ScheduledTaskInput } from '../shared/types';
 
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'nabsun-schedules-test-'));
@@ -111,6 +111,31 @@ async function main() {
   assert.ok(queued.list().every(task => task.runs[0]?.state === 'finished'));
   for (const task of queued.list()) queued.remove(task.id);
   console.log('PASS recently due tasks survive restart and wait through consecutive long runs without being marked missed');
+
+  let rain = false;
+  assert.deepEqual(scheduledResult('Forecast unavailable.\nNABSUN_NOTIFY: UNKNOWN', true),
+    { text: 'Forecast unavailable.', notify: true });
+  assert.equal(scheduledResult('No classification was returned.', true).notify, true);
+  const alerts = new ScheduledTasks({ ...deps, run: async () => scheduledResult(
+    rain ? 'Rain likely after noon.\nNABSUN_NOTIFY: YES' : 'No rain expected today.\nNABSUN_NOTIFY: NO', true,
+  ) });
+  alerts.save({ ...input('Weather', 'hourly'), notifyWhen: 'Rain is expected today' });
+  now += 1_000;
+  await alerts.tick();
+  const quiet = alerts.list()[0];
+  assert.equal(quiet.runs[0].result, 'No rain expected today.');
+  assert.equal(quiet.runs[0].unread, false);
+  rain = true;
+  now = quiet.nextAt!;
+  await alerts.tick();
+  const notified = alerts.list()[0];
+  assert.equal(notified.runs[0].unread, true);
+  alerts.markRead(notified.id, quiet.runs[0].at);
+  assert.equal(alerts.list()[0].runs[0].unread, true);
+  alerts.markRead(notified.id, notified.runs[0].at);
+  assert.equal(new ScheduledTasks({ ...deps, run: async () => false }).list()[0].runs[0].unread, false);
+  alerts.remove(notified.id);
+  console.log('PASS quiet results stay in history, alerts persist and reading an older result leaves newer alerts unread');
 
   const batch = new ScheduledTasks({ ...deps, run: async () => { throw Error('Unexpected replay'); } });
   for (let index = 0; index < 50; index++) batch.save(input(`Missed ${index}`, 'daily'));
