@@ -28,25 +28,18 @@ Get an available build for your platform from [GitHub Releases](https://github.c
 ### Windows
 
 1. Open the downloaded setup file and follow the installer.
-2. If Windows shows **Windows protected your PC**, choose **More info**. If you
-   trust the official download, choose **Run anyway**.
-3. Open **Nabsun** from the Start menu. The portable build opens directly.
+2. Open **Nabsun** from the Start menu. The portable build opens directly.
 
-Windows builds are unsigned. Some managed computers or security policies do not
-offer an exception; ask your administrator rather than disabling protection.
+Stable Windows installers are Authenticode signed. If a managed computer blocks
+installation, contact your administrator.
 
 ### Mac
 
-1. Check **Apple menu > About This Mac** for an Apple M-series chip.
-2. Open the downloaded ZIP and drag **Nabsun.app** to **Applications**.
-3. Open Nabsun. If macOS cannot verify the developer, dismiss the message. If
-   you trust the official download, use **System Settings > Privacy & Security >
-   Open Anyway**, then confirm the opening.
+1. Check **Apple menu > About This Mac** for an Apple chip or Intel processor.
+2. Open the matching DMG and drag **Nabsun.app** to **Applications**.
+3. Open **Nabsun** from **Applications**.
 
-The public v1.0.6 Mac build is ad-hoc signed, without an Apple Developer ID
-signature or notarization. New production versions require Developer ID signing
-and Apple notarization in protected CI. A damage or malware warning needs investigation; do not treat it
-as an ordinary publisher warning. See the [illustrated installation steps](https://nabsun.com/#download).
+Stable Mac installers are Developer ID signed and Apple-notarized.
 
 ### Local AI and download checks
 
