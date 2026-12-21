@@ -27,9 +27,10 @@ const truncate = (s: string, n = 32) =>
 export function attachContextMenu(deps: ContextMenuDeps, tab: Tab): void {
   tab.wc.on('context-menu', (_event, params) => {
     const menu = Menu.buildFromTemplate(buildTemplate(deps, tab, params));
-    const offset = deps.contentBounds();
+    const host = deps.tabs.hostWindow(tab.id);
+    const offset = host === deps.window ? deps.contentBounds() : { x: 0, y: 0 };
     menu.popup({
-      window: deps.window,
+      window: host,
       // params.x/y are relative to the page view, not the window.
       x: Math.round(params.x + offset.x),
       y: Math.round(params.y + offset.y),

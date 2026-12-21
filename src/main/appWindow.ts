@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { app, BaseWindow, WebContentsView, screen } from 'electron';
+import { app, BaseWindow, WebContentsView, screen, type Menu } from 'electron';
 import type { Settings, WindowState } from '../shared/types';
 import { CH } from '../shared/ipc';
 import type { HistoryStore } from './history';
@@ -39,6 +39,7 @@ class AssistantWindow extends BaseWindow {
 }
 
 export class AppWindow {
+  browserMenu?: Menu;
   readonly window: BaseWindow;
   readonly shell: WebContentsView;
   readonly overlay: WebContentsView;

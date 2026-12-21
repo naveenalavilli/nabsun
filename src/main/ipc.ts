@@ -8,7 +8,7 @@ import type {Workflow} from '../shared/workflows';
 import fs from 'node:fs';
 import path from 'node:path';
 import { once } from 'node:events';
-import { app, dialog, session, shell } from 'electron';
+import { app, dialog, Menu, screen, session, shell } from 'electron';
 import { pathToFileURL } from 'node:url';
 import { uiIpc } from './uiSecurity';
 import { UpdateChecker } from './updates';
@@ -157,6 +157,31 @@ export function registerIpc(deps: IpcDeps): void {
     agent.userSwitchedTab();
   });
   ipcMain.on(CH.tabReorder, (_e, id: string, index: number) => win.tabs.reorder(id, index));
+  ipcMain.on(CH.tabMenu, (_e, id: string) => {
+    if (!win.tabs.byId(id)) return;
+    Menu.buildFromTemplate([
+      win.tabs.isDetached(id)
+        ? { label: 'Move Tab Back', click: () => win.tabs.reattach(id) }
+        : { label: 'Move Tab to New Window', enabled: win.tabs.canDetach(id), click: () => win.tabs.detach(id) },
+      { label: 'Close Tab', click: () => win.tabs.close(id) },
+    ]).popup({ window: win.window });
+  });
+  ipcMain.on(CH.tabDragOut, (_e, id: string) => {
+    const cursor = screen.getCursorScreenPoint();
+    const bounds = win.window.getBounds();
+    const chrome = win.window.getContentBounds();
+    // On a maximized window, pulling down from the tab strip also detaches.
+    if (cursor.x < bounds.x - 10 || cursor.x > bounds.x + bounds.width + 10 ||
+        cursor.y < bounds.y - 10 || cursor.y > chrome.y + 64) {
+      win.tabs.detach(id, cursor);
+    }
+  });
+  ipcMain.on(CH.tabDropBack, (_e, id: string, index: number) => {
+    if (!Number.isInteger(index) || index < 0 || !win.tabs.isDetached(id)) return;
+    win.tabs.reattach(id);
+    win.tabs.reorder(id, index);
+    agent.userSwitchedTab();
+  });
   ipcMain.on(CH.tabNavigate, (_e, id: string, input: string) => {
     if(typeof input==='string'&&/^nabsun:\/\/activity\/?$/i.test(input.trim())){win.openWorkspace('activity');return}
     if(typeof input==='string'&&/^nabsun:\/\/settings\/?$/i.test(input.trim())){win.openWorkspace('settings');return}
@@ -183,6 +208,9 @@ export function registerIpc(deps: IpcDeps): void {
   /* -------------------------------------------------------------- window */
 
   ipcMain.on(CH.winMinimize, () => win.window.minimize());
+  ipcMain.on(CH.winMenu, () => {
+    if (!win.window.isDestroyed()) win.browserMenu?.popup({ window: win.window, x: 8, y: 36 });
+  });
   ipcMain.on(CH.winMaximize, () => {
     if (win.window.isMaximized()) win.window.unmaximize();
     else win.window.maximize();
@@ -1147,6 +1175,9 @@ export function handleCommand(deps: IpcDeps, command: string, arg?: unknown): vo
       break;
     case 'close-tab':
       if (active) win.tabs.close(active);
+      break;
+    case 'detach-tab':
+      if (active) win.tabs.detach(active);
       break;
     case 'reload':
       win.tabs.active?.reload();

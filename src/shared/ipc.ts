@@ -67,6 +67,9 @@ export const CH = {
   // tabs
   tabNew: 'tab:new',
   tabClose: 'tab:close',
+  tabMenu: 'tab:menu',
+  tabDragOut: 'tab:drag-out',
+  tabDropBack: 'tab:drop-back',
   tabActivate: 'tab:activate',
   tabReorder: 'tab:reorder',
   tabNavigate: 'tab:navigate',
@@ -80,6 +83,7 @@ export const CH = {
 
   // window chrome
   winMinimize: 'win:minimize',
+  winMenu: 'win:menu',
   winMaximize: 'win:maximize',
   winClose: 'win:close',
   sidebarToggle: 'sidebar:toggle',
@@ -307,6 +311,9 @@ export interface ShellApi {
   tabs: {
     create(url?: string, opts?: { background?: boolean }): Promise<string>;
     close(id: string): void;
+    showMenu(id: string): void;
+    dragOut(id: string): void;
+    dropBack(id: string, index: number): void;
     activate(id: string): void;
     reorder(id: string, toIndex: number): void;
     navigate(id: string, input: string): void;
@@ -320,6 +327,7 @@ export interface ShellApi {
   };
 
   window: {
+    showMenu(): void;
     minimize(): void;
     maximize(): void;
     close(): void;

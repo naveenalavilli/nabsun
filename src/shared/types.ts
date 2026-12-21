@@ -7,6 +7,7 @@
 /* ------------------------------------------------------------------ tabs -- */
 
 export interface TabState {
+  detached?: boolean;
   id: string;
   url: string;
   /** The URL currently shown in the omnibox (may differ while the user types). */

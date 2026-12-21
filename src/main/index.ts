@@ -659,6 +659,7 @@ function buildMenu(deps: IpcDeps) {
       label: 'File',
       submenu: [
         { label: 'New Tab', accelerator: 'CmdOrCtrl+T', click: run('new-tab') },
+        { label: 'Move Tab to New Window', click: run('detach-tab') },
         { label: 'New Private Window', accelerator: 'CmdOrCtrl+Shift+N', click: run('new-private-window') },
         { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: run('close-tab') },
         { type: 'separator' },
@@ -868,6 +869,7 @@ function buildMenu(deps: IpcDeps) {
       ],
     },
   ]);
+  deps.win.browserMenu = menu;
   Menu.setApplicationMenu(menu);
 }
 

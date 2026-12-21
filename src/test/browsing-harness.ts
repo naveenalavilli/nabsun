@@ -304,6 +304,33 @@ app.whenReady().then(async () => {
     await until(() => tab.wc.getTitle() === 'Home Page');
     check('a page loads over HTTP', tab.wc.getTitle() === 'Home Page', tab.wc.getTitle());
 
+    const floatingTab = tabs.create(origin);
+    await until(() => floatingTab.wc.getTitle() === 'Home Page');
+    const floatingContents = floatingTab.wc;
+    await floatingContents.executeJavaScript(`(() => {
+      const input = document.createElement('input');
+      input.id = 'unsaved';
+      input.value = 'Draft before detaching';
+      document.body.append(input);
+    })()`);
+    const detached = tabs.detach(floatingTab.id);
+    check('detaching transfers the live view and leaves a regular tab active',
+      !!detached && detached.contentView.children.includes(floatingTab.view) &&
+      tabs.states.some(item => item.id === floatingTab.id && item.detached) && tabs.activeTabId === tab.id &&
+      floatingTab.wc === floatingContents);
+    tabs.setContentVisible(false);
+    check('the main panel does not hide the detached tab', floatingTab.view.getVisible());
+    tabs.setContentVisible(true);
+    tabs.reattach(floatingTab.id);
+    check('reattaching preserves the view, address, and unsaved page state',
+      !!detached?.isDestroyed() && window.contentView.children.includes(floatingTab.view) &&
+      tabs.activeTabId === floatingTab.id && floatingTab.wc === floatingContents &&
+      await floatingContents.executeJavaScript("document.querySelector('#unsaved').value === 'Draft before detaching'"));
+    const detachedAgain = tabs.detach(floatingTab.id);
+    detachedAgain?.close();
+    check('closing a detached window closes only its tab',
+      !!detachedAgain?.isDestroyed() && !tabs.byId(floatingTab.id) && tabs.activeTabId === tab.id);
+
     const retryTab = tabs.create(origin);
     await until(() => retryTab.wc.getTitle() === 'Home Page');
     tabs.navigate(retryTab.id, origin + '/retry');

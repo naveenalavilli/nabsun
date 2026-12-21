@@ -95,6 +95,7 @@ const configs = [
   nodeBundle('src/mcp-server/main.ts', `${out}/bin/nabsun-mcp.js`),
   webBundle('src/renderer/shell/main.ts', `${out}/renderer/shell/main.js`),
   webBundle('src/renderer/private/main.ts', `${out}/renderer/private/main.js`),
+  webBundle('src/renderer/detached/main.ts', `${out}/renderer/detached/main.js`),
   webBundle('src/renderer/overlay/overlay.ts', `${out}/renderer/overlay/overlay.js`),
   {
     ...webBundle('src/page/home-tip.ts', `${out}/pages/home-tip.js`),
@@ -125,6 +126,8 @@ function copyStatic() {
     ['src/renderer/shell/styles.css', 'renderer/shell/styles.css'],
     ['src/renderer/private/index.html', 'renderer/private/index.html'],
     ['src/renderer/private/styles.css', 'renderer/private/styles.css'],
+    ['src/renderer/detached/index.html', 'renderer/detached/index.html'],
+    ['src/renderer/detached/styles.css', 'renderer/detached/styles.css'],
     ['src/pages/themes.css', 'renderer/shell/themes.css'],
     ['src/pages/themes.css', 'renderer/overlay/themes.css'],
     ['src/renderer/overlay/index.html', 'renderer/overlay/index.html'],

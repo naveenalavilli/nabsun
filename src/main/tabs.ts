@@ -5,7 +5,8 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { WebContentsView, type BaseWindow, type WebContents, type WebContentsViewConstructorOptions } from 'electron';
+import { BaseWindow, Menu, screen, WebContentsView, type Point, type WebContents, type WebContentsViewConstructorOptions } from 'electron';
+import { lockUiNavigation } from './uiSecurity';
 import { requestExternalLink } from './externalLinks';
 import { isDevToolsShortcut, PageDevTools } from './pageDevTools';
 import type { TabState } from '../shared/types';
@@ -197,6 +198,7 @@ export declare interface TabManager {
 export class TabManager extends EventEmitter {
   private tabs: Tab[] = [];
   private activeId: string | null = null;
+  private readonly detached = new Map<string, BaseWindow>();
   private previews = new Map<string, string>();
   private previewGeneration = 0;
   private capturingPreview = false;
@@ -254,7 +256,7 @@ export class TabManager extends EventEmitter {
   }
 
   get states(): TabState[] {
-    return this.tabs.map((t) => t.state);
+    return this.tabs.map(tab => ({ ...tab.state, detached: this.detached.has(tab.id) }));
   }
 
   byId(id: string): Tab | null {
@@ -308,6 +310,8 @@ export class TabManager extends EventEmitter {
     const idx = this.tabs.findIndex((t) => t.id === id);
     if (idx === -1) return;
     const [tab] = this.tabs.splice(idx, 1);
+    const detached = this.detached.get(id);
+    this.detached.delete(id);
     const contents = tab.liveWc;
     if (contents) this.inspector.close(contents);
 
@@ -318,14 +322,16 @@ export class TabManager extends EventEmitter {
     }
 
     try {
-      this.opts.window.contentView.removeChildView(tab.view);
+      (detached ?? this.opts.window).contentView.removeChildView(tab.view);
     } catch {
       /* view already detached */
     }
     tab.destroy();
+    if (detached && !detached.isDestroyed()) detached.destroy();
 
     if (this.activeId === id) {
-      const next = this.tabs[Math.min(idx, this.tabs.length - 1)];
+      const attached = this.tabs.filter(candidate => !this.detached.has(candidate.id));
+      const next = attached[Math.min(idx, attached.length - 1)];
       this.activeId = next?.id ?? null;
       if (next) {
         next.view.setVisible(this.contentVisible);
@@ -339,13 +345,129 @@ export class TabManager extends EventEmitter {
   activate(id: string, focus = true) {
     const tab = this.byId(id);
     if (!tab) return;
-    for (const t of this.tabs) t.view.setVisible(this.contentVisible && t.id === id);
+    const detached = this.detached.get(id);
+    if (detached) {
+      if (focus) {
+        if (detached.isMinimized()) detached.restore();
+        detached.focus();
+        tab.liveWc?.focus();
+      }
+      return;
+    }
+    for (const t of this.tabs) {
+      if (!this.detached.has(t.id)) t.view.setVisible(this.contentVisible && t.id === id);
+    }
     this.activeId = id;
     // Re-adding raises the view above the shell so it is not painted over.
     this.opts.window.contentView.addChildView(tab.view);
     this.layoutActive();
     if (focus && this.contentVisible) tab.liveWc?.focus();
     this.emitUpdate();
+  }
+
+  canDetach(id: string): boolean {
+    const tab = this.byId(id);
+    return !this.opts.privateBrowsing && !!tab?.liveWc && /^https?:\/\//i.test(tab.url) && !this.detached.has(id);
+  }
+
+  isDetached(id: string): boolean {
+    return this.detached.has(id);
+  }
+
+  hostWindow(id: string): BaseWindow {
+    return this.detached.get(id) ?? this.opts.window;
+  }
+
+  reattach(id: string): void {
+    const tab = this.byId(id);
+    const window = this.detached.get(id);
+    const owner = this.opts.window;
+    if (!tab || !window || window.isDestroyed() || owner.isDestroyed()) return;
+    this.detached.delete(id);
+    window.contentView.removeChildView(tab.view);
+    owner.contentView.addChildView(tab.view);
+    window.destroy();
+    owner.show();
+    this.activate(id);
+  }
+
+  detach(id: string, cursor?: Point): BaseWindow | undefined {
+    const tab = this.byId(id);
+    if (!tab || !this.canDetach(id) || this.disposed) return;
+    const owner = this.opts.window;
+    const area = cursor ? screen.getDisplayNearestPoint(cursor).workArea : undefined;
+    const width = Math.min(1000, area?.width ?? 1000);
+    const height = Math.min(700, area?.height ?? 700);
+    const position = cursor && area ? {
+      x: Math.max(area.x, Math.min(cursor.x - 100, area.x + area.width - width)),
+      y: Math.max(area.y, Math.min(cursor.y - 44, area.y + area.height - height)),
+    } : {};
+    const detached = new BaseWindow({ ...position, width, height, minWidth: 360, minHeight: 300, show: false });
+    const strip = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+    const stripContents = strip.webContents;
+    lockUiNavigation(stripContents);
+    detached.contentView.addChildView(strip);
+    void stripContents.loadFile(path.join(__dirname, '..', 'renderer', 'detached', 'index.html'), { hash: id }).catch(() => {});
+    const regularMenu = Menu.getApplicationMenu();
+    const restoreMenu = () => {
+      if (process.platform === 'darwin' && Menu.getApplicationMenu() === menu) Menu.setApplicationMenu(regularMenu);
+    };
+    const menu = Menu.buildFromTemplate([
+      ...(process.platform === 'darwin' ? [{ role: 'appMenu' as const }] : []),
+      { label: 'Tab', submenu: [
+        { label: 'Move Tab Back', click: () => this.reattach(id) },
+        { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: () => this.close(id) },
+      ] },
+      { role: 'editMenu' },
+      { label: 'View', submenu: [
+        { label: 'Back', accelerator: 'Alt+Left', click: () => tab.goHistory(-1) },
+        { label: 'Forward', accelerator: 'Alt+Right', click: () => tab.goHistory(1) },
+        { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => tab.reload() },
+      ] },
+    ]);
+    if (process.platform === 'darwin') {
+      detached.on('focus', () => Menu.setApplicationMenu(menu));
+      detached.on('blur', restoreMenu);
+    } else detached.setMenu(menu);
+    const updateTitle = () => {
+      const url = tab.state.url;
+      // Use the browser's address rather than the website-controlled title.
+      const origin = /^https?:\/\//i.test(url) && URL.canParse(url) ? new URL(url).origin : 'Detached tab';
+      detached.setTitle(origin + ' · Nabsun');
+    };
+    const layout = () => {
+      const [width, height] = detached.getContentSize();
+      strip.setBounds({ x: 0, y: 0, width, height: 36 });
+      tab.view.setBounds({ x: 0, y: 36, width, height: Math.max(0, height - 36) });
+    };
+    detached.on('resize', layout);
+    detached.once('close', event => {
+      event.preventDefault();
+      this.close(id);
+    });
+    detached.once('closed', () => {
+      if (!stripContents.isDestroyed()) stripContents.close();
+      this.removeListener('update', updateTitle);
+      restoreMenu();
+    });
+    this.on('update', updateTitle);
+    const contents = tab.liveWc;
+    if (contents) this.inspector.close(contents);
+    this.detached.set(id, detached);
+    owner.contentView.removeChildView(tab.view);
+    detached.contentView.addChildView(tab.view);
+    tab.view.setVisible(true);
+    layout();
+    updateTitle();
+    if (this.activeId === id) {
+      const next = this.tabs.find(candidate => !this.detached.has(candidate.id));
+      if (next) this.activate(next.id, false);
+      else this.create(undefined, { focus: false });
+    }
+    detached.show();
+    tab.liveWc?.focus();
+    this.emitUpdate();
+    return detached;
   }
 
   reorder(id: string, toIndex: number) {
@@ -437,7 +559,9 @@ export class TabManager extends EventEmitter {
 
   setContentVisible(visible: boolean) {
     this.contentVisible = visible;
-    for (const tab of this.tabs) tab.view.setVisible(visible && tab.id === this.activeId);
+    for (const tab of this.tabs) {
+      if (!this.detached.has(tab.id)) tab.view.setVisible(visible && tab.id === this.activeId);
+    }
     this.layoutActive();
   }
 
@@ -461,11 +585,15 @@ export class TabManager extends EventEmitter {
     // Isolated mode applies zoom without affecting other tabs on the same site.
     wc.setZoomMode('isolated');
     bindWheelZoom(wc, direction => this.zoom(tab.id, direction),
-      () => this.activeId === tab.id && this.contentVisible && !this.disposed);
+      () => !this.disposed && (this.detached.has(tab.id) || (this.activeId === tab.id && this.contentVisible)));
     wc.on('before-input-event', (event, input) => {
       if (isDevToolsShortcut(input)) {
         event.preventDefault();
-        if (!input.isAutoRepeat) this.pageDevTools('toggle');
+        if (!input.isAutoRepeat) {
+          if (!this.detached.has(tab.id)) this.pageDevTools('toggle');
+          else if (wc.isDevToolsOpened()) wc.closeDevTools();
+          else wc.openDevTools({ mode: 'detach' });
+        }
         return;
       }
       const zoomModifier = process.platform === 'darwin' ? input.meta : input.control;
@@ -598,7 +726,11 @@ export class TabManager extends EventEmitter {
 
   inspectPageElement(tab: Tab, x: number, y: number) {
     const target = tab.liveWc;
-    if (target) this.inspector.inspect(target, x, y);
+    if (!target) return;
+    if (this.detached.has(tab.id)) {
+      target.openDevTools({ mode: 'detach' });
+      target.inspectElement(x, y);
+    } else this.inspector.inspect(target, x, y);
   }
   private updateTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -739,7 +871,10 @@ export class TabManager extends EventEmitter {
     const tabs = this.tabs;
     this.tabs = [];
     this.activeId = null;
+    const detached = [...this.detached.values()];
+    this.detached.clear();
     for (const tab of tabs) tab.destroy();
+    for (const window of detached) if (!window.isDestroyed()) window.destroy();
   }
 }
 
