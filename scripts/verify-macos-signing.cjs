@@ -65,6 +65,7 @@ test('production releases and manual candidates use the protected signed macOS j
   assert.match(job.steps[verify].run,/Nabsun-\$version-\$NABSUN_MAC_ARCH\.dmg/);
   assert.match(job.steps[verify].run,/shasum -a 256.*\.dmg.*\.zip/);
   assert.match(job.steps[verify].run,/verify-macos-signatures.sh/);
+  assert.match(job.steps[verify].run,/lipo -archs.*= "\$expected_arch"/);
   assert.match(job.steps[verify].run,/smoke-macos-app.sh/);
   assert.match(job.steps[verify].run,/MACOS-SIGNING-\$NABSUN_MAC_ARCH\.txt/);
   assert.match(job.steps[releaseUpload].if,/production-release == 'true'/);

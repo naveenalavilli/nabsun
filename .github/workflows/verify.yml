@@ -506,7 +506,7 @@ jobs:
           bash scripts/verify-macos-signatures.sh "$check_dir/Nabsun.app"
           expected_arch="$NABSUN_MAC_ARCH"
           if [ "$expected_arch" = x64 ]; then expected_arch=x86_64; fi
-          lipo -verify_arch "$expected_arch" "$check_dir/Nabsun.app/Contents/MacOS/Nabsun"
+          test "$(lipo -archs "$check_dir/Nabsun.app/Contents/MacOS/Nabsun")" = "$expected_arch"
           node scripts/check-release-payload.mjs --resources "$check_dir/Nabsun.app/Contents/Resources"
           bash scripts/smoke-macos-app.sh "$check_dir/Nabsun.app"
           (cd release && shasum -a 256 "Nabsun-$version-$NABSUN_MAC_ARCH.dmg" "Nabsun-$version-$NABSUN_MAC_ARCH.zip" > "SHA256SUMS-MACOS-$NABSUN_MAC_ARCH.txt")
