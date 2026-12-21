@@ -360,8 +360,12 @@ See the [CI guide](.github/README-CICD.md) for previews and draft publication.
 
 ## Current limits
 
-There is no automatic update installation, profile sync, or
-private browsing mode. The small local model can struggle with long tasks, and
+Use **File → New Private Window** to browse in a separate temporary session.
+Private browsing has no Assistant. Closing the window discards site data and
+keeps its tabs out of regular browsing history and session restore. Files you
+download can remain on disk.
+
+There is no automatic update installation or profile sync. The small local model can struggle with long tasks, and
 website compatibility varies. Review actions before approving them.
 Prompt injection remains a risk. Plugins and MCP servers are trusted native
 code, not a complete OS sandbox. Trusted publisher signing and Apple

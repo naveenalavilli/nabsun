@@ -12,6 +12,7 @@ import { app, dialog, session, shell } from 'electron';
 import { pathToFileURL } from 'node:url';
 import { uiIpc } from './uiSecurity';
 import { UpdateChecker } from './updates';
+import { openPrivateWindow } from './privateWindow';
 import { CH } from '../shared/ipc';
 import { approvalMode, approvalSettings, needsUsageAgreement } from '../shared/assistantSettings';
 import type {
@@ -1114,6 +1115,11 @@ export function handleCommand(deps: IpcDeps, command: string, arg?: unknown): vo
   const active = win.tabs.activeTabId;
 
   switch (command) {
+    case 'new-private-window':
+      void openPrivateWindow(settings.get()).catch(() => {
+        dialog.showErrorBox('Private window', 'Could not open a private window. Check your browser network settings and try again.');
+      });
+      break;
     case 'navigate': {
       const url = resolveNavigationInput(String(arg ?? ''), settings.get().searchEngine);
       if (active) win.tabs.navigate(active, url);

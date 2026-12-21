@@ -39,7 +39,7 @@ export class Tab {
   /** Set when the tab was created by the agent, so it can be cleaned up. */
   createdByAgent = false;
 
-  constructor(preloadPath: string, partition: string, popupOptions?: WebContentsViewConstructorOptions) {
+  constructor(preloadPath: string | undefined, partition: string, popupOptions?: WebContentsViewConstructorOptions) {
     this.view = new WebContentsView({
       ...(popupOptions?.webContents ? { webContents: popupOptions.webContents } : {}),
       webPreferences: {
@@ -47,7 +47,7 @@ export class Tab {
         preload: preloadPath,
         contextIsolation: true,
         nodeIntegration: false,
-        nodeIntegrationInSubFrames: true,
+        nodeIntegrationInSubFrames: Boolean(preloadPath),
         sandbox: true,
         partition,
         // Pages get the standard web security model; the agent reaches them
@@ -146,9 +146,10 @@ export class Tab {
 
 export interface TabManagerOptions {
   window: BaseWindow;
-  preloadPath: string;
+  preloadPath?: string;
   partition: string;
-  history: HistoryStore;
+  history?: HistoryStore;
+  privateBrowsing?: boolean;
   homepage: string;
   onFindResult: (r: { activeMatch: number; matches: number }) => void;
 }
@@ -445,7 +446,7 @@ export class TabManager extends EventEmitter {
     });
 
     wc.on('page-title-updated', (_e, title) => {
-      this.opts.history.updateTitle(wc.getURL(), title);
+      this.opts.history?.updateTitle(wc.getURL(), title);
       update();
     });
     wc.on('page-favicon-updated', (_e, favicons) => {
@@ -455,7 +456,7 @@ export class TabManager extends EventEmitter {
     wc.on('did-start-loading', update);
     wc.on('did-stop-loading', () => {
       update();
-      if (this.contentVisible && this.activeId === tab.id) void this.capturePreview(tab);
+      if (!this.opts.privateBrowsing && this.contentVisible && this.activeId === tab.id) void this.capturePreview(tab);
     });
     wc.on('did-start-navigation', (details) => {
       if (!details.isMainFrame) return;
@@ -470,12 +471,12 @@ export class TabManager extends EventEmitter {
     });
     wc.on('did-navigate', (_e, url) => {
       if (this.findTabId === tab.id) this.findTabId = null;
-      this.opts.history.record(url, wc.getTitle());
+      this.opts.history?.record(url, wc.getTitle());
       this.emit('tab-navigated', tab);
       update();
     });
     wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
-      if (isMainFrame) this.opts.history.record(url, wc.getTitle());
+      if (isMainFrame) this.opts.history?.record(url, wc.getTitle());
       update();
     });
     wc.on('did-fail-load', (_e, code, desc, url, isMainFrame) => {
@@ -508,6 +509,7 @@ export class TabManager extends EventEmitter {
     });
 
     wc.setWindowOpenHandler(({ url, disposition }) => {
+      if (this.opts.privateBrowsing && !isPrivateWebUrl(url)) return { action: 'deny' };
       if (!/^(https?|file|about|data|nabsun|smart|view-source|chrome):/i.test(url)) {
         void requestExternalLink(this.opts.window, wc, url);
         return { action: 'deny' };
@@ -531,11 +533,20 @@ export class TabManager extends EventEmitter {
 
     // External schemes (mailto:, tel:, custom app links) leave the browser.
     wc.on('will-navigate', (event, url) => {
+      if (this.opts.privateBrowsing && !isPrivateWebUrl(url)) {
+        event.preventDefault();
+        return;
+      }
       if (!/^(https?|file|about|data|nabsun|smart|view-source|chrome):/i.test(url)) {
         event.preventDefault();
         void requestExternalLink(this.opts.window, wc, url);
       }
     });
+    if (this.opts.privateBrowsing) {
+      wc.on('will-redirect', (event, url) => {
+        if (!isPrivateWebUrl(url)) event.preventDefault();
+      });
+    }
   }
 
   private disposed = false;
@@ -696,6 +707,10 @@ export class TabManager extends EventEmitter {
 
 export function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export function isPrivateWebUrl(url: string): boolean {
+  return /^https?:\/\//i.test(url) || url === 'about:blank';
 }
 
 /**

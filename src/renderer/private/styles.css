@@ -1,0 +1,22 @@
+:root {
+  color-scheme: dark;
+  font: 14px/1.4 system-ui, sans-serif;
+  color: #f6f1ff;
+  background: linear-gradient(120deg, #3a2f53, #211e32 70%);
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 6px 8px; }
+.tab-row, #toolbar, #tabs { display: flex; align-items: center; gap: 5px; }
+.private-label { display: flex; align-items: center; gap: 5px; color: #f6d8b9; padding: 0 6px; }
+#tabs { flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.tab { flex: 0 0 auto; display: flex; min-width: 100px; max-width: 200px; border: 1px solid #ffffff25; border-radius: 8px; }
+.tab:has([aria-current="true"]) { background: #ffffff23; border-color: #cbb9eb; }
+.tab-label { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; }
+button, input { color: inherit; font: inherit; }
+button { min-height: 30px; min-width: 30px; border: 0; border-radius: 6px; background: transparent; cursor: pointer; }
+button:hover:not(:disabled) { background: #ffffff24; }
+button:disabled { opacity: .45; cursor: default; }
+#toolbar { margin-top: 5px; }
+#address { flex: 1; min-width: 0; padding: 5px 11px; border: 1px solid #ffffff39; border-radius: 12px; background: #1b182b; }
+:focus-visible { outline: 2px solid #d9bee9; outline-offset: -2px; }
+#note { margin: 4px 3px; font-size: 11px; color: #e5d8f2; }

@@ -10,13 +10,14 @@ import { createServer, type Server } from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { BaseWindow, BrowserWindow, app, ipcMain, protocol, session } from 'electron';
+import { BaseWindow, BrowserWindow, WebContentsView, app, ipcMain, protocol, session } from 'electron';
 import { DownloadManager } from '../main/downloads';
 import { ChromeExtensionManager } from '../main/integrations/extensions';
 import { HistoryStore } from '../main/history';
 import { registerInternalProtocol } from '../main/internalPages';
 import { handleCommand, suggestedFileName, type IpcDeps } from '../main/ipc';
 import { PasswordStore } from '../main/passwords';
+import { openPrivateWindow } from '../main/privateWindow';
 import { MIGRATION_MARKER, migrateProfile, rewriteInternalUrl } from '../main/rebrand';
 import { applyPermissionPolicy } from '../main/security';
 import { SettingsStore } from '../main/store';
@@ -160,6 +161,43 @@ app.whenReady().then(async () => {
   tabs.setBounds({ x: 0, y: 0, width: 1200, height: 800 });
 
   try {
+    const privateWindow = await openPrivateWindow(new SettingsStore().get());
+    if (!privateWindow) throw new Error('Private window closed during startup');
+    const { tabs: privateTabs, privateSession, window: privateHost } = privateWindow;
+    const privateUrl = origin + '/?private=fixture';
+    try {
+      await ses.cookies.set({ url: origin, name: 'regular', value: 'yes' });
+      const privateTab = privateTabs.active!;
+      const privateChrome = privateHost.contentView.children[0] as WebContentsView;
+      await privateChrome.webContents.executeJavaScript(`
+        document.querySelector('#address').value = ${JSON.stringify(privateUrl)};
+        document.querySelector('#toolbar').requestSubmit();
+      `);
+      check('a private tab loads in an in-memory session',
+        await until(() => privateTab.url === privateUrl) && privateSession.storagePath === null);
+      check('private pages receive neither regular cookies nor the Assistant preload',
+        await privateTab.wc.executeJavaScript("!document.cookie.includes('regular=') && !window.nabsun && !window.privateBrowser"));
+      await privateSession.cookies.set({ url: origin, name: 'private', value: 'yes' });
+      await privateTab.wc.executeJavaScript("window.open('/page2', '_blank'); true");
+      check('popups stay in private tabs and share only the private session',
+        await until(() => privateTabs.all.length === 2 && privateTabs.active?.url.endsWith('/page2') === true) &&
+        privateTabs.active?.wc.session === privateSession &&
+        await privateTabs.active.wc.executeJavaScript("document.cookie.includes('private=')"));
+      check('private visits and cookies do not enter regular history, restore, or storage',
+        !history.search('', 100).some(entry => entry.url.includes('private=fixture')) &&
+        !tabs.snapshot().urls.includes(privateUrl) &&
+        !(await ses.cookies.get({ url: origin, name: 'private' })).length);
+    } finally {
+      privateHost.destroy();
+    }
+    const freshPrivate = await openPrivateWindow(new SettingsStore().get());
+    if (!freshPrivate) throw new Error('Second private window closed during startup');
+    try {
+      check('a new private window starts with fresh site data',
+        freshPrivate.privateSession !== privateSession && !(await freshPrivate.privateSession.cookies.get({ url: origin })).length);
+    } finally {
+      freshPrivate.window.destroy();
+    }
     /* ------------------------------------------------------- navigation -- */
 
     const tab = tabs.create(`${origin}/`);

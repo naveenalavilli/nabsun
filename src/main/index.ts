@@ -669,6 +669,7 @@ function buildMenu(deps: IpcDeps) {
       label: 'File',
       submenu: [
         { label: 'New Tab', accelerator: 'CmdOrCtrl+T', click: run('new-tab') },
+        { label: 'New Private Window', accelerator: 'CmdOrCtrl+Shift+N', click: run('new-private-window') },
         { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: run('close-tab') },
         { type: 'separator' },
         { label: 'Save Page As…', accelerator: 'CmdOrCtrl+S', click: run('save-page') },
