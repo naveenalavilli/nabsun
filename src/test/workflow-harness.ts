@@ -34,6 +34,7 @@ async function crashWorker(configPath: string, kill: boolean) {
         path.join(__dirname, 'batch-crash-worker.js'),
         '--crash-config=' + configPath,
         ...(process.argv.includes('--no-sandbox') ? ['--no-sandbox'] : []),
+        ...(process.argv.includes('--disable-gpu') ? ['--disable-gpu'] : []),
       ],
       { env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] },
     );
