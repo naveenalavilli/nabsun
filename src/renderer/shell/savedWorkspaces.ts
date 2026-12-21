@@ -104,9 +104,33 @@ export class SavedWorkspacesView {
     const pageCount = document.createElement('summary');
     pageCount.textContent = entry.pages.length === 1 ? '1 tab' : `${entry.pages.length} tabs`;
     const pageList = document.createElement('ul');
-    for (const page of entry.pages) {
+    for (const [index, page] of entry.pages.entries()) {
       const item = document.createElement('li');
-      item.textContent = page.title || new URL(page.url).hostname;
+      const label = document.createElement('span');
+      label.textContent = page.title || new URL(page.url).hostname;
+      item.append(label);
+      if (entry.pages.length > 1) {
+        const removeTab = this.button('Remove', () => this.perform(async () => {
+          let updated: SavedWorkspace;
+          try {
+            updated = await this.api.removePage(entry.id, index, JSON.stringify(entry.pages));
+          } catch (error) {
+            await this.render();
+            throw error;
+          }
+          this.opened.delete(entry.id);
+          const replacement = this.card(updated);
+          replacement.querySelector('details')!.open = true;
+          card.replaceWith(replacement);
+          const remaining = replacement.querySelectorAll<HTMLButtonElement>('.remove-saved-tab');
+          (remaining[Math.min(index, remaining.length - 1)] ??
+            replacement.querySelector<HTMLElement>('summary'))?.focus();
+          this.status.textContent = 'Tab removed from the saved workspace.';
+        }, 'Could not remove that saved tab. Open the tab list and try again.'));
+        removeTab.classList.add('remove-saved-tab');
+        removeTab.setAttribute('aria-label', `Remove ${label.textContent} from saved workspace`);
+        item.append(removeTab);
+      }
       pageList.append(item);
     }
     pages.append(pageCount, pageList);

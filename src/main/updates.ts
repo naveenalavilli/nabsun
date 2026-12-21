@@ -6,6 +6,7 @@ const ENDPOINT = 'https://api.github.com/repos/naveenalavilli/nabsun/releases/la
 export function installerSuffix(platform: NodeJS.Platform, arch: string): string | undefined {
   if (platform === 'win32' && arch === 'x64') return 'x64-setup.exe';
   if (platform === 'darwin' && arch === 'arm64') return 'arm64.dmg';
+  if (platform === 'darwin' && arch === 'x64') return 'x64.dmg';
 }
 
 function installerFor(tag: string, suffix: string, assets: unknown): UpdateInstaller {

@@ -7,7 +7,7 @@ information, prepare forms, create a Word document, or update an Excel sheet.
 Choose the access, review the work, and use Stop whenever you need to.
 
 Get the [latest stable release](https://github.com/naveenalavilli/nabsun/releases/latest),
-with Windows x64 and Apple-silicon Mac downloads. Free and open source under the
+with Windows x64 and Mac downloads for Apple silicon and Intel. Free and open source under the
 MIT license. Optional online AI services may require an account and charge fees.
 
 [Website](https://nabsun.com) · [Downloads](https://github.com/naveenalavilli/nabsun/releases/latest) · [Release notes](RELEASE_NOTES.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
@@ -20,9 +20,8 @@ Get an available build for your platform from [GitHub Releases](https://github.c
 
 - **Windows x64:** choose `Nabsun-<version>-x64-setup.exe` to install, or
   `Nabsun-<version>-portable.exe` to run without installing.
-- **Mac with an Apple M-series chip:** choose `Nabsun-<version>-arm64.zip`.
-  Stable Mac releases ship for Apple silicon. Intel previews are available
-  with release candidates that list an `x64.zip`. Both Mac builds require
+- **Mac with Apple silicon:** choose `Nabsun-<version>-arm64.dmg`.
+- **Mac with Intel:** choose `Nabsun-<version>-x64.dmg`. Both Mac builds require
   macOS 13 Ventura or later.
 - **Linux:** no published installer; source builds require manual engine setup.
 
@@ -361,8 +360,7 @@ and rejects accidentally bundled GGUF weights so installers stay compact. Source
 verification still tests the pinned model. macOS packaging requires a Mac; public signed distribution also requires
 a Developer ID certificate and notarization.
 
-Current public Mac downloads are Apple silicon ZIPs; building a DMG locally
-does not publish a release. All updates to `main` go through a PR and required
+Building a DMG locally does not publish a release. All updates to `main` go through a PR and required
 checks. The protected [`releases/v-0-x`](https://github.com/naveenalavilli/nabsun/tree/releases/v-0-x)
 branch preserves **0.1.13** and is locked against updates and deletion.
 See the [CI guide](.github/README-CICD.md) for previews and draft publication.

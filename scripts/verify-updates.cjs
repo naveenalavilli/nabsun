@@ -23,7 +23,8 @@ async function main() {
   });
   const windows = asset('Nabsun-0.2.0-x64-setup.exe');
   const mac = asset('Nabsun-0.2.0-arm64.dmg');
-  const release = { tag_name: 'v0.2.0', draft: false, prerelease: false, assets: [mac, asset('Nabsun-0.2.0-portable.exe'), windows] };
+  const intelMac = asset('Nabsun-0.2.0-x64.dmg');
+  const release = { tag_name: 'v0.2.0', draft: false, prerelease: false, assets: [mac, intelMac, asset('Nabsun-0.2.0-portable.exe'), windows] };
   const windowsTarget = { platform: 'win32', arch: 'x64' };
   let calls = 0, now = 0;
   const checker = new UpdateChecker('0.1.8', async (url, options) => {
@@ -40,7 +41,10 @@ async function main() {
   const macChecker = targetCheck('darwin', 'arm64');
   assert.equal((await macChecker.check()).state, 'available');
   assert.equal(macChecker.availableInstaller.url, mac.browser_download_url);
-  for (const [platform, arch] of [['darwin', 'x64'], ['linux', 'x64']]) {
+  const intelChecker = targetCheck('darwin', 'x64');
+  assert.equal((await intelChecker.check()).state, 'available');
+  assert.equal(intelChecker.availableInstaller.url, intelMac.browser_download_url);
+  for (const [platform, arch] of [['darwin', 'ia32'], ['linux', 'x64']]) {
     const target = targetCheck(platform, arch);
     assert.equal((await target.check()).state, 'unsupported');
     assert.equal(target.availableInstaller, undefined);

@@ -52,6 +52,7 @@ export const CH = {
   savedWorkspaceSave: 'saved-workspace:save',
   savedWorkspaceRename: 'saved-workspace:rename',
   savedWorkspaceRemove: 'saved-workspace:remove',
+  savedWorkspaceRemovePage: 'saved-workspace:remove-page',
   savedWorkspaceOpen: 'saved-workspace:open',
   activityList:'activity:list',
   activityExport:'activity:export',
@@ -298,6 +299,7 @@ export interface ShellApi {
     list(): Promise<SavedWorkspace[]>;
     candidates(): Promise<TabState[]>;
     save(name: string, ids: string[]): Promise<SavedWorkspace>;
+    removePage(id: string, index: number, expectedPages: string): Promise<SavedWorkspace>;
     rename(id: string, name: string): Promise<void>;
     remove(id: string): Promise<void>;
     open(id: string): Promise<string[]>;

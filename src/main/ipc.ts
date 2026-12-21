@@ -190,6 +190,8 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.handle(CH.savedWorkspaceSave, (_e, name: unknown, ids: unknown) => savedWorkspaces.save(name, ids, win.tabs));
   ipcMain.handle(CH.savedWorkspaceRename, (_e, id: unknown, name: unknown) => savedWorkspaces.rename(id, name));
   ipcMain.handle(CH.savedWorkspaceRemove, (_e, id: unknown) => savedWorkspaces.remove(id));
+  ipcMain.handle(CH.savedWorkspaceRemovePage, (_e, id: unknown, index: unknown, pages: unknown) =>
+    savedWorkspaces.removePage(id, index, pages));
   ipcMain.handle(CH.savedWorkspaceOpen, (_e, id: unknown) => savedWorkspaces.open(id, win.tabs));
 
   const scheduledTasks = new ScheduledTasks({

@@ -328,6 +328,22 @@ async function main() {
       assert.ok(reopened.every(tab => formDraft.includes(tab.id)));
       assert.equal(provider.requests.length, promptsBefore, 'preparing a draft sends no assistant request');
       await assistantUI.executeJavaScript('document.querySelector("#prompt").value = ""');
+      await win.shell.webContents.executeJavaScript('document.querySelector("#saved-workspaces-btn").click()');
+      await until(() => assistantUI.executeJavaScript('document.querySelector("#view-saved-workspaces").classList.contains("active")'));
+      await assistantUI.executeJavaScript(`
+        const workspace = document.querySelector('.saved-workspace-card');
+        workspace.querySelector('details').open = true;
+        workspace.querySelector('.remove-saved-tab').click();
+      `);
+      await until(() => assistantUI.executeJavaScript('document.querySelector(".saved-workspace-card summary")?.textContent === "1 tab"'));
+      const [edited] = new SavedWorkspaces().list();
+      assert.deepEqual(edited.pages.map(page => page.url), [secondUrl]);
+      assert.equal(edited.activeIndex, 0);
+      assert.ok(reopened.every(tab => win.tabs.states.some(live => live.id === tab.id)));
+      assert.equal(await assistantUI.executeJavaScript('document.querySelector(".saved-workspace-card details").open'), true);
+      assert.throws(() => new SavedWorkspaces().removePage(saved.id, 0, JSON.stringify(saved.pages)), /saved tabs changed/);
+      assert.throws(() => new SavedWorkspaces().removePage(saved.id, 0, JSON.stringify(edited.pages)), /at least one/);
+      console.log('PASS removing a saved tab updates the workspace without closing any live tabs');
       for (const tab of reopened) win.tabs.close(tab.id);
       win.tabs.activate(browserTab.id);
       await assistantUI.executeJavaScript(`window.nabsun.savedWorkspaces.rename(${JSON.stringify(saved.id)}, 'Trip')`);

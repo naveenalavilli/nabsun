@@ -45,6 +45,7 @@ const api: ShellApi = {
     save: (name, ids) => ipcRenderer.invoke(CH.savedWorkspaceSave, name, ids),
     rename: (id, name) => ipcRenderer.invoke(CH.savedWorkspaceRename, id, name),
     remove: (id) => ipcRenderer.invoke(CH.savedWorkspaceRemove, id),
+    removePage: (id, index, pages) => ipcRenderer.invoke(CH.savedWorkspaceRemovePage, id, index, pages),
     open: (id) => ipcRenderer.invoke(CH.savedWorkspaceOpen, id),
   },
   tabs: {

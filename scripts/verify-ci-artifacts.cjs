@@ -138,10 +138,12 @@ test('a production release requires the marker created after notarization verifi
   assert.equal(noDmg.status, 1, noDmg.stderr || String(noDmg.error));
   assert.match(noDmg.stderr, /arm64\.dmg/);
   fs.writeFileSync(path.join(dir, 'release/Nabsun-0.0.0-arm64.dmg'), 'signed dmg');
+  fs.writeFileSync(path.join(dir, 'release/Nabsun-0.0.0-x64.dmg'), 'signed Intel dmg');
   const missing = runStep(dir, installers, { PRODUCTION_RELEASE: 'true' });
   assert.equal(missing.status, 1, missing.stderr || String(missing.error));
   assert.match(missing.stderr, /missing the verified macOS signing marker/);
-  fs.writeFileSync(path.join(dir, 'release/MACOS-SIGNING.txt'), 'verified');
+  fs.writeFileSync(path.join(dir, 'release/MACOS-SIGNING-arm64.txt'), 'verified');
+  fs.writeFileSync(path.join(dir, 'release/MACOS-SIGNING-x64.txt'), 'verified');
   const noWindowsMarker = runStep(dir, installers, { PRODUCTION_RELEASE: 'true' });
   assert.equal(noWindowsMarker.status, 1, noWindowsMarker.stderr || String(noWindowsMarker.error));
   assert.match(noWindowsMarker.stderr, /verified Windows signing marker/);

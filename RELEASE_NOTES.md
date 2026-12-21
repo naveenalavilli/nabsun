@@ -11,6 +11,16 @@ are marked accordingly, and their behavior may differ from the current product.
 
 ## Unreleased
 
+## 1.0.15 - Prepared for release
+
+- Download stable updates inside Nabsun. Follow progress in Downloads, retry an interrupted download, and open the installer when it finishes.
+- Choose a signed Mac build for Apple silicon or Intel. Both require macOS 13 Ventura or later.
+- Ask compatible assistants about image attachments. Image setup guidance opens from the info icon beside Attachments.
+- See unread scheduled results from the bell beside New chat. Add a condition to get notified only for results you care about.
+- Zoom Assistant with keyboard shortcuts, modified scrolling, or a pinch gesture.
+- Remove individual tabs from saved workspaces without closing open tabs.
+- Explore 20 Assistant examples on New Tab and try the refreshed Arcade, To-do, Scratchpad, Calendar, and Pomodoro.
+
 ## 1.0.15-rc.2 - Release candidate
 
 - Analyze image attachments using compatible models through connected ChatGPT, Claude, and GitHub Copilot accounts. Advanced Local AI settings accept a custom vision model and its image projector.
