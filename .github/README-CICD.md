@@ -12,7 +12,7 @@
 | `verify` | Windows build, type checking, regression checks, and local inference |
 | `verify-macos` | macOS verification, local inference, and packaged application checks |
 | `release-status` | Detects a new version on `main` and blocks production release unless Mac signing is enabled |
-| `package-macos` | Ad-hoc Apple silicon ZIP for pull requests, existing-version pushes, and preview verification |
+| `package-macos` | Ad-hoc Apple silicon and Intel ZIPs for pull requests, existing-version pushes, and previews |
 | `package-macos-signed` | Protected Developer ID-signed and Apple-notarized DMG installer plus ZIP archive for new production versions or an explicit candidate run |
 | `package` | Windows setup/portable builds and combined artifacts; selects the correct verified Mac package for the release type |
 
@@ -34,9 +34,9 @@ establish model accuracy. Packaging also waits for the action-workflow matrix.
 ## Download artifacts
 
 Open a successful **verify** run in GitHub Actions and use its **Artifacts** list.
-The combined upload contains Windows setup and portable executables, the Mac
-arm64 ZIP, and `SHA256SUMS.txt`. Artifacts require GitHub access and expire after
-seven days. Failed uploads fail the package job.
+The combined upload contains the Windows setup executable, both Mac ZIPs, and
+`SHA256SUMS.txt`. Stable releases also include the Windows portable executable
+and both Mac DMGs. Failed uploads fail the package job.
 
 These artifacts are separate from public GitHub Releases.
 
@@ -53,7 +53,8 @@ publishes releases or changes normal unsigned packaging. See
 ### macOS signing
 
 Manual runs of `verify.yml` with `mac_signed_candidate=true` build Developer
-ID-signed, Apple-notarized arm64 DMG and ZIP installers when `MAC_SIGNING_ENABLED=true`. This mode
+ID-signed, Apple-notarized DMG and ZIP installers for Apple silicon and Intel
+when `MAC_SIGNING_ENABLED=true`. This mode
 skips ordinary unsigned packaging. It requires native verification and the protected `mac-signing`
 environment. A new production version on `main` also uses this protected job;
 the ordinary ad-hoc package remains available only for non-production checks.
@@ -70,7 +71,7 @@ notarization tickets, Gatekeeper assessment, packaged resources and isolated-pro
 candidate runs keep a separate `nabsun-notarized-macos-*` artifact and do not
 publish it. For a new production version, the protected job emits the
 `nabsun-macos-*` artifact used by the draft release. The release job rejects a
-new version unless the notarization verification marker is present.
+new version unless the notarization verification markers for both architectures are present.
 
 ## Release behavior
 

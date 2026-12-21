@@ -52,6 +52,7 @@ export const CH = {
   savedWorkspaceSave: 'saved-workspace:save',
   savedWorkspaceRename: 'saved-workspace:rename',
   savedWorkspaceRemove: 'saved-workspace:remove',
+  savedWorkspaceRemovePage: 'saved-workspace:remove-page',
   savedWorkspaceOpen: 'saved-workspace:open',
   activityList:'activity:list',
   activityExport:'activity:export',
@@ -66,6 +67,9 @@ export const CH = {
   // tabs
   tabNew: 'tab:new',
   tabClose: 'tab:close',
+  tabMenu: 'tab:menu',
+  tabDragOut: 'tab:drag-out',
+  tabDropBack: 'tab:drop-back',
   tabActivate: 'tab:activate',
   tabReorder: 'tab:reorder',
   tabNavigate: 'tab:navigate',
@@ -79,6 +83,7 @@ export const CH = {
 
   // window chrome
   winMinimize: 'win:minimize',
+  winMenu: 'win:menu',
   winMaximize: 'win:maximize',
   winClose: 'win:close',
   sidebarToggle: 'sidebar:toggle',
@@ -298,6 +303,7 @@ export interface ShellApi {
     list(): Promise<SavedWorkspace[]>;
     candidates(): Promise<TabState[]>;
     save(name: string, ids: string[]): Promise<SavedWorkspace>;
+    removePage(id: string, index: number, expectedPages: string): Promise<SavedWorkspace>;
     rename(id: string, name: string): Promise<void>;
     remove(id: string): Promise<void>;
     open(id: string): Promise<string[]>;
@@ -305,6 +311,9 @@ export interface ShellApi {
   tabs: {
     create(url?: string, opts?: { background?: boolean }): Promise<string>;
     close(id: string): void;
+    showMenu(id: string): void;
+    dragOut(id: string): void;
+    dropBack(id: string, index: number): void;
     activate(id: string): void;
     reorder(id: string, toIndex: number): void;
     navigate(id: string, input: string): void;
@@ -318,6 +327,7 @@ export interface ShellApi {
   };
 
   window: {
+    showMenu(): void;
     minimize(): void;
     maximize(): void;
     close(): void;

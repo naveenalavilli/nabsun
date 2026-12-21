@@ -11,6 +11,7 @@ export class SavedWorkspacesView {
   private readonly opened = new Map<string, string[]>();
   private busy = false;
   private loadingTabs = 0;
+  private renderGeneration = 0;
 
   constructor(root: HTMLElement, private readonly draft: (text: string) => boolean) {
     this.disclosure = root.querySelector<HTMLDetailsElement>('#save-workspace')!;
@@ -44,13 +45,26 @@ export class SavedWorkspacesView {
     });
   }
 
-  async render() {
+  async render(edited?: { id: string; index: number }) {
+    const generation = ++this.renderGeneration;
     try {
       const entries = await this.api.list();
+      if (generation !== this.renderGeneration) return;
       this.list.replaceChildren(...entries.map(entry => this.card(entry)));
       if (!entries.length) this.list.textContent = 'Save a set of tabs to reopen them together later.';
+      if (edited) {
+        const card = Array.from(this.list.children).find(node =>
+          (node as HTMLElement).dataset.workspaceId === edited.id);
+        const tabs = card?.querySelector('details');
+        if (!tabs) return;
+        tabs.open = true;
+        const buttons = tabs.querySelectorAll<HTMLButtonElement>('.remove-saved-tab');
+        (buttons[Math.min(edited.index, buttons.length - 1)] ?? tabs.querySelector('summary'))?.focus();
+      }
     } catch {
-      this.status.textContent = 'Could not load saved workspaces. Close this panel and try again.';
+      if (generation === this.renderGeneration) {
+        this.status.textContent = 'Could not load saved workspaces. Close this panel and try again.';
+      }
     }
   }
 
@@ -98,15 +112,34 @@ export class SavedWorkspacesView {
   private card(entry: SavedWorkspace) {
     const card = document.createElement('article');
     card.className = 'saved-workspace-card';
+    card.dataset.workspaceId = entry.id;
     const title = document.createElement('h3');
     title.textContent = entry.name;
     const pages = document.createElement('details');
     const pageCount = document.createElement('summary');
     pageCount.textContent = entry.pages.length === 1 ? '1 tab' : `${entry.pages.length} tabs`;
     const pageList = document.createElement('ul');
-    for (const page of entry.pages) {
+    for (const [index, page] of entry.pages.entries()) {
       const item = document.createElement('li');
-      item.textContent = page.title || new URL(page.url).hostname;
+      const label = document.createElement('span');
+      label.textContent = page.title || new URL(page.url).hostname;
+      item.append(label);
+      if (entry.pages.length > 1) {
+        const removeTab = this.button('Remove', () => this.perform(async () => {
+          try {
+            await this.api.removePage(entry.id, index, JSON.stringify(entry.pages));
+          } catch (error) {
+            await this.render();
+            throw error;
+          }
+          this.opened.delete(entry.id);
+          await this.render({ id: entry.id, index });
+          this.status.textContent = 'Tab removed from the saved workspace.';
+        }, 'Could not remove that saved tab. Open the tab list and try again.'));
+        removeTab.classList.add('remove-saved-tab');
+        removeTab.setAttribute('aria-label', `Remove ${label.textContent} from saved workspace`);
+        item.append(removeTab);
+      }
       pageList.append(item);
     }
     pages.append(pageCount, pageList);

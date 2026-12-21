@@ -7,7 +7,6 @@ import {FileStore,bindOwnedDownloads} from './files';
 import {LocalFolderStore,FolderAccessController} from './localFiles';
 import {localFileTools} from './ai/tools/localFiles';
 import {fileTools} from './ai/tools/files';
-import { BLOCKED_HOSTS } from './blockedHosts';
 import { installCrashReporting, toggleCrashReporting } from './crashReports';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -41,7 +40,7 @@ import { PluginManager } from './integrations/plugins';
 import { handleCommand, registerIpc, type IpcDeps } from './ipc';
 import { PasswordStore } from './passwords';
 import { FORMER_SCHEME, migrateProfile, rewriteInternalUrl } from './rebrand';
-import { applyPermissionPolicy } from './security';
+import { applyPermissionPolicy, applyTrackerBlocking } from './security';
 import {SitePermissions} from './sitePermissions';
 import {NetworkAuth} from './networkAuth';
 import {applyBrowserNetwork,defaultNetwork} from './browserNetwork';
@@ -612,16 +611,7 @@ async function configureSession(settings: SettingsStore,sites:SitePermissions) {
   const ses = session.fromPartition('persist:nabsun');
   try{await applyBrowserNetwork(ses,settings.get().browserNetwork??defaultNetwork)}catch{await applyBrowserNetwork(ses,defaultNetwork);console.warn('[network] Invalid saved proxy settings; using the system network settings.')}
 
-  ses.webRequest.onBeforeRequest((details, callback) => {
-    if (!settings.get().blockAds) return callback({});
-    try {
-      const host = new URL(details.url).hostname;
-      const blocked = BLOCKED_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
-      return callback({ cancel: blocked });
-    } catch {
-      return callback({});
-    }
-  });
+  applyTrackerBlocking(ses, () => settings.get());
 
   applyPermissionPolicy(ses,sites);
 
@@ -669,6 +659,8 @@ function buildMenu(deps: IpcDeps) {
       label: 'File',
       submenu: [
         { label: 'New Tab', accelerator: 'CmdOrCtrl+T', click: run('new-tab') },
+        { label: 'Move Tab to New Window', click: run('detach-tab') },
+        { label: 'New Private Window', accelerator: 'CmdOrCtrl+Shift+N', click: run('new-private-window') },
         { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: run('close-tab') },
         { type: 'separator' },
         { label: 'Save Page As…', accelerator: 'CmdOrCtrl+S', click: run('save-page') },
@@ -757,7 +749,7 @@ function buildMenu(deps: IpcDeps) {
         {
           label: 'Hard Reload',
           accelerator: 'CmdOrCtrl+Shift+R',
-          click: () => deps.win.tabs.active?.wc.reloadIgnoringCache(),
+          click: () => deps.win.tabs.active?.reload(true),
         },
         {
           label: 'Stop',
@@ -877,6 +869,7 @@ function buildMenu(deps: IpcDeps) {
       ],
     },
   ]);
+  deps.win.browserMenu = menu;
   Menu.setApplicationMenu(menu);
 }
 

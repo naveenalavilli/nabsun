@@ -7,7 +7,7 @@ information, prepare forms, create a Word document, or update an Excel sheet.
 Choose the access, review the work, and use Stop whenever you need to.
 
 Get the [latest stable release](https://github.com/naveenalavilli/nabsun/releases/latest),
-with Windows x64 and Apple-silicon Mac downloads. Free and open source under the
+with Windows x64 and Mac downloads for Apple silicon and Intel. Free and open source under the
 MIT license. Optional online AI services may require an account and charge fees.
 
 [Website](https://nabsun.com) · [Downloads](https://github.com/naveenalavilli/nabsun/releases/latest) · [Release notes](RELEASE_NOTES.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
@@ -20,34 +20,26 @@ Get an available build for your platform from [GitHub Releases](https://github.c
 
 - **Windows x64:** choose `Nabsun-<version>-x64-setup.exe` to install, or
   `Nabsun-<version>-portable.exe` to run without installing.
-- **Mac with an Apple M-series chip:** choose `Nabsun-<version>-arm64.zip`.
-  Stable Mac releases ship for Apple silicon. Intel previews are available
-  with release candidates that list an `x64.zip`. Both Mac builds require
+- **Mac with Apple silicon:** choose `Nabsun-<version>-arm64.dmg`.
+- **Mac with Intel:** choose `Nabsun-<version>-x64.dmg`. Both Mac builds require
   macOS 13 Ventura or later.
 - **Linux:** no published installer; source builds require manual engine setup.
 
 ### Windows
 
 1. Open the downloaded setup file and follow the installer.
-2. If Windows shows **Windows protected your PC**, choose **More info**. If you
-   trust the official download, choose **Run anyway**.
-3. Open **Nabsun** from the Start menu. The portable build opens directly.
+2. Open **Nabsun** from the Start menu. The portable build opens directly.
 
-Windows builds are unsigned. Some managed computers or security policies do not
-offer an exception; ask your administrator rather than disabling protection.
+Stable Windows installers are Authenticode signed. If a managed computer blocks
+installation, contact your administrator.
 
 ### Mac
 
-1. Check **Apple menu > About This Mac** for an Apple M-series chip.
-2. Open the downloaded ZIP and drag **Nabsun.app** to **Applications**.
-3. Open Nabsun. If macOS cannot verify the developer, dismiss the message. If
-   you trust the official download, use **System Settings > Privacy & Security >
-   Open Anyway**, then confirm the opening.
+1. Check **Apple menu > About This Mac** for an Apple chip or Intel processor.
+2. Open the matching DMG and drag **Nabsun.app** to **Applications**.
+3. Open **Nabsun** from **Applications**.
 
-The public v1.0.6 Mac build is ad-hoc signed, without an Apple Developer ID
-signature or notarization. New production versions require Developer ID signing
-and Apple notarization in protected CI. A damage or malware warning needs investigation; do not treat it
-as an ordinary publisher warning. See the [illustrated installation steps](https://nabsun.com/#download).
+Stable Mac installers are Developer ID signed and Apple-notarized.
 
 ### Local AI and download checks
 
@@ -361,16 +353,23 @@ and rejects accidentally bundled GGUF weights so installers stay compact. Source
 verification still tests the pinned model. macOS packaging requires a Mac; public signed distribution also requires
 a Developer ID certificate and notarization.
 
-Current public Mac downloads are Apple silicon ZIPs; building a DMG locally
-does not publish a release. All updates to `main` go through a PR and required
+Building a DMG locally does not publish a release. All updates to `main` go through a PR and required
 checks. The protected [`releases/v-0-x`](https://github.com/naveenalavilli/nabsun/tree/releases/v-0-x)
 branch preserves **0.1.13** and is locked against updates and deletion.
 See the [CI guide](.github/README-CICD.md) for previews and draft publication.
 
 ## Current limits
 
-There is no automatic update installation, profile sync, or
-private browsing mode. The small local model can struggle with long tasks, and
+Use **File → New Private Window** to browse in a separate temporary session.
+Private browsing has no Assistant. Closing the window discards site data and
+keeps its tabs out of regular browsing history and session restore. Files you
+download can remain on disk.
+
+Drag a website tab away from the tab strip to detach it while keeping the
+page open. Drag its tab strip back into the main tab strip to reattach it.
+You can also use **File → Move Tab to New Window** and **Tab → Move Tab Back**.
+
+There is no automatic update installation or profile sync. The small local model can struggle with long tasks, and
 website compatibility varies. Review actions before approving them.
 Prompt injection remains a risk. Plugins and MCP servers are trusted native
 code, not a complete OS sandbox. Trusted publisher signing and Apple

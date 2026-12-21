@@ -7,7 +7,8 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { app, BaseWindow, ipcMain, protocol, session } from 'electron';
+import { app, BaseWindow, ipcMain, protocol, session, WebContentsView } from 'electron';
+import { detachedTabDragType } from '../shared/tabDrag';
 import { AppWindow } from '../main/appWindow';
 import { registerInternalProtocol } from '../main/internalPages';
 import { SettingsStore, SecretStore } from '../main/store';
@@ -274,6 +275,26 @@ async function main() {
       const second = win.tabs.create(secondUrl, { background: true });
       await until(() => first.state.title === 'First hotel' && second.state.title === 'Second hotel');
       win.tabs.activate(second.id);
+      const shell = win.shell.webContents;
+      const floating = win.tabs.detach(second.id);
+      assert.ok(floating);
+      const strip = floating.contentView.children[0] as WebContentsView;
+      await until(() => strip.webContents.getURL().startsWith('file:') && !strip.webContents.isLoading());
+      const payload = await strip.webContents.executeJavaScript(`(() => {
+        const dataTransfer = new DataTransfer();
+        document.querySelector('#tab').dispatchEvent(new DragEvent('dragstart', { dataTransfer }));
+        return dataTransfer.getData(${JSON.stringify(detachedTabDragType)});
+      })()`);
+      assert.equal(payload, second.id);
+      await shell.executeJavaScript(`(() => {
+        const dataTransfer = new DataTransfer();
+        dataTransfer.setData(${JSON.stringify(detachedTabDragType)}, ${JSON.stringify(payload)});
+        document.querySelector('#tabstrip').dispatchEvent(new DragEvent('drop', {
+          dataTransfer, bubbles: true, cancelable: true,
+        }));
+      })()`);
+      await until(() => !win.tabs.isDetached(second.id) && win.tabs.activeTabId === second.id);
+      console.log('PASS dropping the detached tab onto the main strip reattaches its live page');
       const assistantUI = win.assistant.webContents;
       await win.shell.webContents.executeJavaScript('document.querySelector("#saved-workspaces-btn").click()');
       await until(() => assistantUI.executeJavaScript('document.querySelector("#view-saved-workspaces").classList.contains("active")'));
@@ -328,6 +349,22 @@ async function main() {
       assert.ok(reopened.every(tab => formDraft.includes(tab.id)));
       assert.equal(provider.requests.length, promptsBefore, 'preparing a draft sends no assistant request');
       await assistantUI.executeJavaScript('document.querySelector("#prompt").value = ""');
+      await win.shell.webContents.executeJavaScript('document.querySelector("#saved-workspaces-btn").click()');
+      await until(() => assistantUI.executeJavaScript('document.querySelector("#view-saved-workspaces").classList.contains("active")'));
+      await assistantUI.executeJavaScript(`
+        const workspace = document.querySelector('.saved-workspace-card');
+        workspace.querySelector('details').open = true;
+        workspace.querySelector('.remove-saved-tab').click();
+      `);
+      await until(() => assistantUI.executeJavaScript('document.querySelector(".saved-workspace-card summary")?.textContent === "1 tab"'));
+      const [edited] = new SavedWorkspaces().list();
+      assert.deepEqual(edited.pages.map(page => page.url), [secondUrl]);
+      assert.equal(edited.activeIndex, 0);
+      assert.ok(reopened.every(tab => win.tabs.states.some(live => live.id === tab.id)));
+      assert.equal(await assistantUI.executeJavaScript('document.querySelector(".saved-workspace-card details").open'), true);
+      assert.throws(() => new SavedWorkspaces().removePage(saved.id, 0, JSON.stringify(saved.pages)), /saved tabs changed/);
+      assert.throws(() => new SavedWorkspaces().removePage(saved.id, 0, JSON.stringify(edited.pages)), /at least one/);
+      console.log('PASS removing a saved tab updates the workspace without closing any live tabs');
       for (const tab of reopened) win.tabs.close(tab.id);
       win.tabs.activate(browserTab.id);
       await assistantUI.executeJavaScript(`window.nabsun.savedWorkspaces.rename(${JSON.stringify(saved.id)}, 'Trip')`);

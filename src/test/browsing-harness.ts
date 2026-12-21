@@ -10,13 +10,15 @@ import { createServer, type Server } from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { BaseWindow, BrowserWindow, app, ipcMain, protocol, session } from 'electron';
+import { BaseWindow, BrowserWindow, WebContentsView, app, ipcMain, protocol, session } from 'electron';
 import { DownloadManager } from '../main/downloads';
 import { ChromeExtensionManager } from '../main/integrations/extensions';
 import { HistoryStore } from '../main/history';
 import { registerInternalProtocol } from '../main/internalPages';
 import { handleCommand, suggestedFileName, type IpcDeps } from '../main/ipc';
 import { PasswordStore } from '../main/passwords';
+import { applyPrivateBrowserNetwork, openPrivateWindow } from '../main/privateWindow';
+import { defaultNetwork } from '../main/browserNetwork';
 import { MIGRATION_MARKER, migrateProfile, rewriteInternalUrl } from '../main/rebrand';
 import { applyPermissionPolicy } from '../main/security';
 import { SettingsStore } from '../main/store';
@@ -49,11 +51,21 @@ async function until(predicate: () => boolean, timeoutMs = 10_000): Promise<bool
 }
 
 function startServer(): Promise<{ server: Server; origin: string }> {
+  let retryAvailable = false;
   const server = createServer((req, res) => {
     // Close each socket: Chromium allows only six connections per host, and
     // lingering keep-alive sockets from closed tabs would stall later loads.
     res.setHeader('Connection', 'close');
-    if (req.url === '/' || req.url === '/index.html') {
+    if (req.url === '/enable-retry') {
+      retryAvailable = true;
+      res.end('ready');
+    } else if (req.url === '/retry') {
+      if (!retryAvailable) req.socket.destroy();
+      else {
+        res.writeHead(302, { Location: '/page2' });
+        res.end();
+      }
+    } else if (req.url === '/' || req.url === '/index.html' || req.url === '/?private=fixture') {
       res.writeHead(200, { 'content-type': 'text/html' });
       res.end('<title>Home Page</title><h1>Home</h1><a id="next" href="/page2">Go to page two</a>');
     } else if (req.url === '/identity') {
@@ -160,11 +172,179 @@ app.whenReady().then(async () => {
   tabs.setBounds({ x: 0, y: 0, width: 1200, height: 800 });
 
   try {
+    const privateSettings = new SettingsStore();
+    const privateWindow = await openPrivateWindow(() => privateSettings.get());
+    if (!privateWindow) throw new Error('Private window closed during startup');
+    const { tabs: privateTabs, privateSession, window: privateHost } = privateWindow;
+    const privateUrl = origin + '/?private=fixture';
+    try {
+      await ses.cookies.set({ url: origin, name: 'regular', value: 'yes' });
+      const privateTab = privateTabs.active!;
+      const privateChrome = privateHost.contentView.children[0] as WebContentsView;
+      await privateChrome.webContents.executeJavaScript(`
+        document.querySelector('#address').value = ${JSON.stringify(privateUrl)};
+        document.querySelector('#toolbar').requestSubmit();
+      `);
+      check('a private tab loads in an in-memory session',
+        await until(() => privateTab.url === privateUrl) && privateSession.storagePath === null);
+      check('private pages receive neither regular cookies nor the Assistant preload',
+        await privateTab.wc.executeJavaScript("!document.cookie.includes('regular=') && !window.nabsun && !window.privateBrowser"));
+      await privateTab.wc.executeJavaScript("document.querySelector('#next').click()");
+      check('the private address bar follows links after submitting an address',
+        await until(() => privateTab.url === origin + '/page2') &&
+        await privateChrome.webContents.executeJavaScript(`new Promise(resolve => {
+          const expected = ${JSON.stringify(origin + '/page2')};
+          const check = setInterval(() => {
+            if (document.querySelector('#address').value !== expected) return;
+            clearInterval(check);
+            resolve(true);
+          }, 20);
+          setTimeout(() => { clearInterval(check); resolve(false); }, 1000);
+        })`));
+      privateSettings.save({ blockAds: true });
+      const blocked = await privateSession.fetch('https://sub.doubleclick.net/tracker')
+        .then(() => '', error => String(error));
+      check('tracker blocking also applies to an open private window', blocked.includes('ERR_BLOCKED_BY_CLIENT'), blocked);
+      const badPrivateUrl = 'http://private-does-not-exist.invalid/';
+      privateTabs.navigate(privateTab.id, badPrivateUrl);
+      check('a mistyped domain shows one private error page and retains its address',
+        await until(() => privateTab.wc.getURL().startsWith('nabsun://error/') && !privateTab.wc.isLoading()) &&
+        privateTab.state.url === badPrivateUrl &&
+        await privateTab.wc.executeJavaScript("document.querySelector('h1')?.textContent.length > 0"),
+        JSON.stringify({ committed: privateTab.wc.getURL(), visible: privateTab.state.url }));
+      privateTabs.navigate(privateTab.id, privateUrl);
+      await until(() => privateTab.wc.getURL() === privateUrl && !privateTab.wc.isLoading());
+      await privateSession.cookies.set({ url: origin, name: 'private', value: 'yes' });
+      await privateTab.wc.executeJavaScript("window.open('/page2', '_blank'); true");
+      check('popups stay in private tabs and share only the private session',
+        await until(() => privateTabs.all.length === 2 && privateTabs.active?.url.endsWith('/page2') === true) &&
+        privateTabs.active?.wc.session === privateSession &&
+        await privateTabs.active.wc.executeJavaScript("document.cookie.includes('private=')"));
+      check('private visits and cookies do not enter regular history, restore, or storage',
+        !history.search('', 100).some(entry => entry.url.includes('private=fixture')) &&
+        !tabs.snapshot().urls.includes(privateUrl) &&
+        !(await ses.cookies.get({ url: origin, name: 'private' })).length);
+      const popup = privateTabs.active!;
+      const closeTab = privateWindow.menu.getMenuItemById('close-private-tab');
+      const closeWindow = privateWindow.menu.getMenuItemById('close-private-window');
+      check('private tabs and windows have distinct close accelerators',
+        closeTab?.accelerator === 'CmdOrCtrl+W' && closeWindow?.accelerator === 'CmdOrCtrl+Shift+W');
+      privateTabs.activate(privateTab.id);
+      closeTab?.click();
+      check('the close-tab menu action keeps the window and other tabs open',
+        await until(() => privateTabs.all.length === 1) && !privateHost.isDestroyed());
+      await popup.wc.executeJavaScript('setTimeout(() => window.close(), 0); true');
+      check('closing the last private popup leaves a usable New Tab',
+        await until(() => privateTabs.all.length === 1 && privateTabs.active?.id !== popup.id));
+      await applyPrivateBrowserNetwork({ ...defaultNetwork, mode: 'manual', proxy: '127.0.0.1:19276' });
+      check('open private windows receive proxy changes',
+        (await privateSession.resolveProxy('https://example.com/')).includes('127.0.0.1:19276'));
+      await applyPrivateBrowserNetwork({ ...defaultNetwork, mode: 'direct' });
+      const draftTab = privateTabs.active!;
+      privateTabs.navigate(draftTab.id, privateUrl);
+      await until(() => draftTab.wc.getURL() === privateUrl && !draftTab.wc.isLoading());
+      const draftChrome = privateChrome.webContents;
+      await draftChrome.executeJavaScript(`(() => {
+        const input = document.querySelector('#address');
+        input.focus();
+        input.value = 'my in-progress search';
+        input.dispatchEvent(new Event('input'));
+        input.blur();
+      })()`);
+      privateTabs.navigate(draftTab.id, origin + '/page2');
+      await until(() => draftTab.wc.getURL() === origin + '/page2');
+      check('navigation and blur preserve a private address draft',
+        await draftChrome.executeJavaScript("document.querySelector('#address').value === 'my in-progress search'"));
+      await draftChrome.executeJavaScript(`(() => {
+        const input = document.querySelector('#address');
+        input.value = 'file:///not-allowed';
+        document.querySelector('#toolbar').requestSubmit();
+      })()`);
+      await delay(80);
+      check('a rejected address keeps the draft and guidance across updates',
+        await draftChrome.executeJavaScript(`document.querySelector('#address').value === 'file:///not-allowed' &&
+          document.querySelector('#note').textContent.includes('Enter a website address')`));
+      await draftChrome.executeJavaScript(`document.querySelector('#address').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
+      check('Escape restores the latest committed address',
+        await draftChrome.executeJavaScript(`document.querySelector('#address').value === ${JSON.stringify(origin + '/page2')}`));
+      await draftTab.wc.executeJavaScript(`(() => {
+        const blob = new Blob(['<title>Private blob</title>'], { type: 'text/html' });
+        window.open(URL.createObjectURL(blob), '_blank');
+      })()`);
+      check('website-created blob popups load in the private session',
+        await until(() => privateTabs.active?.liveWc?.getTitle() === 'Private blob') &&
+        privateTabs.active?.wc.session === privateSession);
+      await draftTab.wc.executeJavaScript(`(() => {
+        const blob = new Blob(['<title>Private document</title>'], { type: 'text/html' });
+        setTimeout(() => location.assign(URL.createObjectURL(blob)), 0);
+      })()`);
+      check('a private tab can navigate to a website-created blob',
+        await until(() => draftTab.liveWc?.getTitle() === 'Private document'));
+    } finally {
+      privateHost.destroy();
+    }
+    const owner = new BaseWindow({ show: false });
+    const freshPrivate = await openPrivateWindow(() => privateSettings.get(), owner);
+    if (!freshPrivate) throw new Error('Second private window closed during startup');
+    try {
+      check('a new private window starts with fresh site data',
+        freshPrivate.privateSession !== privateSession && !(await freshPrivate.privateSession.cookies.get({ url: origin })).length);
+    } finally {
+      owner.destroy();
+      check('closing the main window closes its private window', freshPrivate.window.isDestroyed());
+    }
+    const closingOwner = new BaseWindow({ show: false });
+    const openingPrivate = openPrivateWindow(() => privateSettings.get(), closingOwner);
+    closingOwner.destroy();
+    check('closing the owner during private startup cancels without an error',
+      (await openingPrivate) === undefined);
     /* ------------------------------------------------------- navigation -- */
 
     const tab = tabs.create(`${origin}/`);
     await until(() => tab.wc.getTitle() === 'Home Page');
     check('a page loads over HTTP', tab.wc.getTitle() === 'Home Page', tab.wc.getTitle());
+
+    const floatingTab = tabs.create(origin);
+    await until(() => floatingTab.wc.getTitle() === 'Home Page');
+    const floatingContents = floatingTab.wc;
+    await floatingContents.executeJavaScript(`(() => {
+      const input = document.createElement('input');
+      input.id = 'unsaved';
+      input.value = 'Draft before detaching';
+      document.body.append(input);
+    })()`);
+    const detached = tabs.detach(floatingTab.id);
+    check('detaching transfers the live view and leaves a regular tab active',
+      !!detached && detached.contentView.children.includes(floatingTab.view) &&
+      tabs.states.some(item => item.id === floatingTab.id && item.detached) && tabs.activeTabId === tab.id &&
+      floatingTab.wc === floatingContents);
+    tabs.setContentVisible(false);
+    check('the main panel does not hide the detached tab', floatingTab.view.getVisible());
+    tabs.setContentVisible(true);
+    tabs.reattach(floatingTab.id);
+    check('reattaching preserves the view, address, and unsaved page state',
+      !!detached?.isDestroyed() && window.contentView.children.includes(floatingTab.view) &&
+      tabs.activeTabId === floatingTab.id && floatingTab.wc === floatingContents &&
+      await floatingContents.executeJavaScript("document.querySelector('#unsaved').value === 'Draft before detaching'"));
+    const detachedAgain = tabs.detach(floatingTab.id);
+    detachedAgain?.close();
+    check('closing a detached window closes only its tab',
+      !!detachedAgain?.isDestroyed() && !tabs.byId(floatingTab.id) && tabs.activeTabId === tab.id);
+
+    const retryTab = tabs.create(origin);
+    await until(() => retryTab.wc.getTitle() === 'Home Page');
+    tabs.navigate(retryTab.id, origin + '/retry');
+    check('a failed navigation displays the failed address',
+      await until(() => retryTab.wc.getURL().startsWith('nabsun://error/')) &&
+      retryTab.state.url === origin + '/retry');
+    await ses.fetch(origin + '/enable-retry');
+    retryTab.reload();
+    check('Reload retries the failed site and displays the final redirect',
+      await until(() => retryTab.wc.getURL() === origin + '/page2') &&
+      retryTab.state.url === origin + '/page2' && retryTab.failedUrl === null);
+    check('Back skips the error screen and the failed navigation',
+      retryTab.goHistory(-1) && await until(() => retryTab.wc.getURL() === origin + '/'));
+    tabs.close(retryTab.id);
 
     const identityScript = `JSON.stringify({
       ua: navigator.userAgent, platform: navigator.platform,
@@ -624,7 +804,7 @@ app.whenReady().then(async () => {
     // the hashed script executed rather than merely that something rendered.
     // `about` has no inline script, so its own static text is the marker.
     const ranMarker: Record<string, string> = {
-      home: 'Open a website and select Assistant',
+      home: 'Do more with Assistant:',
       about: 'Nabsun',
       // Rendered from the JSON fixture, so this proves the payload survived
       // substitution and parsed — not merely that the page loaded.
@@ -671,6 +851,9 @@ app.whenReady().then(async () => {
         ));
       }
       if (page === 'home') {
+        check('new tab starts the bundled assistant tip rotation with twenty examples', await cspTab.wc.executeJavaScript(
+          'document.querySelectorAll(".assistant-tip-examples span:not(.typed-example)").length === 20 && !document.querySelector(".assistant-tip-toggle").hidden',
+        ));
         check('new tab search leaves focus to the browser', await cspTab.wc.executeJavaScript(
           'document.activeElement.id !== "q" && !document.getElementById("q").autofocus',
         ));

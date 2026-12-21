@@ -1,0 +1,7 @@
+:root { color-scheme: light dark; font: 13px system-ui, sans-serif; }
+body { margin: 0; padding: 4px 8px; background: Canvas; color: CanvasText; }
+#tab {
+  display: inline-block; padding: 4px 12px; border-radius: 7px;
+  background: ButtonFace; color: ButtonText; cursor: grab; user-select: none;
+}
+#tab:active { cursor: grabbing; }

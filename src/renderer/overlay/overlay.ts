@@ -29,6 +29,7 @@ let composing = false;
 
 const COMMANDS: { title: string; subtitle: string; command: string; hint?: string }[] = [
   { title: 'New tab', subtitle: 'Open a blank tab', command: 'new-tab', hint: 'Ctrl+T' },
+  { title: 'New private window', subtitle: 'Browse in a separate window without Assistant', command: 'new-private-window', hint: 'Ctrl+Shift+N' },
   { title: 'Close tab', subtitle: 'Close the current tab', command: 'close-tab', hint: 'Ctrl+W' },
   { title: 'Reload page', subtitle: 'Reload the current tab', command: 'reload', hint: 'Ctrl+R' },
   { title: 'Find in page', subtitle: 'Search the current page', command: 'find', hint: 'Ctrl+F' },

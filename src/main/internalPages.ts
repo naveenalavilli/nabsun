@@ -110,6 +110,7 @@ export function registerInternalProtocol(
   ses: Session,
   tokens: () => Record<string, string>,
   pagesRoot = path.join(__dirname, '..', 'pages'),
+  errorOnly = false,
 ): void {
   const brandFile = path.join(pagesRoot, 'brand-mark.svg');
   const brandMark = fs.existsSync(brandFile)
@@ -121,7 +122,7 @@ export function registerInternalProtocol(
     const file = path.join(pagesRoot, `${name.replace(/[^a-z0-9/_-]/gi, '')}.html`);
 
     // Keep the resolved path inside the pages directory.
-    if (!file.startsWith(pagesRoot) || !fs.existsSync(file)) {
+    if ((errorOnly && name !== 'error') || !file.startsWith(pagesRoot) || !fs.existsSync(file)) {
       return new Response('<h1>Page not found</h1>', {
         status: 404,
         headers: {
@@ -134,6 +135,10 @@ export function registerInternalProtocol(
     // Internal pages have no IPC bridge, so live values are substituted here
     // rather than fetched by the page.
     let html = fs.readFileSync(file, 'utf8');
+    if (name === 'home') {
+      const tipScript = fs.readFileSync(path.join(pagesRoot, 'home-tip.js'), 'utf8');
+      html = html.replace('<!-- HOME_TIP_SCRIPT -->', () => `<script>${tipScript}</script>`);
+    }
     // Trusted bundled styles, included before CSP hashes are calculated.
     const themesFile = path.join(pagesRoot, 'themes.css');
     if (fs.existsSync(themesFile)) {

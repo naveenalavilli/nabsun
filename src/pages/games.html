@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Offline Games | Nabsun</title>
+  <title>Arcade | Nabsun</title>
   <style>
     :root {
       color-scheme: dark; font: 15px/1.55 "Segoe UI", system-ui, sans-serif;
@@ -13,18 +13,25 @@
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
     body {
-      margin: 0; min-height: 100vh; padding: clamp(20px, 5vw, 56px);
-      background: radial-gradient(ellipse at 14% 3%, #422277, transparent 56%),
-        radial-gradient(ellipse at 93% 28%, #182f46, transparent 56%), var(--arcade-bg);
+      margin: 0; min-height: 100vh; padding: clamp(16px, 3.8vw, 46px);
+      background: radial-gradient(ellipse at 12% 0%, #573081, transparent 56%),
+        radial-gradient(ellipse at 92% 20%, #173f51, transparent 58%), var(--arcade-bg);
       color: var(--arcade-text);
     }
-    main { max-width: 940px; margin: auto; }
-    h1 { font-size: clamp(34px, 7vw, 62px); letter-spacing: -.035em; line-height: 1.1; margin: 20px 0 0; }
+    .arcade-lines {
+      position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none;
+      color: #c9a1ff; opacity: .28;
+    }
+    .arcade-lines path { fill: none; stroke: currentColor; stroke-width: 1.25; vector-effect: non-scaling-stroke; }
+    .arcade-lines .cool-lines { color: #7ce9d4; }
+    main { position: relative; max-width: 1020px; margin: auto; }
+    .masthead { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; }
+    h1 { font-size: clamp(32px, 5vw, 50px); letter-spacing: -.045em; line-height: 1; margin: 0; }
     h2, p { margin: 0 0 10px; }
     p { color: var(--arcade-muted); }
     a { color: var(--arcade-focus); }
-    .back { text-decoration: none; font-weight: 650; }
-    .back:hover { text-decoration: underline; }
+    .back { padding:6px 12px; border:1px solid #ffffff38; border-radius:999px; text-decoration:none; font-weight:650; }
+    .back:hover { background:#ffffff17; }
     button {
       font: inherit; font-weight: 650; color: inherit; background: var(--arcade-card);
       border: 1px solid var(--arcade-border); border-radius: 12px; padding: 10px 14px; cursor: pointer;
@@ -32,60 +39,104 @@
     button:hover:not(:disabled) { border-color: var(--arcade-focus); }
     :focus-visible { outline: 2px solid var(--arcade-focus); outline-offset: 3px; }
     #game {
-      display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); align-items: center;
-      gap: clamp(16px, 4vw, 44px); margin-top: 20px; padding: clamp(16px, 4vw, 34px);
-      border: 1px solid var(--arcade-border); border-radius: 24px; background: #1a1429;
-      box-shadow: 0 18px 45px #09061170;
+      display: grid; grid-template-columns: minmax(0, 1fr);
+      gap: clamp(10px, 2vw, 18px); margin-top: 14px; padding: clamp(12px, 3vw, 24px);
+      border: 1px solid #ffffff35; border-radius: 24px;
+      background: linear-gradient(150deg, #ffffff1c, transparent 46%),
+        radial-gradient(ellipse at 94% 0%, color-mix(in srgb, var(--game-glow) 78%, transparent), transparent 72%), #211833a8;
+      backdrop-filter: blur(22px);
+      box-shadow: inset 0 1px 0 #ffffff38, inset 0 -1px 0 #ffffff13, 0 24px 54px #08041066;
     }
-    #game-title { font-size: clamp(24px, 4vw, 33px); line-height:1.1; letter-spacing:-.025em; }
+    .game-details {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 8px 16px; padding: 2px 4px;
+    }
+    .game-details p { margin: 0; }
+    #game-title { font-size: clamp(22px, 3.5vw, 30px); line-height:1.1; letter-spacing:-.025em; margin-bottom:4px; }
     #play {
-      min-width: 0; padding: clamp(10px, 3vw, 24px); border: 1px solid var(--arcade-border); border-radius: 18px;
-      background: radial-gradient(ellipse at top, var(--game-glow), var(--game-stage));
+      min-width: 0; padding: clamp(10px, 2.4vw, 20px); border: 1px solid #ffffff2b; border-radius: 20px;
+      width: min(100%, 650px); justify-self: center;
+      background: linear-gradient(155deg, #ffffff19, transparent 38%), radial-gradient(ellipse at top, var(--game-glow), var(--game-stage));
+      box-shadow: inset 0 1px 0 #ffffff29, 0 10px 26px #09061145;
     }
-    .board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; max-width: 390px; margin: 0 auto; }
+    .board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(6px, 1.3vw, 12px); max-width: 570px; margin: 0 auto; }
     .board button { aspect-ratio: 1.2; min-height: 36px; padding:8px 0; font-size: clamp(16px, 3vw, 24px);
       color:#f1ddff; border-color:#9875e7; background:linear-gradient(145deg,#6346b6,#392676); }
+    .board button:hover:not(:disabled) { background:#7253c7; }
     .board button:disabled { cursor: default; opacity: .65; }
     .board .revealed { background: #e9d9ff; border-color: #8c69bc; color:#452766; opacity:1; }
     [data-game="pairs"] { --game-tint: #d9b9ff; --game-ink:#35145b; --game-card:#472783; --game-stage:#211543; --game-glow:#422478; }
     [data-game="snake"] { --game-tint: #a9f3b6; --game-ink:#123c29; --game-card:#185746; --game-stage:#102e28; --game-glow:#20533e; }
-    .choices { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(166px,100%),1fr)); gap:12px; margin-top:22px; }
-    .choices button { display:grid; align-content:start; gap:5px; text-align:left; padding:16px; border-radius:18px;
-      background:linear-gradient(140deg,var(--game-card),#1e1930 112%); font-size:17px; }
-    .choices button[aria-pressed="true"] { border-color:var(--game-tint); box-shadow:inset 0 0 0 1px var(--game-tint); }
-    .choices .card-icon { display:grid; place-items:center; width:38px; height:38px; margin-bottom:5px; border-radius:12px; background:var(--game-tint); color:var(--game-ink); font-size:21px; }
-    .snake-board { display:grid; grid-template-columns:repeat(14,minmax(0,1fr)); gap:2px; width:min(100%,390px); padding:7px; margin:0 auto; border:1px solid var(--arcade-border); border-radius:14px; background:var(--arcade-bg); }
+    .choices { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:20px; }
+    .choices button { display:flex; align-items:center; gap:9px; text-align:left; padding:9px 12px; border-radius:15px;
+      border-color:#ffffff30; font-size:clamp(13px, 2.5vw, 16px);
+      background:linear-gradient(145deg,#ffffff1e,transparent 50%),linear-gradient(120deg,var(--game-card),#1e1930cf);
+      box-shadow:inset 0 1px 0 #ffffff29, 0 6px 14px #120e2044; transition:transform 150ms ease, border-color 150ms ease; }
+    .choices button:hover { transform:translateY(-2px); border-color:var(--game-tint); }
+    .choices button[aria-pressed="true"] { border-color:var(--game-tint); box-shadow:inset 0 1px 0 #ffffff38, 0 0 14px color-mix(in srgb,var(--game-tint) 25%,transparent); }
+    .choices .card-icon { flex:none; display:grid; place-items:center; width:32px; height:32px; border-radius:10px; background:var(--game-tint); color:var(--game-ink); font-size:19px; }
+    .snake-board { display:grid; grid-template-columns:repeat(14,minmax(0,1fr)); gap:2px; width:min(100%, clamp(410px, 60dvh, 540px)); padding:7px; margin:0 auto; border:1px solid var(--arcade-border); border-radius:14px; background:var(--arcade-bg); }
     .snake-board > span { aspect-ratio:1; border-radius:3px; background:var(--arcade-card); }
     .snake-board .rock { background:#978aae; }
     .snake-board .body { background:#60dd89; }
     .snake-board .head { background:#c2fa87; box-shadow:inset 0 0 0 2px #60dd89; }
-    .snake-board .berry { background:#ff8d7d; border-radius:50%; transform:scale(.72); }
+    .snake-board .berry { background:#ff8d7d; border-radius:50%; transform:scale(.72); box-shadow:0 0 10px #ff8d7d85; }
     .snake-controls, .game-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
     .snake-controls { justify-content:center; margin-top:12px; }
     #restart, .snake-controls button { background:var(--game-tint); color:var(--game-ink); border-color:var(--game-tint); }
-    #status { min-height: 1.55em; margin-top:16px; }
-    @media (max-width: 650px) { #game { grid-template-columns:minmax(0,1fr); } }
-    #game { background: linear-gradient(145deg, #ffffff14, transparent 62%), #1a1429; }
-    #game, #play, .choices button { box-shadow: inset 0 1px 0 #ffffff24, 0 12px 30px -20px #000c; }
-    .choices button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--game-tint), inset 0 2px 0 #ffffff38; }
+    #status { order: 3; width: 100%; }
+    #status:empty { display:none; }
+    #restart { background:#ffffff0b; border-color:#ffffff40; color:var(--arcade-text); }
+    #restart:hover { border-color:var(--game-tint); }
+    @media (prefers-reduced-motion: no-preference) {
+      #play > .board, #play > .snake-board { animation: board-in 240ms ease-out; }
+      @keyframes board-in { from { opacity:.45; transform:translateY(4px); } to { opacity:1; transform:none; } }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .choices button { transition:none; }
+      .choices button:hover { transform:none; }
+    }
+    @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+      .arcade-lines { display:none; }
+      #game { background:#211833; backdrop-filter:none; }
+      .choices button { background:var(--game-card); }
+    }
   </style>
 </head>
 <body>
+  <svg class="arcade-lines" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <g>
+      <path d="M-180 515C60 230 205 700 434 436S726 151 904 260"/>
+      <path d="M-180 545C60 260 215 728 444 464S736 179 914 288"/>
+      <path d="M-180 575C60 290 225 756 454 492S746 207 924 316"/>
+      <path d="M-180 605C60 320 235 784 464 520S756 235 934 344"/>
+    </g>
+    <g class="cool-lines">
+      <path d="M516 920C794 575 1030 973 1180 684S1318 285 1550 345"/>
+      <path d="M540 944C818 599 1049 996 1199 707S1337 308 1569 368"/>
+      <path d="M564 968C842 623 1068 1019 1218 730S1356 331 1588 391"/>
+      <path d="M588 992C866 647 1087 1042 1237 753S1375 354 1607 414"/>
+    </g>
+  </svg>
   <main>
-    <a class="back" href="nabsun://home">← New Tab</a>
-    <h1>Offline games</h1>
+    <header class="masthead">
+      <h1>Arcade</h1>
+      <a class="back" href="nabsun://home">← New Tab</a>
+    </header>
     <div class="choices" role="group" aria-label="Choose a game">
       <button data-game="snake"><span class="card-icon" aria-hidden="true">∿</span>Bramble Snake</button>
       <button data-game="pairs"><span class="card-icon" aria-hidden="true">◈</span>Hidden Pairs</button>
     </div>
     <section id="game" aria-labelledby="game-title">
-      <div>
-        <h2 id="game-title"></h2>
-        <p id="help" hidden>Arrow keys or WASD to steer. Space to pause.</p>
-        <p id="status" role="status"></p>
+      <div class="game-details">
+        <div>
+          <h2 id="game-title"></h2>
+          <p id="help" hidden>Arrow keys or WASD to steer. Space to pause.</p>
+        </div>
         <div class="game-actions">
           <button id="restart" type="button">Start over</button>
         </div>
+        <p id="status" role="status"></p>
       </div>
       <div id="play"></div>
     </section>

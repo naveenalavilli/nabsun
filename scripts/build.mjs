@@ -56,6 +56,7 @@ const configs = [
   nodeBundle('src/main/integrations/pluginWorker.ts', `${out}/main/plugin-worker.js`),
   nodeBundle('src/main/index.ts', `${out}/main/index.js`),
   nodeBundle('src/preload/shell.ts', `${out}/preload/shell.js`),
+  nodeBundle('src/preload/private.ts', `${out}/preload/private.js`),
   nodeBundle('src/preload/overlay.ts', `${out}/preload/overlay.js`),
   nodeBundle('src/preload/page.ts', `${out}/preload/page.js`),
   nodeBundle('src/test/bench/runner.ts', `${out}/test/bench-runner.js`),
@@ -93,7 +94,13 @@ const configs = [
   // Self-contained so a packaged app can spawn it without node_modules.
   nodeBundle('src/mcp-server/main.ts', `${out}/bin/nabsun-mcp.js`),
   webBundle('src/renderer/shell/main.ts', `${out}/renderer/shell/main.js`),
+  webBundle('src/renderer/private/main.ts', `${out}/renderer/private/main.js`),
+  webBundle('src/renderer/detached/main.ts', `${out}/renderer/detached/main.js`),
   webBundle('src/renderer/overlay/overlay.ts', `${out}/renderer/overlay/overlay.js`),
+  {
+    ...webBundle('src/page/home-tip.ts', `${out}/pages/home-tip.js`),
+    format: 'iife',
+  },
   {
     ...shared,
     entryPoints: ['src/page/agent-bridge.ts'],
@@ -117,6 +124,10 @@ function copyStatic() {
   const jobs = [
     ['src/renderer/shell/index.html', 'renderer/shell/index.html'],
     ['src/renderer/shell/styles.css', 'renderer/shell/styles.css'],
+    ['src/renderer/private/index.html', 'renderer/private/index.html'],
+    ['src/renderer/private/styles.css', 'renderer/private/styles.css'],
+    ['src/renderer/detached/index.html', 'renderer/detached/index.html'],
+    ['src/renderer/detached/styles.css', 'renderer/detached/styles.css'],
     ['src/pages/themes.css', 'renderer/shell/themes.css'],
     ['src/pages/themes.css', 'renderer/overlay/themes.css'],
     ['src/renderer/overlay/index.html', 'renderer/overlay/index.html'],

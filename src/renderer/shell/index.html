@@ -11,6 +11,7 @@
     <div id="app">
       <header id="topchrome">
         <div id="tabstrip">
+          <button id="browser-menu" class="icon-btn" type="button" aria-label="Browser menu" title="Browser menu" aria-haspopup="menu"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5h12M4 10h12M4 15h12"/></svg></button>
           <div id="tabs" role="tablist" aria-label="Open tabs"></div>
           <button id="new-tab" class="icon-btn" title="New tab (Ctrl+T)" aria-label="New tab"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg></button>
           <div class="drag-spacer"></div>
@@ -83,6 +84,7 @@
         <aside id="sidebar" aria-label="AI assistant">
           <div id="sidebar-head">
             <div class="assistant-titlebar">
+              <img class="assistant-titlebar-logo" src="../../pages/brand-mark.svg" width="92" height="58" alt="">
               <strong id="sidebar-title">Assistant</strong>
               <div class="grow"></div>
               <button id="new-chat" class="icon-btn" title="New chat" aria-label="New chat"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg></button>
@@ -119,25 +121,31 @@
               </div>
               <div id="transcript" aria-live="polite"></div>
               <div id="composer">
-                <details id="chat-attachments" hidden>
-                  <summary id="chat-attachments-summary">Attachments</summary>
-                  <fieldset class="attachment-tabs" aria-label="Attachment type">
-                    <input type="radio" id="attachment-tab-files" name="attachment-tab" checked />
-                    <label for="attachment-tab-files" id="attachment-files-label">Files (0)</label>
-                    <input type="radio" id="attachment-tab-folders" name="attachment-tab" />
-                    <label for="attachment-tab-folders" id="attachment-folders-label">Folders (0)</label>
-                    <div class="attachment-scroll">
-                      <div class="attachment-files-panel">
-                        <div id="attached-files" aria-label="Attached files" aria-live="polite" hidden></div>
-                        <p class="attachment-empty">No files attached.</p>
+                <div class="attachment-section">
+                  <details id="chat-attachments" hidden>
+                    <summary id="chat-attachments-summary">Attachments</summary>
+                    <fieldset class="attachment-tabs" aria-label="Attachment type">
+                      <input type="radio" id="attachment-tab-files" name="attachment-tab" checked />
+                      <label for="attachment-tab-files" id="attachment-files-label">Files (0)</label>
+                      <input type="radio" id="attachment-tab-folders" name="attachment-tab" />
+                      <label for="attachment-tab-folders" id="attachment-folders-label">Folders (0)</label>
+                      <div class="attachment-scroll">
+                        <div class="attachment-files-panel">
+                          <div id="attached-files" aria-label="Attached files" aria-live="polite" hidden></div>
+                          <p class="attachment-empty">No files attached.</p>
+                        </div>
+                        <div class="attachment-folders-panel">
+                          <div id="local-folder-access" aria-label="Connected local folders" hidden></div>
+                          <p class="attachment-empty">No folders shared.</p>
+                        </div>
                       </div>
-                      <div class="attachment-folders-panel">
-                        <div id="local-folder-access" aria-label="Connected local folders" hidden></div>
-                        <p class="attachment-empty">No folders shared.</p>
-                      </div>
-                    </div>
-                  </fieldset>
-                </details>
+                    </fieldset>
+                  </details>
+                  <button id="attachment-image-info" class="icon-btn" type="button" aria-label="About image attachments" aria-controls="attachment-image-note" aria-expanded="false" title="About image attachments" hidden>
+                    <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 9v5m0-8v1"/></svg>
+                  </button>
+                  <p id="attachment-image-note" class="hint" hidden>To ask about an image, choose a model that can read images in Settings.</p>
+                </div>
                 <p id="local-folder-status" class="hint" role="status" aria-live="polite"></p>
                 <div id="session-tool-grants" aria-label="Session tool permissions" hidden></div>
                 <div id="batch-progress" aria-label="Batch progress" aria-live="polite" hidden></div>

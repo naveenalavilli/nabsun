@@ -64,6 +64,26 @@ export class SavedWorkspaces {
     this.store.commit({ entries: this.list().filter(item => item.id !== entry.id) });
   }
 
+  removePage(id: unknown, index: unknown, expectedPages: unknown): SavedWorkspace {
+    const entry = this.get(id);
+    if (expectedPages !== JSON.stringify(entry.pages)) {
+      throw new Error('The saved tabs changed. Refresh the workspace and try again.');
+    }
+    if (entry.pages.length <= 1 || typeof index !== 'number' ||
+        !Number.isInteger(index) || index < 0 || index >= entry.pages.length) {
+      throw new Error('A workspace must keep at least one saved tab.');
+    }
+    const pages = entry.pages.filter((_page, position) => position !== index);
+    const activeIndex = Number.isInteger(entry.activeIndex) ? entry.activeIndex : 0;
+    const updated = {
+      ...entry,
+      pages,
+      activeIndex: Math.max(0, Math.min(pages.length - 1, activeIndex - Number(index < activeIndex))),
+    };
+    this.store.commit({ entries: this.list().map(item => item.id === entry.id ? updated : item) });
+    return updated;
+  }
+
   open(id: unknown, tabs: TabManager): string[] {
     const entry = this.get(id);
     const opened = entry.pages.map(page => tabs.create(page.url, { background: true }).id);
