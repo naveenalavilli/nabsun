@@ -23,7 +23,7 @@ export function keepPageResponsive(contents: WebContents): () => void {
 }
 
 export async function withResponsivePage<T>(contents: WebContents, action: () => Promise<T>, signal?: AbortSignal): Promise<T> {
-  signal?.throwIfAborted();
+  if (signal?.aborted) throw new Error('Stopped before accessing the page.');
   const release = keepPageResponsive(contents);
   signal?.addEventListener('abort', release, { once: true });
   try {
