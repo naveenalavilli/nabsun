@@ -164,14 +164,18 @@ export class SettingsView {
     }
   }
 
+  private async savePatch(patch: Partial<Settings>) {
+    this.settings = await window.nabsun.settings.set(patch);
+    const summary = this.root.querySelector('.assistant-selection-summary');
+    if (summary) summary.textContent = `In use · ${assistantSelection(this.settings)}`;
+    this.saveError = '';
+    this.root.querySelector('.settings-save-error')?.remove();
+    this.onChanged(this.settings);
+  }
+
   private async patch(patch: Partial<Settings>) {
     try {
-      this.settings = await window.nabsun.settings.set(patch);
-      const summary = this.root.querySelector('.assistant-selection-summary');
-      if (summary) summary.textContent = `In use · ${assistantSelection(this.settings)}`;
-      this.saveError = '';
-      this.root.querySelector('.settings-save-error')?.remove();
-      this.onChanged(this.settings);
+      await this.savePatch(patch);
     } catch {
       this.saveError = 'Could not save settings. Your previous settings are still active. Please try again.';
       this.paint();
@@ -260,7 +264,7 @@ export class SettingsView {
       ['language', 'Language', 'Choose the language for Nabsun’s interface.', 'language English español العربية हिन्दी 日本語 한국어 简体中文 Arabic Spanish Hindi Japanese Korean Chinese'],
       ['appearance', 'Appearance', 'Make Nabsun feel like home', 'theme color light dark style'],
       ['assistant', 'Assistant & permissions', 'Decide how your assistant works', 'approval access folders revoke autopilot privacy memory soul reasoning steps screenshots'],
-      ['browsing', 'Browsing & data', 'Your everyday browser preferences', 'homepage search downloads passwords clear history cookies cache ads trackers fingerprinting privacy notices'],
+      ['browsing', 'Browsing & data', 'Your everyday browser preferences', 'startup restore tabs homepage search downloads passwords clear history cookies cache ads trackers fingerprinting privacy notices'],
       ['integrations', 'Advanced connections', 'MCP servers, plugins, and the browser bridge', 'mcp plugins bridge external agents'],
       ['updates', 'App updates', 'Keep your browser current', 'version release download'],
       ['advanced', 'Advanced settings', 'Files and advanced preferences', 'paths profile config reset'],
@@ -374,7 +378,7 @@ export class SettingsView {
       const focused = document.activeElement instanceof HTMLElement && model.contains(document.activeElement)
         ? document.activeElement : null;
       const warning = model.querySelector<HTMLElement>('#assistant-options-warning');
-      if (warning) warning.hidden = !this.credentialsCheckFailed;
+      if (warning) warning.hidden = !this.credentialsCheckFailed || !this.credentials;
       if (draftEdited || focused?.matches('input, textarea, select, button')) {
         refreshPending = true;
         return;
@@ -1066,6 +1070,13 @@ export class SettingsView {
     const set = el('fieldset');
     set.append(el('legend', { textContent: 'Browsing' }));
 
+    const startup = el('select', { id: 'browser-startup-behavior' });
+    for (const [value, label] of [['restore', 'Restore previous tabs'], ['new-tab', 'Open a new tab']] as const) {
+      startup.append(el('option', { value, textContent: label, selected: s.startupBehavior === value }));
+    }
+    startup.addEventListener('change', () => void this.patch({ startupBehavior: startup.value as Settings['startupBehavior'] }));
+    set.append(field('On startup', startup));
+
     const home = el('input', { type: 'text', value: s.homepage });
     home.addEventListener('change', () => void this.patch({ homepage: home.value.trim() }));
     set.append(field('Homepage', home));
@@ -1078,6 +1089,39 @@ export class SettingsView {
       void this.patch({ searchEngine: engine.value as Settings['searchEngine'] });
     });
     set.append(field('Search engine', engine));
+
+    const downloadPath = el('input', { type: 'text', readOnly: true, value: s.downloadDirectory, placeholder: 'System Downloads folder' });
+    const chooseFolder = el('button', { type: 'button', className: 'ghost', textContent: 'Choose folder' });
+    const resetFolder = el('button', { type: 'button', className: 'ghost', textContent: 'Use system folder', disabled: !s.downloadDirectory });
+    const folderStatus = el('p', { className: 'hint', role: 'status' });
+    const saveDirectory = async (choose: boolean) => {
+      chooseFolder.disabled = resetFolder.disabled = true;
+      folderStatus.textContent = '';
+      let saving = false;
+      try {
+        const value = choose ? await window.nabsun.settings.pickDownloadDirectory() : '';
+        if (value === null) return;
+        saving = true;
+        await this.savePatch({ downloadDirectory: value });
+        downloadPath.value = this.settings?.downloadDirectory ?? '';
+      } catch {
+        folderStatus.textContent = saving
+          ? 'Could not use that folder. Choose another.'
+          : 'Could not open the folder picker. Try again.';
+        translateUI(folderStatus);
+      } finally {
+        chooseFolder.disabled = false;
+        resetFolder.disabled = !downloadPath.value;
+      }
+    };
+    chooseFolder.addEventListener('click', () => void saveDirectory(true));
+    resetFolder.addEventListener('click', () => void saveDirectory(false));
+    set.append(
+      field('Download folder', downloadPath),
+      el('div', { className: 'download-folder-actions' }, [chooseFolder, resetFolder]),
+      folderStatus,
+      checkbox('Ask where to save each file', s.askDownloadLocation, '', value => void this.patch({ askDownloadLocation: value })),
+    );
 
     const privacy = el('fieldset');
     privacy.append(

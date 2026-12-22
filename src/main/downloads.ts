@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { app, dialog, session, shell, type DownloadItem, type Session } from 'electron';
-import type { DownloadEntry } from '../shared/types';
+import type { DownloadEntry, Settings } from '../shared/types';
 import type { UpdateInstaller } from '../shared/updates';
 
 const releaseAssetOrigins = new Set([
@@ -14,20 +14,33 @@ const releaseAssetOrigins = new Set([
 /**
  * Download manager.
  *
- * Behaves like Chrome: files go straight to the Downloads folder without a save
- * dialog, with an in-app list to watch progress, open the file, or reveal it.
- * "Save as" flows (the context menu, a page calling downloadURL) still get a
- * dialog because Electron shows one when no save path is set.
+ * Routes website downloads to the chosen directory or Electron's save dialog.
  */
 export class DownloadManager extends EventEmitter {
+  constructor(private readonly preferences?: () => Pick<Settings, 'downloadDirectory' | 'askDownloadLocation'>) {
+    super();
+  }
+
+  get directory(): string {
+    return this.preferences?.().downloadDirectory || app.getPath('downloads');
+  }
+
   private items = new Map<string, { entry: DownloadEntry; item: DownloadItem }>();
   private nextId = 1;
+  private claimDownload?: (contentsId: number) => string | null;
   private updateSession?: Session;
   private pendingUpdate?: {
     installer: UpdateInstaller;
     started: Promise<void>;
     finish(error?: Error): void;
   };
+
+  bindOwnerResolver(claim: (contentsId: number) => string | null): () => void {
+    this.claimDownload = claim;
+    return () => {
+      if (this.claimDownload === claim) this.claimDownload = undefined;
+    };
+  }
 
   attach(session: Session, installers = false) {
     session.on('will-download', (_event, item, contents) => {
@@ -41,21 +54,41 @@ export class DownloadManager extends EventEmitter {
           return;
         }
       }
+      const owner = !installers && contents ? this.claimDownload?.(contents.id) : null;
       const id = String(this.nextId++);
-      let savePath: string;
+      let savePath = '';
+      const filename = attempt?.installer.filename ?? item.getFilename();
       try {
-        savePath = this.uniquePath(attempt?.installer.filename ?? item.getFilename());
-        item.setSavePath(savePath);
-      } catch (error) {
-        _event.preventDefault();
-        if (!attempt) throw error;
-        attempt.finish(Error('Could not save the update'));
-        return;
+        const target = this.uniquePath(filename, attempt ? app.getPath('downloads') : this.directory);
+        if (!attempt && !owner && this.preferences?.().askDownloadLocation) {
+          item.setSaveDialogOptions({ defaultPath: target });
+        } else {
+          item.setSavePath(target);
+          savePath = target;
+        }
+      } catch {
+        if (attempt) {
+          _event.preventDefault();
+          attempt.finish(Error('Could not save the update'));
+          return;
+        }
+        if (owner) {
+          try {
+            savePath = this.uniquePath(filename, app.getPath('downloads'));
+            item.setSavePath(savePath);
+          } catch {
+            _event.preventDefault();
+            this.emit('save-failed', owner);
+            return;
+          }
+        } else {
+          item.setSaveDialogOptions({ defaultPath: path.join(app.getPath('downloads'), path.basename(filename)) });
+        }
       }
 
       const entry: DownloadEntry = {
         id,
-        filename: path.basename(savePath),
+        filename: savePath ? path.basename(savePath) : filename,
         url: attempt?.installer.url ?? item.getURL(),
         savePath,
         state: 'progressing',
@@ -66,10 +99,17 @@ export class DownloadManager extends EventEmitter {
         ...(attempt && { installer: true }),
       };
       this.items.set(id, { entry, item });
-      this.emit('created',entry,contents?.id);
+      this.emit('created', entry, owner);
       this.emit('change');
 
+      const updateSavePath = () => {
+        const selectedPath = item.getSavePath();
+        if (!selectedPath) return;
+        entry.savePath = selectedPath;
+        entry.filename = path.basename(selectedPath);
+      };
       item.on('updated', (_e, state) => {
+        updateSavePath();
         entry.receivedBytes = item.getReceivedBytes();
         entry.totalBytes = item.getTotalBytes();
         entry.paused = item.isPaused();
@@ -78,6 +118,7 @@ export class DownloadManager extends EventEmitter {
       });
 
       item.once('done', (_e, state) => {
+        updateSavePath();
         entry.state = state === 'completed' ? 'completed' : state === 'cancelled' ? 'cancelled' : 'interrupted';
         entry.receivedBytes = item.getReceivedBytes();
         entry.completedAt = Date.now();
@@ -117,8 +158,7 @@ export class DownloadManager extends EventEmitter {
    * Never silently overwrite: "report.pdf" becomes "report (2).pdf", the way
    * every browser handles a repeat download.
    */
-  private uniquePath(filename: string): string {
-    const dir = app.getPath('downloads');
+  private uniquePath(filename: string, dir: string): string {
     fs.mkdirSync(dir, { recursive: true });
     const ext = path.extname(filename);
     const base = path.basename(filename, ext) || 'download';
@@ -168,7 +208,7 @@ export class DownloadManager extends EventEmitter {
 
   reveal(id: string) {
     const entry = this.items.get(id)?.entry;
-    if (entry) shell.showItemInFolder(entry.savePath);
+    if (entry?.savePath) shell.showItemInFolder(entry.savePath);
   }
 
   /** Clears finished rows from the list; the files themselves are untouched. */
@@ -180,6 +220,6 @@ export class DownloadManager extends EventEmitter {
   }
 
   openFolder() {
-    void shell.openPath(app.getPath('downloads'));
+    void shell.openPath(this.directory);
   }
 }

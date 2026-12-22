@@ -1654,3 +1654,4 @@ body:lang(zh-CN) { font-family: "Microsoft YaHei UI", "PingFang SC", "Noto Sans 
 .task-result { margin-block-start: 10px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-raised); }
 .task-result ul { margin-block: 6px 0; padding-inline-start: 20px; }
 .task-result p { margin-block: 6px 0; color: var(--text-dim); }
+.download-folder-actions { display: flex; flex-wrap: wrap; gap: 8px; }

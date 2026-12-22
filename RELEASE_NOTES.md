@@ -11,6 +11,9 @@ are marked accordingly, and their behavior may differ from the current product.
 
 ## Unreleased
 
+- Choose a download folder, ask where to save each file, or choose whether startup restores tabs or opens New Tab. Assistant and scheduled-task downloads save automatically and can fall back to the system Downloads folder.
+- Keep replies visible after reopening a hidden Assistant panel and show clearer summaries for bookmarks, MCP tools, and plugins.
+
 ## 1.0.17-rc.1 - Release candidate
 
 - Choose from English, Spanish, Arabic, Hindi, Japanese, Korean, and Simplified Chinese. Preview the interface in Settings and set a separate language for Assistant replies. Language coverage includes setup and core controls, with more screens still being translated.

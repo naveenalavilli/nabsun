@@ -398,7 +398,7 @@ export class ChatView {
         this.setActivity(humanizeTool(event.name));
         // A tool call ends the current paragraph; later prose starts a new one.
         this.flushText();
-        const card = this.renderToolCard(event.name, event.input, event.risk);
+        const card = this.renderToolCard(event.name, event.input, event.risk, event.source);
         this.live.tools.set(event.toolCallId, card);
         this.live.body.appendChild(card);
         this.scrollToEnd();
@@ -480,26 +480,29 @@ export class ChatView {
    */
   private queueTextRender() {
     if (!this.live || this.live.renderQueued) return;
-    this.live.renderQueued = true;
+    const turn = this.live;
+    turn.renderQueued = true;
     requestAnimationFrame(() => {
-      if (!this.live) return;
-      this.live.renderQueued = false;
-      if (!this.live.textEl) {
-        this.live.textEl = document.createElement('div');
-        this.live.body.appendChild(this.live.textEl);
-      }
-      this.live.textEl.textContent = '';
-      this.live.textEl.appendChild(renderMarkdown(this.live.textBuffer));
+      if (this.live !== turn) return;
+      turn.renderQueued = false;
+      this.renderBufferedText();
       this.scrollToEnd();
     });
   }
 
+  private renderBufferedText() {
+    const turn = this.live;
+    if (!turn?.textBuffer) return;
+    if (!turn.textEl) {
+      turn.textEl = document.createElement('div');
+      turn.body.appendChild(turn.textEl);
+    }
+    turn.textEl.replaceChildren(renderMarkdown(turn.textBuffer));
+  }
+
   private flushText() {
     if (!this.live) return;
-    if (this.live.textBuffer && this.live.textEl) {
-      this.live.textEl.textContent = '';
-      this.live.textEl.appendChild(renderMarkdown(this.live.textBuffer));
-    }
+    this.renderBufferedText();
     this.live.textBuffer = '';
     this.live.textEl = null;
     this.live.thinkingEl = null;
@@ -541,11 +544,12 @@ export class ChatView {
 
   /* --------------------------------------------------------------- cards -- */
 
-  private renderToolCard(name: string, input: unknown, risk?: RiskLevel): HTMLElement {
+  private renderToolCard(name: string, input: unknown, risk?: RiskLevel, source?: string): HTMLElement {
     const card = document.createElement('div');
     card.className = 'tool running';
     card.dataset.action = name;
     if (risk) card.dataset.risk = risk;
+    if (source) card.dataset.source = source;
 
     const head = document.createElement('div');
     head.className = 'tool-head';
@@ -829,6 +833,7 @@ export class ChatView {
       ['tab_open', 'Opened a tab'],
       ['tab_close', 'Closed a tab'],
       ['tab_focus', 'Switched tabs'],
+      ['bookmark_add', 'Saved a bookmark'],
       ['local_write', 'Saved a file'],
       ['local_edit', 'Edited a file'],
       ['local_move', 'Moved a file'],
@@ -856,7 +861,19 @@ export class ChatView {
     const completed = actions.filter(card => card.dataset.outcome === 'completed');
     if (completed.length) {
       const list = document.createElement('ul');
-      for (const label of new Set(completed.map(card => labels.get(card.dataset.action!) ?? card.dataset.action!))) {
+      const completedLabels = completed.map(({ dataset }) => {
+        const action = dataset.action!;
+        const label = labels.get(action);
+        if (label) return label;
+        const integration = /^(mcp|plugin):(.+)$/.exec(dataset.source ?? '');
+        if (!integration) return action;
+        const [, kind, source] = integration;
+        const prefix = `${kind}_${source.replace(/[^a-zA-Z0-9_]/g, '_').slice(0, 40)}_`;
+        const tool = action.startsWith(prefix) ? action.slice(prefix.length) : action;
+        return t('Used {tool} from {source}').replace(/\{(tool|source)\}/g, (_, key) =>
+          key === 'tool' ? tool.replace(/_+/g, ' ') : source);
+      });
+      for (const label of new Set(completedLabels)) {
         const item = document.createElement('li');
         item.textContent = label;
         list.append(item);
@@ -915,7 +932,7 @@ export class ChatView {
         break;
       }
       case 'tool_call': {
-        const card = this.renderToolCard(block.name, block.input, block.risk);
+        const card = this.renderToolCard(block.name, block.input, block.risk, block.source);
         this.updateToolCard(card, block.status, block.result ?? '', block.durationMs ?? 0);
         parent.appendChild(card);
         break;
@@ -954,6 +971,7 @@ export class ChatView {
       repair.addEventListener('click', () => window.nabsun.window.openWorkspace('settings', 'assistant-choice'));
       el.append(document.createElement('br'), repair);
     }
+    translateUI(el);
     return el;
   }
 

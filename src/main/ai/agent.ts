@@ -328,6 +328,15 @@ export class Agent {
     return owners.length===1?this.fileOwner(owners[0]):null;
   }
 
+  failDownload(scope: string) {
+    for (const run of this.runs.values()) {
+      if (this.fileOwner(run) === scope) {
+        run.controller.abort(new TaskInterruption('download_failed',
+          'Could not save the download. Check your download folder and available disk space, then try again.'));
+      }
+    }
+  }
+
   private startRun(id: string, kind: Run['kind']): Run {
     const run: Run = {
       taskId:randomUUID(),
@@ -1050,9 +1059,10 @@ export class Agent {
       input,
       status: 'running',
       risk: tool?.risk,
+      source: tool?.source,
     };
     assistantBlocks.push(block);
-    emit({ type: 'tool_start', messageId, toolCallId: call.id, name: call.name, input, risk: tool?.risk });
+    emit({ type: 'tool_start', messageId, toolCallId: call.id, name: call.name, input, risk: tool?.risk, source: tool?.source });
 
     const finish = (
       status: ToolCallBlock['status'],

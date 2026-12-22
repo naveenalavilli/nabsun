@@ -715,7 +715,10 @@ async function main() {
       blocks: [
         { type: 'tool_call', id: 'typed', name: 'browser_type', input: {}, status: 'ok' },
         { type: 'tool_call', id: 'trashed', name: 'local_trash', input: {}, status: 'ok' },
+        { type: 'tool_call', id: 'bookmarked', name: 'bookmark_add', input: {}, status: 'ok', risk: 'write' },
         { type: 'tool_call', id: 'custom', name: 'custom_fixture_write', input: {}, status: 'ok', risk: 'write' },
+        { type: 'tool_call', id: 'mcp', name: 'mcp_team_docs_update_page', source: 'mcp:team-docs', input: {}, status: 'ok', risk: 'write' },
+        { type: 'tool_call', id: 'plugin', name: 'plugin_my_plugin_export_notes', source: 'plugin:my-plugin', input: {}, status: 'ok', risk: 'dangerous' },
         { type: 'tool_call', id: 'pending', name: 'browser_click', input: {}, status: 'running' },
       ],
     });
@@ -726,6 +729,8 @@ async function main() {
     assert.equal(await win.assistant.webContents.executeJavaScript(`(() => {
       const summary = document.querySelector('.task-result').textContent;
       return summary.includes('Review the page or file') && summary.includes('Moved a file to Trash') &&
+        summary.includes('Saved a bookmark') && !summary.includes('bookmark_add') &&
+        summary.includes('Used update page from team-docs') && summary.includes('Used export notes from my-plugin') &&
         summary.includes('custom_fixture_write') && !summary.includes('Clicked a page control');
     })()`), true);
     console.log('PASS a resumed workspace chat shows completed actions and flags an unfinished action for review');
@@ -1345,6 +1350,10 @@ async function main() {
     console.log('PASS session permissions work and the approval chip opens the focused Assistant & permissions setting');
 
     const submitPrompt = (text: string) => win.assistant.webContents.executeJavaScript(`document.querySelector('#prompt').value = ${JSON.stringify(text)}; document.querySelector('#attach-page').checked = false; document.querySelector('#send').click()`);
+    // Hidden views may stop running animation frames. Force that condition
+    // even on platforms where a hidden WebContentsView still gets frames.
+    await win.assistant.webContents.executeJavaScript(`window.fixtureRequestFrame = window.requestAnimationFrame;
+      void (window.requestAnimationFrame = () => 0);`);
     await submitPrompt('First queued test');
     await until(() => provider.requests.length === 1);
     await submitPrompt('Cancel this future prompt');
@@ -1363,8 +1372,13 @@ async function main() {
     win.setAssistantDetached(false);
     assert.equal(await win.assistant.webContents.executeJavaScript('document.querySelectorAll(".queued-prompt").length'), 2);
     win.setAssistantDetached(true);
+    win.toggleSidebar(false);
     provider.finish!();
     await until(() => provider.requests.length === 2);
+    win.toggleSidebar(true);
+    await until(() => win.assistant.webContents.executeJavaScript('document.body.innerText.includes("Working until Stop.Completed.")'));
+    await win.assistant.webContents.executeJavaScript('window.requestAnimationFrame = window.fixtureRequestFrame; delete window.fixtureRequestFrame;');
+    console.log('PASS a reply completed while the assistant is hidden is visible on reopening');
     assert.equal(provider.requests[1].includes('Run this future prompt'), true);
     const activeCannotBeCancelled = await win.assistant.webContents.executeJavaScript(`(async () => {
       const state = await window.nabsun.agent.queue(${JSON.stringify(queuedSessionId)});

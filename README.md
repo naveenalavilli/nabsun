@@ -98,6 +98,13 @@ stay collapsed until requested. Preferences save as you change them. Use **Back 
 browser** or Escape to return to the same tab; your chat and assistant layout
 are preserved. The setup tour is available from **Getting started**.
 
+In **Settings → Browsing & data**, use **On startup** to restore previous tabs
+or open Nabsun’s New Tab page. The configured homepage is used when restoring
+tabs and there is no saved session. You can also choose the **Download folder**
+or turn on **Ask where to save each file**. Assistant and scheduled-task
+downloads save automatically. If the selected folder is unavailable, they use
+the system Downloads folder.
+
 Open the assistant with **Ctrl+Shift+A** (**Cmd+Shift+A** on Mac) and ask about a page or give it a task.
 Open **Assistant options (⋯)** for **Detach assistant** to move it into a separate
 window, or **Attach assistant** to bring it back. Your choice is saved. Use the

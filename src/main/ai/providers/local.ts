@@ -186,7 +186,7 @@ export class LocalProvider implements Provider {
       timeout: 900_000,
       maxRetries: 0,
     });
-    yield* streamChatCompletions(client, req);
+    yield* normalizeLocalOutput(streamChatCompletions(client, req), req.tools);
   }
 
   /** Idempotent, and concurrent callers share one startup. */
@@ -327,6 +327,39 @@ export class LocalProvider implements Provider {
     this.server = null;
     this.port = 0;
     this.active = null;
+  }
+}
+
+export async function* normalizeLocalOutput(
+  events: AsyncIterable<StreamEvent>,
+  tools: StreamRequest['tools'],
+): AsyncGenerator<StreamEvent> {
+  let buffered = '';
+  let hasAnswer = false;
+  let hasToolCall = false;
+  for await (const event of events) {
+    if (event.type === 'text' && !hasAnswer) {
+      buffered += event.delta;
+      const start = buffered.trimStart();
+      // Some local models put tool syntax in content instead of tool_calls.
+      // Hold a markup or JSON opening until we know what the model returned.
+      if (!start || (tools.length && /^[{\[<`]/.test(start))) continue;
+      hasAnswer = true;
+      yield { type: 'text', delta: buffered };
+      buffered = '';
+      continue;
+    }
+    if (event.type === 'tool_use') hasToolCall = true;
+    if (event.type === 'stop') {
+      const rawToolCall = /<(?:tool_call|function(?:=|>))|\[TOOL_CALLS\]|"(?:tool_calls?|function_call)"\s*:/i.test(buffered) ||
+        tools.some(tool => buffered.includes(JSON.stringify(tool.name)) &&
+          /"(?:name|tool)"\s*:/.test(buffered) && /"(?:arguments|parameters|input)"\s*:/.test(buffered));
+      if (!hasToolCall && !hasAnswer && (!buffered.trim() || rawToolCall)) {
+        throw new Error('Local AI could not finish answering. Try again with a shorter request.');
+      }
+      if (buffered.trim() && !rawToolCall) yield { type: 'text', delta: buffered };
+    }
+    yield event;
   }
 }
 

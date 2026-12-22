@@ -108,6 +108,9 @@ export const DEFAULT_SETTINGS: Settings = {
   homepage: 'nabsun://home',
   browserNetwork:{mode:'system',pacUrl:'',proxy:'',integratedDomains:''},
   searchEngine: 'google',
+  startupBehavior: 'restore',
+  downloadDirectory: '',
+  askDownloadLocation: false,
   // Light by default: a browser is mostly other people's pages, and most of the
   // web is white — a dark shell around a white page is a glare sandwich.
   // 'dark' and 'system' are both available in Settings.
@@ -181,6 +184,9 @@ export class SettingsStore {
       interfaceLanguage: isInterfaceLanguage(s.interfaceLanguage) ? s.interfaceLanguage : 'en',
       assistantReplyLanguage: isAssistantReplyLanguage(s.assistantReplyLanguage) ? s.assistantReplyLanguage : 'match',
       searchEngine: s.searchEngine === 'bing' ? 'bing' : DEFAULT_SETTINGS.searchEngine,
+      startupBehavior: s.startupBehavior === 'new-tab' ? 'new-tab' : 'restore',
+      downloadDirectory: typeof s.downloadDirectory === 'string' && path.isAbsolute(s.downloadDirectory) ? s.downloadDirectory : '',
+      askDownloadLocation: s.askDownloadLocation === true,
       models: { ...DEFAULT_SETTINGS.models, ...s.models },
       baseUrls: { ...DEFAULT_SETTINGS.baseUrls, ...s.baseUrls },
       cliPaths: { ...DEFAULT_SETTINGS.cliPaths, ...s.cliPaths },

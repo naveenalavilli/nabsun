@@ -161,6 +161,7 @@ export const CH = {
   // settings + credentials
   settingsGet: 'settings:get',
   settingsSet: 'settings:set',
+  pickDownloadDirectory: 'settings:pick-download-directory',
   localModelStatus: 'local-model:status',
   localModelDownload: 'local-model:download',
   localModelCancel: 'local-model:cancel',
@@ -420,6 +421,7 @@ export interface ShellApi {
   };
 
   settings: {
+    pickDownloadDirectory(): Promise<string | null>;
     get(): Promise<Settings>;
     set(patch: Partial<Settings>): Promise<Settings>;
     credentialStatus(): Promise<ProviderStatus[]>;

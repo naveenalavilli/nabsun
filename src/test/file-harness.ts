@@ -332,17 +332,25 @@ async function main() {
     files.remove(chat.id, attachment.id);
     assert.throws(() => files.bytes(chat.id, attachment.id), /not attached/);
     console.log('PASS changed content and removed attachments are refused');
-    const downloads = new DownloadManager();
-    downloads.attach(session.fromPartition('files-fixture'));
-    const unbind = bindOwnedDownloads(downloads, files, (id) =>
-      agent.downloadScope(id),
-    );
+    let chosenFolder = path.join(profile, 'chosen-downloads');
+    const downloads = new DownloadManager(() => ({ downloadDirectory: chosenFolder, askDownloadLocation: true }));
+    const downloadSession = session.fromPartition('files-fixture');
+    downloads.attach(downloadSession);
+    const unbind = bindOwnedDownloads(downloads, files, id => agent.downloadScope(id),
+      scope => !!sessions.load(scope), scope => agent.failDownload(scope));
     const downloadProvider = new DownloadProvider();
     providers.set('anthropic', downloadProvider);
     await agent.send(chat.id, 'Download the rows CSV and read its first row.');
     assert.equal(downloadProvider.read, true);
     assert.equal(files.downloads(chat.id).length, 1);
     assert.equal(files.downloads(other.id).length, 0);
+    assert.equal(path.dirname(downloads.list()[0].savePath), chosenFolder);
+    let manualDialogPath: string | undefined;
+    downloadSession.once('will-download', (_event, item) => {
+      manualDialogPath = item.getSaveDialogOptions().defaultPath;
+      // Accept the proposed path in the fixture without opening a native dialog.
+      item.setSavePath(path.join(chosenFolder, 'manual.csv'));
+    });
     tab.wc.downloadURL(
       `http://127.0.0.1:${(server.address() as { port: number }).port}/rows.csv`,
     );
@@ -353,15 +361,36 @@ async function main() {
       attempt++
     )
       await delay(20);
+    assert.equal(path.dirname(manualDialogPath ?? ''), chosenFolder, 'manual downloads request a save dialog');
+    assert.equal(downloads.list().filter(item => item.state === 'completed').length, 2);
     assert.equal(
       files.downloads(chat.id).length,
       1,
       'manual downloads outside a run are not shared',
     );
-    unbind();
     console.log(
-      'PASS the next step reads a same-run CSV download; unrelated manual downloads remain private',
+      'PASS assistant downloads bypass the save dialog and stay attached to their chat; manual downloads request the dialog and remain private',
     );
+    chosenFolder = path.join(changed, 'unavailable');
+    const fallbackProvider = new DownloadProvider();
+    providers.set('anthropic', fallbackProvider);
+    await agent.send(other.id, 'Download the rows CSV and read its first row.');
+    assert.equal(fallbackProvider.read, true);
+    assert.equal(files.downloads(other.id).length, 1);
+    assert.ok(downloads.list().some(item => item.state === 'completed' && path.dirname(item.savePath) === app.getPath('downloads')));
+    const defaultFolder = app.getPath('downloads');
+    try {
+      app.setPath('downloads', chosenFolder);
+      const failedChat = sessions.create();
+      providers.set('anthropic', new DownloadProvider());
+      await agent.send(failedChat.id, 'Download the rows CSV.');
+      assert.equal(sessions.load(failedChat.id)?.messages.at(-1)?.stopReason, 'download_failed');
+      assert.equal(files.downloads(failedChat.id).length, 0);
+    } finally {
+      app.setPath('downloads', defaultFolder);
+      unbind();
+    }
+    console.log('PASS an unavailable chosen folder falls back to system Downloads and failure in both folders stops the task');
 
     const imagePath = path.join(profile, 'picture.png');
     const { nativeImage } = await import('electron');

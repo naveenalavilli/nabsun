@@ -518,11 +518,30 @@ export function registerIpc(deps: IpcDeps): void {
   /* ------------------------------------------------------------ settings */
 
   ipcMain.handle(CH.settingsGet, () => settings.get());
+  ipcMain.handle(CH.pickDownloadDirectory, async () => {
+    const result = await dialog.showOpenDialog(win.window, {
+      title: 'Choose a download folder',
+      defaultPath: downloads.directory,
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    return result.canceled ? null : result.filePaths[0] ?? null;
+  });
   ipcMain.handle(CH.localModelStatus, () => localModelDownload.status());
   ipcMain.handle(CH.localModelDownload, () => localModelDownload.download());
   ipcMain.on(CH.localModelCancel, () => localModelDownload.cancel());
   ipcMain.handle(CH.localModelRemove, () => localModelDownload.remove());
   ipcMain.handle(CH.settingsSet, async (_e, patch: Partial<Settings>) => {
+    if (patch.startupBehavior !== undefined && patch.startupBehavior !== 'restore' && patch.startupBehavior !== 'new-tab') {
+      throw Error('Invalid startup behavior.');
+    }
+    if (patch.askDownloadLocation !== undefined && typeof patch.askDownloadLocation !== 'boolean') {
+      throw Error('Invalid download preference.');
+    }
+    if (patch.downloadDirectory !== undefined && patch.downloadDirectory !== '' &&
+        (typeof patch.downloadDirectory !== 'string' || !path.isAbsolute(patch.downloadDirectory) ||
+          !fs.statSync(patch.downloadDirectory, { throwIfNoEntry: false })?.isDirectory())) {
+      throw Error('Choose an existing download folder.');
+    }
     if ('trackingProtectionExceptions' in patch) throw Error('Use the browser menu to change protection for a site.');
     for (const key of ['blockAds', 'blockFingerprinting', 'hideCookieNotices'] as const) {
       if (patch[key] !== undefined && typeof patch[key] !== 'boolean') throw Error('Invalid browser privacy setting.');

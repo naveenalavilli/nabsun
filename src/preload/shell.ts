@@ -150,6 +150,7 @@ const api: ShellApi = {
   },
 
   settings: {
+    pickDownloadDirectory: () => ipcRenderer.invoke(CH.pickDownloadDirectory),
     get: () => ipcRenderer.invoke(CH.settingsGet),
     set: (patch) => ipcRenderer.invoke(CH.settingsSet, patch),
     credentialStatus: () => ipcRenderer.invoke(CH.credsStatus),

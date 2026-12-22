@@ -91,6 +91,7 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 app.setName('Nabsun');
+app.userAgentFallback = app.userAgentFallback.replace(/\s+(?:Nabsun|Electron)\/[^\s]+/gi, '');
 
 let appWindow: AppWindow | null = null;
 let quitting = false;
@@ -130,7 +131,7 @@ async function boot() {
   // Write the starter soul.md once, so the path Settings shows is real and
   // the file is there to edit. Never overwrites an existing one.
   new SoulStore(userDataPath).ensure();
-  const downloads = new DownloadManager();
+  const downloads = new DownloadManager(() => settings.get());
   const passwords = new PasswordStore();
   const extensions = new ChromeExtensionManager(() => settings.get().chromeExtensions.map(entry=>settings.get().integrationControls?.extensions===false?{...entry,enabled:false}:entry));
   const emitAccount: ConstructorParameters<typeof CliAccountManager>[1] = event => {
@@ -333,7 +334,8 @@ async function boot() {
 
   const dataWorkspace=new DataWorkspace(userDataPath,files,agent,win.tabs,sessions,settings,providers as Map<string,Provider>,batch=>win.send(CH.batchChanged,batch),datasets);
 
-  bindOwnedDownloads(downloads,files,id=>agent.downloadScope(id),scope=>!!sessions.load(scope));
+  bindOwnedDownloads(downloads, files, id => agent.downloadScope(id), scope => !!sessions.load(scope),
+    scope => agent.failDownload(scope));
 
   bridgeCall = (name, args, clientId) => agent.runToolForExternalAgent(name, args, clientId);
   await bridge.start().catch((err: unknown) => {
@@ -525,9 +527,10 @@ async function boot() {
   // Restore the previous window, like every browser does. Falls back to the
   // homepage on a first run or after a crash left nothing to restore.
   const sessionFile = path.join(userDataPath, 'window-session.json');
+  const startup = settings.get();
   let restored = false;
   try {
-    if (fs.existsSync(sessionFile)) {
+    if (startup.startupBehavior === 'restore' && fs.existsSync(sessionFile)) {
       restored = win.tabs.restore(
         JSON.parse(fs.readFileSync(sessionFile, 'utf8')) as { urls: string[]; activeIndex: number },
       );
@@ -535,7 +538,7 @@ async function boot() {
   } catch (err) {
     console.error('[session] could not restore tabs:', err);
   }
-  if (!restored) win.tabs.create(setupPrompt ? SETUP_LANDING_URL : settings.get().homepage);
+  if (!restored) win.tabs.create(setupPrompt ? SETUP_LANDING_URL : startup.startupBehavior === 'restore' ? startup.homepage : 'nabsun://home');
   else if (setupPrompt) showSetupLanding(win.tabs);
 
   // Written on a debounce as tabs change, so a hard kill still leaves a

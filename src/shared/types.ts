@@ -90,6 +90,7 @@ export interface ToolCallBlock {
   input: unknown;
   status: ToolCallStatus;
   risk?: RiskLevel;
+  source?: string;
   /** Human-readable summary rendered in the transcript. */
   result?: string;
   durationMs?: number;
@@ -150,7 +151,7 @@ export type AgentEvent =
   | { type: 'turn_start'; sessionId: string; messageId: string }
   | { type: 'text_delta'; messageId: string; delta: string }
   | { type: 'thinking_delta'; messageId: string; delta: string }
-  | { type: 'tool_start'; messageId: string; toolCallId: string; name: string; input: unknown; risk?: RiskLevel }
+  | { type: 'tool_start'; messageId: string; toolCallId: string; name: string; input: unknown; risk?: RiskLevel; source?: string }
   | {
       type: 'tool_end';
       messageId: string;
@@ -292,6 +293,9 @@ export interface Settings {
   homepage: string;
   browserNetwork?:{mode:'system'|'direct'|'pac'|'manual';pacUrl:string;proxy:string;integratedDomains:string};
   searchEngine: 'google' | 'bing';
+  startupBehavior: 'restore' | 'new-tab';
+  downloadDirectory: string;
+  askDownloadLocation: boolean;
   interfaceLanguage: import('./interfaceLanguage').InterfaceLanguage;
   assistantReplyLanguage: import('./interfaceLanguage').AssistantReplyLanguage;
   theme: 'dark' | 'light' | 'system';

@@ -15,7 +15,8 @@
  */
 import path from 'node:path';
 import { estimateTokens, fitToContext as fitForTest, shapeRequest } from '../main/ai/agent';
-import { LocalProvider, bundledPaths } from '../main/ai/providers/local';
+import { LocalProvider, bundledPaths, normalizeLocalOutput } from '../main/ai/providers/local';
+import assert from 'node:assert/strict';
 import { systemPrompt } from '../main/ai/prompt';
 import { DEFAULT_SETTINGS } from '../main/store';
 import { browserTools } from '../main/ai/tools/browser';
@@ -58,6 +59,28 @@ const TOOLS: ToolSpec[] = [
 ];
 
 async function main() {
+  async function* mockOutput(...events: StreamEvent[]) { yield* events; }
+  const stop = { type: 'stop', reason: 'end_turn' } as const;
+  const textSent: string[] = [];
+  await assert.rejects(async () => {
+    const malformed = mockOutput(
+      { type: 'text', delta: '<tool_' },
+      { type: 'text', delta: 'call>{"name":"tab_open","arguments":{}}</tool_call>' },
+      stop,
+    );
+    for await (const event of normalizeLocalOutput(malformed, TOOLS)) {
+      if (event.type === 'text') textSent.push(event.delta);
+    }
+  }, /Local AI could not finish answering/);
+  assert.deepEqual(textSent, []);
+  const normalReply = { type: 'text', delta: 'Here is the answer.' } as const;
+  const toolCall = { type: 'tool_use', id: '1', name: 'tab_open', input: {} } as const;
+  for (const expected of [[normalReply, stop], [toolCall, stop]]) {
+    const actual: StreamEvent[] = [];
+    for await (const event of normalizeLocalOutput(mockOutput(...expected), TOOLS)) actual.push(event);
+    assert.deepEqual(actual, expected);
+  }
+  console.log('PASS local replies reject raw tool syntax and preserve ordinary replies and structured tool calls');
   const repoRoot = path.join(__dirname, '..', '..');
   const paths = bundledPaths(null, repoRoot);
 
