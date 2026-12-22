@@ -51,6 +51,9 @@ const api: ShellApi = {
   tabs: {
     create: (url, opts) => ipcRenderer.invoke(CH.tabNew, url, opts),
     close: (id) => ipcRenderer.send(CH.tabClose, id),
+    showMenu: (id) => ipcRenderer.send(CH.tabMenu, id),
+    dragOut: (id) => ipcRenderer.send(CH.tabDragOut, id),
+    dropBack: (id, index) => ipcRenderer.send(CH.tabDropBack, id, index),
     activate: (id) => ipcRenderer.send(CH.tabActivate, id),
     reorder: (id, index) => ipcRenderer.send(CH.tabReorder, id, index),
     navigate: (id, input) => ipcRenderer.send(CH.tabNavigate, id, input),
@@ -65,6 +68,7 @@ const api: ShellApi = {
 
   window: {
     minimize: () => ipcRenderer.send(CH.winMinimize),
+    showMenu: () => ipcRenderer.send(CH.winMenu),
     maximize: () => ipcRenderer.send(CH.winMaximize),
     close: () => ipcRenderer.send(CH.winClose),
     toggleSidebar: (open) => ipcRenderer.send(CH.sidebarToggle, open),

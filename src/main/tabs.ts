@@ -5,7 +5,8 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { WebContentsView, type BaseWindow, type WebContents, type WebContentsViewConstructorOptions } from 'electron';
+import { BaseWindow, Menu, screen, WebContentsView, type Point, type WebContents, type WebContentsViewConstructorOptions } from 'electron';
+import { lockUiNavigation } from './uiSecurity';
 import { requestExternalLink } from './externalLinks';
 import { isDevToolsShortcut, PageDevTools } from './pageDevTools';
 import type { TabState } from '../shared/types';
@@ -39,7 +40,7 @@ export class Tab {
   /** Set when the tab was created by the agent, so it can be cleaned up. */
   createdByAgent = false;
 
-  constructor(preloadPath: string, partition: string, popupOptions?: WebContentsViewConstructorOptions) {
+  constructor(preloadPath: string | undefined, partition: string, popupOptions?: WebContentsViewConstructorOptions) {
     this.view = new WebContentsView({
       ...(popupOptions?.webContents ? { webContents: popupOptions.webContents } : {}),
       webPreferences: {
@@ -47,7 +48,7 @@ export class Tab {
         preload: preloadPath,
         contextIsolation: true,
         nodeIntegration: false,
-        nodeIntegrationInSubFrames: true,
+        nodeIntegrationInSubFrames: Boolean(preloadPath),
         sandbox: true,
         partition,
         // Pages get the standard web security model; the agent reaches them
@@ -116,8 +117,8 @@ export class Tab {
       title: wc.getTitle() || this.failedUrl || wc.getURL() || 'New Tab',
       favicon: this.favicon,
       loading: wc.isLoading(),
-      canGoBack: wc.navigationHistory.canGoBack(),
-      canGoForward: wc.navigationHistory.canGoForward(),
+      canGoBack: this.historyIndex(-1) !== undefined,
+      canGoForward: this.historyIndex(1) !== undefined,
       audible: wc.isCurrentlyAudible(),
       muted: wc.isAudioMuted(),
       pinned: this.pinned,
@@ -133,6 +134,37 @@ export class Tab {
     return this.liveWc?.getURL() ?? this.lastState?.url ?? this.failedUrl ?? '';
   }
 
+  private historyIndex(direction: -1 | 1): number | undefined {
+    const history = this.liveWc?.navigationHistory;
+    if (!history) return;
+    const count = history.length();
+    for (let i = history.getActiveIndex() + direction; i >= 0 && i < count; i += direction) {
+      const entry = history.getEntryAtIndex(i);
+      if (!entry || isErrorDocument(entry.url)) continue;
+      const next = i + 1 < count ? history.getEntryAtIndex(i + 1) : null;
+      // Chromium may record a failed address immediately before our error UI.
+      if (next?.url.startsWith('nabsun://error') &&
+          new URL(next.url).searchParams.get('url') === entry.url) continue;
+      return i;
+    }
+  }
+
+  goHistory(direction: -1 | 1): boolean {
+    const index = this.historyIndex(direction);
+    const wc = this.liveWc;
+    if (index === undefined || !wc) return false;
+    wc.navigationHistory.goToIndex(index);
+    return true;
+  }
+
+  reload(hard = false): void {
+    const wc = this.liveWc;
+    if (!wc) return;
+    if (this.failedUrl) void wc.loadURL(this.failedUrl).catch(() => {});
+    else if (hard) wc.reloadIgnoringCache();
+    else wc.reload();
+  }
+
   favicon: string | null = null;
 
   destroy() {
@@ -146,9 +178,10 @@ export class Tab {
 
 export interface TabManagerOptions {
   window: BaseWindow;
-  preloadPath: string;
+  preloadPath?: string;
   partition: string;
-  history: HistoryStore;
+  history?: HistoryStore;
+  privateBrowsing?: boolean;
   homepage: string;
   onFindResult: (r: { activeMatch: number; matches: number }) => void;
 }
@@ -165,6 +198,7 @@ export declare interface TabManager {
 export class TabManager extends EventEmitter {
   private tabs: Tab[] = [];
   private activeId: string | null = null;
+  private readonly detached = new Map<string, BaseWindow>();
   private previews = new Map<string, string>();
   private previewGeneration = 0;
   private capturingPreview = false;
@@ -222,7 +256,7 @@ export class TabManager extends EventEmitter {
   }
 
   get states(): TabState[] {
-    return this.tabs.map((t) => t.state);
+    return this.tabs.map(tab => ({ ...tab.state, detached: this.detached.has(tab.id) }));
   }
 
   byId(id: string): Tab | null {
@@ -276,6 +310,8 @@ export class TabManager extends EventEmitter {
     const idx = this.tabs.findIndex((t) => t.id === id);
     if (idx === -1) return;
     const [tab] = this.tabs.splice(idx, 1);
+    const detached = this.detached.get(id);
+    this.detached.delete(id);
     const contents = tab.liveWc;
     if (contents) this.inspector.close(contents);
 
@@ -286,14 +322,16 @@ export class TabManager extends EventEmitter {
     }
 
     try {
-      this.opts.window.contentView.removeChildView(tab.view);
+      (detached ?? this.opts.window).contentView.removeChildView(tab.view);
     } catch {
       /* view already detached */
     }
     tab.destroy();
+    if (detached && !detached.isDestroyed()) detached.destroy();
 
     if (this.activeId === id) {
-      const next = this.tabs[Math.min(idx, this.tabs.length - 1)];
+      const attached = this.tabs.filter(candidate => !this.detached.has(candidate.id));
+      const next = attached[Math.min(idx, attached.length - 1)];
       this.activeId = next?.id ?? null;
       if (next) {
         next.view.setVisible(this.contentVisible);
@@ -307,13 +345,129 @@ export class TabManager extends EventEmitter {
   activate(id: string, focus = true) {
     const tab = this.byId(id);
     if (!tab) return;
-    for (const t of this.tabs) t.view.setVisible(this.contentVisible && t.id === id);
+    const detached = this.detached.get(id);
+    if (detached) {
+      if (focus) {
+        if (detached.isMinimized()) detached.restore();
+        detached.focus();
+        tab.liveWc?.focus();
+      }
+      return;
+    }
+    for (const t of this.tabs) {
+      if (!this.detached.has(t.id)) t.view.setVisible(this.contentVisible && t.id === id);
+    }
     this.activeId = id;
     // Re-adding raises the view above the shell so it is not painted over.
     this.opts.window.contentView.addChildView(tab.view);
     this.layoutActive();
     if (focus && this.contentVisible) tab.liveWc?.focus();
     this.emitUpdate();
+  }
+
+  canDetach(id: string): boolean {
+    const tab = this.byId(id);
+    return !this.opts.privateBrowsing && !!tab?.liveWc && /^https?:\/\//i.test(tab.url) && !this.detached.has(id);
+  }
+
+  isDetached(id: string): boolean {
+    return this.detached.has(id);
+  }
+
+  hostWindow(id: string): BaseWindow {
+    return this.detached.get(id) ?? this.opts.window;
+  }
+
+  reattach(id: string): void {
+    const tab = this.byId(id);
+    const window = this.detached.get(id);
+    const owner = this.opts.window;
+    if (!tab || !window || window.isDestroyed() || owner.isDestroyed()) return;
+    this.detached.delete(id);
+    window.contentView.removeChildView(tab.view);
+    owner.contentView.addChildView(tab.view);
+    window.destroy();
+    owner.show();
+    this.activate(id);
+  }
+
+  detach(id: string, cursor?: Point): BaseWindow | undefined {
+    const tab = this.byId(id);
+    if (!tab || !this.canDetach(id) || this.disposed) return;
+    const owner = this.opts.window;
+    const area = cursor ? screen.getDisplayNearestPoint(cursor).workArea : undefined;
+    const width = Math.min(1000, area?.width ?? 1000);
+    const height = Math.min(700, area?.height ?? 700);
+    const position = cursor && area ? {
+      x: Math.max(area.x, Math.min(cursor.x - 100, area.x + area.width - width)),
+      y: Math.max(area.y, Math.min(cursor.y - 44, area.y + area.height - height)),
+    } : {};
+    const detached = new BaseWindow({ ...position, width, height, minWidth: 360, minHeight: 300, show: false });
+    const strip = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+    const stripContents = strip.webContents;
+    lockUiNavigation(stripContents);
+    detached.contentView.addChildView(strip);
+    void stripContents.loadFile(path.join(__dirname, '..', 'renderer', 'detached', 'index.html'), { hash: id }).catch(() => {});
+    const regularMenu = Menu.getApplicationMenu();
+    const restoreMenu = () => {
+      if (process.platform === 'darwin' && Menu.getApplicationMenu() === menu) Menu.setApplicationMenu(regularMenu);
+    };
+    const menu = Menu.buildFromTemplate([
+      ...(process.platform === 'darwin' ? [{ role: 'appMenu' as const }] : []),
+      { label: 'Tab', submenu: [
+        { label: 'Move Tab Back', click: () => this.reattach(id) },
+        { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: () => this.close(id) },
+      ] },
+      { role: 'editMenu' },
+      { label: 'View', submenu: [
+        { label: 'Back', accelerator: 'Alt+Left', click: () => tab.goHistory(-1) },
+        { label: 'Forward', accelerator: 'Alt+Right', click: () => tab.goHistory(1) },
+        { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => tab.reload() },
+      ] },
+    ]);
+    if (process.platform === 'darwin') {
+      detached.on('focus', () => Menu.setApplicationMenu(menu));
+      detached.on('blur', restoreMenu);
+    } else detached.setMenu(menu);
+    const updateTitle = () => {
+      const url = tab.state.url;
+      // Use the browser's address rather than the website-controlled title.
+      const origin = /^https?:\/\//i.test(url) && URL.canParse(url) ? new URL(url).origin : 'Detached tab';
+      detached.setTitle(origin + ' · Nabsun');
+    };
+    const layout = () => {
+      const [width, height] = detached.getContentSize();
+      strip.setBounds({ x: 0, y: 0, width, height: 36 });
+      tab.view.setBounds({ x: 0, y: 36, width, height: Math.max(0, height - 36) });
+    };
+    detached.on('resize', layout);
+    detached.once('close', event => {
+      event.preventDefault();
+      this.close(id);
+    });
+    detached.once('closed', () => {
+      if (!stripContents.isDestroyed()) stripContents.close();
+      this.removeListener('update', updateTitle);
+      restoreMenu();
+    });
+    this.on('update', updateTitle);
+    const contents = tab.liveWc;
+    if (contents) this.inspector.close(contents);
+    this.detached.set(id, detached);
+    owner.contentView.removeChildView(tab.view);
+    detached.contentView.addChildView(tab.view);
+    tab.view.setVisible(true);
+    layout();
+    updateTitle();
+    if (this.activeId === id) {
+      const next = this.tabs.find(candidate => !this.detached.has(candidate.id));
+      if (next) this.activate(next.id, false);
+      else this.create(undefined, { focus: false });
+    }
+    detached.show();
+    tab.liveWc?.focus();
+    this.emitUpdate();
+    return detached;
   }
 
   reorder(id: string, toIndex: number) {
@@ -405,7 +559,9 @@ export class TabManager extends EventEmitter {
 
   setContentVisible(visible: boolean) {
     this.contentVisible = visible;
-    for (const tab of this.tabs) tab.view.setVisible(visible && tab.id === this.activeId);
+    for (const tab of this.tabs) {
+      if (!this.detached.has(tab.id)) tab.view.setVisible(visible && tab.id === this.activeId);
+    }
     this.layoutActive();
   }
 
@@ -429,11 +585,15 @@ export class TabManager extends EventEmitter {
     // Isolated mode applies zoom without affecting other tabs on the same site.
     wc.setZoomMode('isolated');
     bindWheelZoom(wc, direction => this.zoom(tab.id, direction),
-      () => this.activeId === tab.id && this.contentVisible && !this.disposed);
+      () => !this.disposed && (this.detached.has(tab.id) || (this.activeId === tab.id && this.contentVisible)));
     wc.on('before-input-event', (event, input) => {
       if (isDevToolsShortcut(input)) {
         event.preventDefault();
-        if (!input.isAutoRepeat) this.pageDevTools('toggle');
+        if (!input.isAutoRepeat) {
+          if (!this.detached.has(tab.id)) this.pageDevTools('toggle');
+          else if (wc.isDevToolsOpened()) wc.closeDevTools();
+          else wc.openDevTools({ mode: 'detach' });
+        }
         return;
       }
       const zoomModifier = process.platform === 'darwin' ? input.meta : input.control;
@@ -445,7 +605,7 @@ export class TabManager extends EventEmitter {
     });
 
     wc.on('page-title-updated', (_e, title) => {
-      this.opts.history.updateTitle(wc.getURL(), title);
+      this.opts.history?.updateTitle(wc.getURL(), title);
       update();
     });
     wc.on('page-favicon-updated', (_e, favicons) => {
@@ -455,36 +615,44 @@ export class TabManager extends EventEmitter {
     wc.on('did-start-loading', update);
     wc.on('did-stop-loading', () => {
       update();
-      if (this.contentVisible && this.activeId === tab.id) void this.capturePreview(tab);
+      if (!this.opts.privateBrowsing && this.contentVisible && this.activeId === tab.id) void this.capturePreview(tab);
     });
+    let navigationVersion = 0;
     wc.on('did-start-navigation', (details) => {
       if (!details.isMainFrame) return;
       // A failed load produces extra navigations of its own — Chromium's error
       // commit, and ours replacing it. Neither is a fresh attempt, so neither
       // may clear the failure they exist to report.
       if (!isErrorArtefact(details.url, tab.failedUrl)) {
+        navigationVersion++;
         tab.error = null;
         tab.failedUrl = null;
       }
       update();
     });
     wc.on('did-navigate', (_e, url) => {
+      if (!isErrorDocument(url)) {
+        tab.error = null;
+        tab.failedUrl = null;
+      }
       if (this.findTabId === tab.id) this.findTabId = null;
-      this.opts.history.record(url, wc.getTitle());
+      this.opts.history?.record(url, wc.getTitle());
       this.emit('tab-navigated', tab);
       update();
     });
     wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
-      if (isMainFrame) this.opts.history.record(url, wc.getTitle());
+      if (isMainFrame) this.opts.history?.record(url, wc.getTitle());
       update();
     });
     wc.on('did-fail-load', (_e, code, desc, url, isMainFrame) => {
       // -3 is ERR_ABORTED, emitted on ordinary navigation cancellation.
-      if (!isMainFrame || code === -3) return;
+      if (!isMainFrame || code === -3 || url.startsWith('nabsun://error')) return;
       tab.error = `${desc} (${code}) while loading ${url}`;
       tab.failedUrl = url;
+      const failedVersion = navigationVersion;
       // `desc` is the symbolic name, e.g. ERR_NAME_NOT_RESOLVED.
-      renderErrorPage(wc, { url, code: desc, desc: `${desc} (${code})` });
+      renderErrorPage(wc, { url, code: desc, desc: `${desc} (${code})` },
+        () => navigationVersion === failedVersion && tab.failedUrl === url);
       update();
     });
     wc.on('media-started-playing', update);
@@ -508,8 +676,10 @@ export class TabManager extends EventEmitter {
     });
 
     wc.setWindowOpenHandler(({ url, disposition }) => {
-      if (!/^(https?|file|about|data|nabsun|smart|view-source|chrome):/i.test(url)) {
-        void requestExternalLink(this.opts.window, wc, url);
+      const allowed = this.opts.privateBrowsing ? isPrivateWebUrl(url)
+        : /^(https?|file|about|data|nabsun|smart|view-source|chrome):/i.test(url);
+      if (!allowed) {
+        if (!this.opts.privateBrowsing) void requestExternalLink(this.opts.window, wc, url);
         return { action: 'deny' };
       }
       // Preserve Chromium's opener, window proxy, referrer and POST navigation.
@@ -531,11 +701,18 @@ export class TabManager extends EventEmitter {
 
     // External schemes (mailto:, tel:, custom app links) leave the browser.
     wc.on('will-navigate', (event, url) => {
-      if (!/^(https?|file|about|data|nabsun|smart|view-source|chrome):/i.test(url)) {
+      const allowed = this.opts.privateBrowsing ? isPrivateWebUrl(url)
+        : /^(https?|file|about|data|nabsun|smart|view-source|chrome):/i.test(url);
+      if (!allowed) {
         event.preventDefault();
-        void requestExternalLink(this.opts.window, wc, url);
+        if (!this.opts.privateBrowsing) void requestExternalLink(this.opts.window, wc, url);
       }
     });
+    if (this.opts.privateBrowsing) {
+      wc.on('will-redirect', (event, url) => {
+        if (!isPrivateWebUrl(url)) event.preventDefault();
+      });
+    }
   }
 
   private disposed = false;
@@ -549,7 +726,11 @@ export class TabManager extends EventEmitter {
 
   inspectPageElement(tab: Tab, x: number, y: number) {
     const target = tab.liveWc;
-    if (target) this.inspector.inspect(target, x, y);
+    if (!target) return;
+    if (this.detached.has(tab.id)) {
+      target.openDevTools({ mode: 'detach' });
+      target.inspectElement(x, y);
+    } else this.inspector.inspect(target, x, y);
   }
   private updateTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -690,12 +871,25 @@ export class TabManager extends EventEmitter {
     const tabs = this.tabs;
     this.tabs = [];
     this.activeId = null;
+    const detached = [...this.detached.values()];
+    this.detached.clear();
     for (const tab of tabs) tab.destroy();
+    for (const window of detached) if (!window.isDestroyed()) window.destroy();
   }
 }
 
 export function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export function isPrivateWebUrl(url: string): boolean {
+  if (/^https?:\/\//i.test(url) || url === 'about:blank') return true;
+  if (!/^blob:/i.test(url)) return false;
+  try {
+    return /^https?:\/\//i.test(new URL(url).origin);
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -711,14 +905,12 @@ export function delay(ms: number): Promise<void> {
  * A failed first navigation commits no entry, so `getURL()` stays empty
  * afterwards. `Tab.failedUrl` records the address for the omnibox.
  */
-function renderErrorPage(wc: WebContents, params: { url: string; code: string; desc: string }): void {
+function renderErrorPage(
+  wc: WebContents, params: { url: string; code: string; desc: string }, stillFailed: () => boolean,
+): void {
   const query = new URLSearchParams(params).toString();
   setTimeout(() => {
-    if (wc.isDestroyed()) return;
-    // Only skip when the tab has genuinely moved on. Counting navigation
-    // events was unreliable here: a failed load emits extra ones of its own,
-    // which made this skip at random and leave Chromium's page in place.
-    if (!isErrorArtefact(wc.getURL(), params.url)) return;
+    if (wc.isDestroyed() || !stillFailed()) return;
     void wc.loadURL(`nabsun://error?${query}`).catch(() => {});
   }, 0);
 }
@@ -727,9 +919,13 @@ function renderErrorPage(wc: WebContents, params: { url: string; code: string; d
  * True for the URLs a failed navigation leaves behind: nothing committed, the
  * address that failed, Chromium's internal error document, or our replacement.
  */
+function isErrorDocument(url: string): boolean {
+  return url.startsWith('chrome-error://') || url.startsWith('nabsun://error');
+}
+
 function isErrorArtefact(url: string, failedUrl: string | null): boolean {
   if (!url) return true;
-  if (url.startsWith('chrome-error://') || url.startsWith('nabsun://error')) return true;
+  if (isErrorDocument(url)) return true;
   return failedUrl !== null && url === failedUrl;
 }
 

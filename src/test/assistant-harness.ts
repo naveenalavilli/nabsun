@@ -7,7 +7,8 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { app, BaseWindow, ipcMain, protocol, session } from 'electron';
+import { app, BaseWindow, ipcMain, protocol, session, WebContentsView } from 'electron';
+import { detachedTabDragType } from '../shared/tabDrag';
 import { AppWindow } from '../main/appWindow';
 import { registerInternalProtocol } from '../main/internalPages';
 import { SettingsStore, SecretStore } from '../main/store';
@@ -274,6 +275,26 @@ async function main() {
       const second = win.tabs.create(secondUrl, { background: true });
       await until(() => first.state.title === 'First hotel' && second.state.title === 'Second hotel');
       win.tabs.activate(second.id);
+      const shell = win.shell.webContents;
+      const floating = win.tabs.detach(second.id);
+      assert.ok(floating);
+      const strip = floating.contentView.children[0] as WebContentsView;
+      await until(() => strip.webContents.getURL().startsWith('file:') && !strip.webContents.isLoading());
+      const payload = await strip.webContents.executeJavaScript(`(() => {
+        const dataTransfer = new DataTransfer();
+        document.querySelector('#tab').dispatchEvent(new DragEvent('dragstart', { dataTransfer }));
+        return dataTransfer.getData(${JSON.stringify(detachedTabDragType)});
+      })()`);
+      assert.equal(payload, second.id);
+      await shell.executeJavaScript(`(() => {
+        const dataTransfer = new DataTransfer();
+        dataTransfer.setData(${JSON.stringify(detachedTabDragType)}, ${JSON.stringify(payload)});
+        document.querySelector('#tabstrip').dispatchEvent(new DragEvent('drop', {
+          dataTransfer, bubbles: true, cancelable: true,
+        }));
+      })()`);
+      await until(() => !win.tabs.isDetached(second.id) && win.tabs.activeTabId === second.id);
+      console.log('PASS dropping the detached tab onto the main strip reattaches its live page');
       const assistantUI = win.assistant.webContents;
       await win.shell.webContents.executeJavaScript('document.querySelector("#saved-workspaces-btn").click()');
       await until(() => assistantUI.executeJavaScript('document.querySelector("#view-saved-workspaces").classList.contains("active")'));

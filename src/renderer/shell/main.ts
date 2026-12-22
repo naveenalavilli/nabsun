@@ -10,6 +10,7 @@ import { OnboardingView } from './onboarding';
 import { SavedWorkspacesView } from './savedWorkspaces';
 import { ScheduledTasksView } from './scheduledTasks';
 import { downloadUpdate, startUpdateChecks } from './updates';
+import { detachedTabDragType, tabDragType } from '../../shared/tabDrag';
 
 const assistantWindow = new URLSearchParams(location.search).get('assistant') === '1';
 document.documentElement.classList.add(assistantWindow ? 'assistant-window' : 'browser-window');
@@ -24,8 +25,10 @@ let bookmarkedUrls = new Set<string>();
 /* ------------------------------------------------------------- tab strip -- */
 
 const tabsEl = $('#tabs');
+let draggingTab = false;
 
 function renderTabs(next: WindowState) {
+  if (draggingTab) return;
   tabsEl.textContent = '';
   for (const tab of next.tabs) {
     tabsEl.appendChild(renderTab(tab, tab.id === next.activeTabId));
@@ -55,6 +58,7 @@ function renderTab(tab: TabState, active: boolean): HTMLElement {
   label.className = 'label';
   label.textContent = tab.title || 'New Tab';
   el.appendChild(label);
+  if (tab.detached) el.title += '\nOpen in a separate window';
 
   if (tab.audible) {
     const audio = document.createElement('span');
@@ -78,6 +82,10 @@ function renderTab(tab: TabState, active: boolean): HTMLElement {
   el.appendChild(close);
 
   el.addEventListener('click', () => window.nabsun.tabs.activate(tab.id));
+  el.addEventListener('contextmenu', event => {
+    event.preventDefault();
+    window.nabsun.tabs.showMenu(tab.id);
+  });
   el.addEventListener('auxclick', (e) => {
     if (e.button === 1) window.nabsun.tabs.close(tab.id);
   });
@@ -87,15 +95,23 @@ function renderTab(tab: TabState, active: boolean): HTMLElement {
   el.draggable = true;
   el.dataset.tabId = tab.id;
   el.addEventListener('dragstart', (e) => {
-    e.dataTransfer?.setData('text/x-tab-id', tab.id);
+    if (!e.dataTransfer) return;
+    draggingTab = true;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData(tabDragType, tab.id);
     el.classList.add('dragging');
   });
-  el.addEventListener('dragend', () => {
+  el.addEventListener('dragend', event => {
+    draggingTab = false;
+    if (!tab.detached && event.dataTransfer?.dropEffect === 'none') window.nabsun.tabs.dragOut(tab.id);
     el.classList.remove('dragging');
     for (const t of tabsEl.children) t.classList.remove('drop-before', 'drop-after');
+    if (state) renderTabs(state);
   });
   el.addEventListener('dragover', (e) => {
+    if (!e.dataTransfer?.types.some(type => type === tabDragType || type === detachedTabDragType)) return;
     e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
     const rect = el.getBoundingClientRect();
     const after = e.clientX > rect.left + rect.width / 2;
     el.classList.toggle('drop-before', !after);
@@ -103,21 +119,41 @@ function renderTab(tab: TabState, active: boolean): HTMLElement {
   });
   el.addEventListener('dragleave', () => el.classList.remove('drop-before', 'drop-after'));
   el.addEventListener('drop', (e) => {
+    const detachedId = e.dataTransfer?.getData(detachedTabDragType);
+    const draggedId = detachedId || e.dataTransfer?.getData(tabDragType);
+    if (!draggedId || !state) return;
     e.preventDefault();
+    e.stopPropagation();
     el.classList.remove('drop-before', 'drop-after');
-    const draggedId = e.dataTransfer?.getData('text/x-tab-id');
-    if (!draggedId || draggedId === tab.id || !state) return;
+    if (!detachedId && draggedId === tab.id) return;
     const rect = el.getBoundingClientRect();
     const after = e.clientX > rect.left + rect.width / 2;
     const from = state.tabs.findIndex((t) => t.id === draggedId);
     let to = state.tabs.findIndex((t) => t.id === tab.id) + (after ? 1 : 0);
     // Removing the dragged tab first shifts every later index down by one.
+    if (from < 0) return;
     if (from < to) to -= 1;
-    window.nabsun.tabs.reorder(draggedId, to);
+    if (detachedId) window.nabsun.tabs.dropBack(draggedId, to);
+    else window.nabsun.tabs.reorder(draggedId, to);
   });
 
   return el;
 }
+
+const tabStrip = document.querySelector('#tabstrip');
+tabStrip?.addEventListener('dragover', event => {
+  const drag = event as DragEvent;
+  if (!drag.dataTransfer?.types.includes(detachedTabDragType)) return;
+  drag.preventDefault();
+  drag.dataTransfer.dropEffect = 'move';
+});
+tabStrip?.addEventListener('drop', event => {
+  const drag = event as DragEvent;
+  const id = drag.dataTransfer?.getData(detachedTabDragType);
+  if (!id || !state) return;
+  drag.preventDefault();
+  window.nabsun.tabs.dropBack(id, state.tabs.length);
+});
 
 function fallbackIcon(tab: TabState): HTMLElement {
   const span = document.createElement('span');
@@ -226,6 +262,7 @@ function wireToolbar() {
   $('#sidebar-toggle').addEventListener('click', () => window.nabsun.window.toggleSidebar());
 
   $('#win-min').addEventListener('click', () => window.nabsun.window.minimize());
+  $('#browser-menu').addEventListener('click', () => window.nabsun.window.showMenu());
   $('#win-max').addEventListener('click', () => window.nabsun.window.maximize());
   $('#win-close').addEventListener('click', () => window.nabsun.window.close());
 }

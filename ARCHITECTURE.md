@@ -429,7 +429,7 @@ updates and deletion. Changes to documentation also follow the PR path.
 - Interrupted actions do not have general postcondition-based reconciliation.
 - Plugins and MCP servers are trusted native code.
 - There is no managed enterprise policy or automatic update channel.
-- Profiles/private mode, slim distribution and cross-platform release certification
+- Multiple regular profiles, slim distribution and cross-platform release certification
   remain incomplete. See the [verification record](docs/improvement-status.md).
 
 Prompt injection remains a risk even with approval controls. See the

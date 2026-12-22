@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'">
+  <title>Private Browsing · Nabsun</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./main.js"></script>
+</head>
+<body>
+  <div class="tab-row">
+    <span class="private-label"><img src="../../pages/brand-mark.svg" width="23" alt="">Private</span>
+    <div id="tabs" aria-label="Private tabs"></div>
+    <button type="button" data-command="new" aria-label="New private tab" title="New private tab">+</button>
+  </div>
+  <form id="toolbar" role="search">
+    <button type="button" data-command="back" aria-label="Back" disabled>←</button>
+    <button type="button" data-command="forward" aria-label="Forward" disabled>→</button>
+    <button type="button" data-command="reload" aria-label="Reload">↻</button>
+    <input id="address" aria-label="Search or enter address" placeholder="Search or enter address" autocomplete="off" spellcheck="false">
+  </form>
+  <p id="note" role="status">Browsing history and site data are discarded. Downloads and activity visible to websites or networks can remain.</p>
+</body>
+</html>

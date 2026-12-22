@@ -11,6 +11,13 @@ are marked accordingly, and their behavior may differ from the current product.
 
 ## Unreleased
 
+## 1.0.16 - Prepared for release
+
+- Open a private browsing window from the browser menu or with Ctrl+Shift+N on Windows and Linux or Command+Shift+N on Mac. Private tabs use temporary site storage and stay out of regular browsing history and session restore. Assistant is unavailable in private windows. Downloaded files can remain on disk.
+- Drag a website tab away from the tab strip to open it in a separate window, then drag it back to reattach it. The live page and unsaved form input stay with the tab.
+- Open File, Edit, and View from the browser menu at the left of the normal Windows and Linux tab strip.
+- Reload retries failed sites, successful redirects update the address bar, and Back skips error screens.
+
 ## 1.0.15 - Prepared for release
 
 - Download stable updates inside Nabsun. Follow progress in Downloads, retry an interrupted download, and open the installer when it finishes.

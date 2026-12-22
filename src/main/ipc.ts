@@ -8,10 +8,11 @@ import type {Workflow} from '../shared/workflows';
 import fs from 'node:fs';
 import path from 'node:path';
 import { once } from 'node:events';
-import { app, dialog, session, shell } from 'electron';
+import { app, dialog, Menu, screen, session, shell } from 'electron';
 import { pathToFileURL } from 'node:url';
 import { uiIpc } from './uiSecurity';
 import { UpdateChecker } from './updates';
+import { applyPrivateBrowserNetwork, openPrivateWindow, withBrowserNetworkLock } from './privateWindow';
 import { CH } from '../shared/ipc';
 import { approvalMode, approvalSettings, needsUsageAgreement } from '../shared/assistantSettings';
 import type {
@@ -81,6 +82,21 @@ export function registerIpc(deps: IpcDeps): void {
   const { win, settings, secrets, history, sessions, agent, approvals, questions, mcp, plugins, providers, localModelDownload, downloads, extensions, accounts, passwords } =
     deps;
   const copilot = providers.get('copilot-cli') as CopilotProvider | undefined;
+  const saveWithBrowserNetwork = (config: NonNullable<Settings['browserNetwork']>, save: () => Settings) =>
+    withBrowserNetworkLock(async () => {
+      const previous = settings.get().browserNetwork ?? defaultNetwork;
+      const regularSession = session.fromPartition('persist:nabsun');
+      try {
+        await applyBrowserNetwork(regularSession, config);
+        await applyPrivateBrowserNetwork(config);
+        return save();
+      } catch (error) {
+        await Promise.allSettled([
+          applyBrowserNetwork(regularSession, previous), applyPrivateBrowserNetwork(previous),
+        ]);
+        throw error;
+      }
+    });
   const ipcMain = uiIpc([
     {
       contents: win.assistant.webContents,
@@ -141,25 +157,40 @@ export function registerIpc(deps: IpcDeps): void {
     agent.userSwitchedTab();
   });
   ipcMain.on(CH.tabReorder, (_e, id: string, index: number) => win.tabs.reorder(id, index));
+  ipcMain.on(CH.tabMenu, (_e, id: string) => {
+    if (!win.tabs.byId(id)) return;
+    Menu.buildFromTemplate([
+      win.tabs.isDetached(id)
+        ? { label: 'Move Tab Back', click: () => win.tabs.reattach(id) }
+        : { label: 'Move Tab to New Window', enabled: win.tabs.canDetach(id), click: () => win.tabs.detach(id) },
+      { label: 'Close Tab', click: () => win.tabs.close(id) },
+    ]).popup({ window: win.window });
+  });
+  ipcMain.on(CH.tabDragOut, (_e, id: string) => {
+    const cursor = screen.getCursorScreenPoint();
+    const bounds = win.window.getBounds();
+    const chrome = win.window.getContentBounds();
+    // On a maximized window, pulling down from the tab strip also detaches.
+    if (cursor.x < bounds.x - 10 || cursor.x > bounds.x + bounds.width + 10 ||
+        cursor.y < bounds.y - 10 || cursor.y > chrome.y + 64) {
+      win.tabs.detach(id, cursor);
+    }
+  });
+  ipcMain.on(CH.tabDropBack, (_e, id: string, index: number) => {
+    if (!Number.isInteger(index) || index < 0 || !win.tabs.isDetached(id)) return;
+    win.tabs.reattach(id);
+    win.tabs.reorder(id, index);
+    agent.userSwitchedTab();
+  });
   ipcMain.on(CH.tabNavigate, (_e, id: string, input: string) => {
     if(typeof input==='string'&&/^nabsun:\/\/activity\/?$/i.test(input.trim())){win.openWorkspace('activity');return}
     if(typeof input==='string'&&/^nabsun:\/\/settings\/?$/i.test(input.trim())){win.openWorkspace('settings');return}
     win.openWorkspace(null);
     win.tabs.navigate(id, resolveNavigationInput(input, settings.get().searchEngine));
   });
-  ipcMain.on(CH.tabBack, (_e, id: string) => {
-    const wc = win.tabs.byId(id)?.wc;
-    if (wc?.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
-  });
-  ipcMain.on(CH.tabForward, (_e, id: string) => {
-    const wc = win.tabs.byId(id)?.wc;
-    if (wc?.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
-  });
-  ipcMain.on(CH.tabReload, (_e, id: string, hard?: boolean) => {
-    const wc = win.tabs.byId(id)?.wc;
-    if (hard) wc?.reloadIgnoringCache();
-    else wc?.reload();
-  });
+  ipcMain.on(CH.tabBack, (_e, id: string) => win.tabs.byId(id)?.goHistory(-1));
+  ipcMain.on(CH.tabForward, (_e, id: string) => win.tabs.byId(id)?.goHistory(1));
+  ipcMain.on(CH.tabReload, (_e, id: string, hard?: boolean) => win.tabs.byId(id)?.reload(hard));
   ipcMain.on(CH.tabStop, (_e, id: string) => win.tabs.byId(id)?.wc.stop());
   ipcMain.on(CH.tabMute, (_e, id: string, muted: boolean) => {
     win.tabs.byId(id)?.wc.setAudioMuted(muted);
@@ -177,6 +208,9 @@ export function registerIpc(deps: IpcDeps): void {
   /* -------------------------------------------------------------- window */
 
   ipcMain.on(CH.winMinimize, () => win.window.minimize());
+  ipcMain.on(CH.winMenu, () => {
+    if (!win.window.isDestroyed()) win.browserMenu?.popup({ window: win.window, x: 8, y: 36 });
+  });
   ipcMain.on(CH.winMaximize, () => {
     if (win.window.isMaximized()) win.window.unmaximize();
     else win.window.maximize();
@@ -450,9 +484,11 @@ export function registerIpc(deps: IpcDeps): void {
       patch = { ...patch, approvalMode: patch.autoApprove.write ? 'automatic' : 'ask', autoApprove: { ...patch.autoApprove, dangerous: false } };
     }
     if (patch.approvalMode && patch.approvalMode !== approvalMode(before)) patch.siteToolGrants = [];
-    if(patch.browserNetwork){patch={...patch,browserNetwork:validateNetwork(patch.browserNetwork)};await applyBrowserNetwork(session.fromPartition('persist:nabsun'),patch.browserNetwork!)}
     let next:Settings;
-    try{next=settings.save(patch)}catch(error){if(patch.browserNetwork)await applyBrowserNetwork(session.fromPartition('persist:nabsun'),before.browserNetwork??defaultNetwork);throw error}
+    if (patch.browserNetwork) {
+      const config = validateNetwork(patch.browserNetwork);
+      next = await saveWithBrowserNetwork(config, () => settings.save({ ...patch, browserNetwork: config }));
+    } else next = settings.save(patch);
     if (patch.approvalMode && patch.approvalMode !== approvalMode(before)) approvals.resetGrants();
     win.applySettings(next);
     if (patch.mcpServers && JSON.stringify(before.mcpServers) !== JSON.stringify(next.mcpServers)) {
@@ -669,7 +705,7 @@ export function registerIpc(deps: IpcDeps): void {
   });
 
   ipcMain.handle(CH.configReset, async () => {
-    const next = settings.reset();
+    const next = await saveWithBrowserNetwork(defaultNetwork, () => settings.reset());
     win.applySettings(next);
     await deps.reloadIntegrations();
     return next;
@@ -1114,6 +1150,12 @@ export function handleCommand(deps: IpcDeps, command: string, arg?: unknown): vo
   const active = win.tabs.activeTabId;
 
   switch (command) {
+    case 'new-private-window':
+      void openPrivateWindow(() => settings.get(), win.window).catch(() => {
+        if (win.window.isDestroyed()) return;
+        dialog.showErrorBox('Private window', 'Could not open a private window. Check your browser network settings and try again.');
+      });
+      break;
     case 'navigate': {
       const url = resolveNavigationInput(String(arg ?? ''), settings.get().searchEngine);
       if (active) win.tabs.navigate(active, url);
@@ -1134,20 +1176,21 @@ export function handleCommand(deps: IpcDeps, command: string, arg?: unknown): vo
     case 'close-tab':
       if (active) win.tabs.close(active);
       break;
+    case 'detach-tab':
+      if (active) win.tabs.detach(active);
+      break;
     case 'reload':
-      win.tabs.byId(active ?? '')?.wc.reload();
+      win.tabs.active?.reload();
       break;
 
     /* The ordinary navigation a browser is expected to have. The toolbar had
        buttons for these; the keyboard and the mouse's side buttons did not. */
     case 'back': {
-      const wc = win.tabs.byId(active ?? '')?.wc;
-      if (wc?.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
+      win.tabs.active?.goHistory(-1);
       break;
     }
     case 'forward': {
-      const wc = win.tabs.byId(active ?? '')?.wc;
-      if (wc?.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
+      win.tabs.active?.goHistory(1);
       break;
     }
     case 'stop':

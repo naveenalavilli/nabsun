@@ -107,14 +107,17 @@ export const nativeAuthPrompt: AuthPrompt = async (challenge, owner) => {
 };
 
 export class NetworkAuth {
-  private vault = new JsonStore<AuthVault>('network-auth.json', {
-    entries: {},
-  });
+  private readonly vault;
   private pending = new Set<number>();
   constructor(
     private session: Session,
     private prompt: AuthPrompt = nativeAuthPrompt,
-  ) {}
+    rememberCredentials = true,
+  ) {
+    this.vault = rememberCredentials
+      ? new JsonStore<AuthVault>('network-auth.json', { entries: {} })
+      : undefined;
+  }
   async answer(
     wc: WebContents,
     requestUrl: string,
@@ -159,7 +162,7 @@ export class NetworkAuth {
     this.pending.add(wc.id);
     try {
       let saved: Answer | undefined;
-      const entry = this.vault.get().entries[key];
+      const entry = this.vault?.get().entries[key];
       if (entry && secureStorageUsable()) {
         try {
           saved = {
@@ -181,7 +184,7 @@ export class NetworkAuth {
           realm: info.realm,
           scheme: info.scheme,
           proxy: info.isProxy,
-          canSave: secureStorageUsable(),
+          canSave: Boolean(this.vault) && secureStorageUsable(),
           saved,
         },
         wc,
@@ -196,7 +199,7 @@ export class NetworkAuth {
         answer.password.length > 10000
       )
         return null;
-      if (answer.save && secureStorageUsable())
+      if (this.vault && answer.save && secureStorageUsable())
         this.vault.commit({
           entries: {
             ...this.vault.get().entries,
@@ -214,8 +217,11 @@ export class NetworkAuth {
       this.pending.delete(wc.id);
     }
   }
-  install() {
-    app.on('login', (event, wc, details, info, callback) => {
+  installLogin() {
+    const onLogin = (
+      event: Electron.Event, wc: WebContents | null, details: Electron.AuthenticationResponseDetails,
+      info: AuthInfo, callback: (username?: string, password?: string) => void,
+    ) => {
       if (!wc || wc.session !== this.session) return;
       event.preventDefault();
       const respond = (answer: Answer | null) => {
@@ -229,7 +235,12 @@ export class NetworkAuth {
       void this.answer(wc, details.url, info).then(respond, () =>
         respond(null),
       );
-    });
+    };
+    app.on('login', onLogin);
+    return () => app.removeListener('login', onLogin);
+  }
+  install() {
+    this.installLogin();
     app.on(
       'select-client-certificate',
       (event, wc, url, certificates, callback) => {

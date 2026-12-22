@@ -65,9 +65,10 @@ async function main() {
       await delay(50);
     }
     // Let layout paint before the first trusted pointer gesture.
-    await tab.wc.executeJavaScript(
-      'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))',
-    );
+    await Promise.race([
+      tab.wc.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))'),
+      delay(1000),
+    ]);
     const refs = async () => {
       const snapshot = await tabs.callBridge<PageSnapshot>(
         tab,
@@ -232,6 +233,33 @@ async function main() {
       await tab.wc.executeJavaScript('document.querySelector("select").value'),
       'green',
     );
+    const foreground = new BaseWindow({ width: 420, height: 280, show: false });
+    try {
+      foreground.show();
+      foreground.focus();
+      const deadline = Date.now() + 5000;
+      while (window.isFocused() || !foreground.isFocused()) {
+        if (Date.now() >= deadline) throw new Error('The second window did not take focus.');
+        await delay(50);
+      }
+      await run('browser_type', { ref: ref('Name'), text: 'Background entry' });
+      assert.equal(
+        await tab.wc.executeJavaScript('document.querySelector("input").value'),
+        'Background entry',
+      );
+      assert.equal(foreground.isFocused(), true, 'Assistant input must leave the foreground window focused');
+      console.log('PASS Assistant input works in the background without stealing focus');
+      window.minimize();
+      await run('browser_type', { ref: ref('Name'), text: 'Minimized entry' });
+      assert.equal(await tab.wc.executeJavaScript('document.querySelector("input").value'), 'Minimized entry');
+      assert.equal(window.isMinimized(), true, 'Assistant input must leave the browser minimized');
+      console.log('PASS Assistant input also works while the browser is minimized');
+    } finally {
+      foreground.destroy();
+      if (window.isMinimized()) window.restore();
+      window.focus();
+      tab.wc.focus();
+    }
     settings.set({
       autoApprove: { safe: true, write: false, dangerous: false },
     });
