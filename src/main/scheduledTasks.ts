@@ -65,7 +65,7 @@ export class ScheduledTasks {
   private recentRun?: { since: number; endedAt: number };
 
   constructor(private readonly deps: {
-    run(task: ScheduledTask, signal: AbortSignal, linkChat: (id: string) => void): Promise<boolean | { text: string; notify: boolean }>;
+    run(task: ScheduledTask, signal: AbortSignal, linkChat: (id: string) => void, preview: boolean): Promise<boolean | { text: string; notify: boolean }>;
     canRun(): boolean;
     changed(): void;
     now?: () => number;
@@ -177,14 +177,33 @@ export class ScheduledTasks {
     if (!ready) return;
 
     const nextAt = nextTime(ready, now);
-    const run: ScheduledTaskRun = { at: ready.nextAt!, state: 'running' };
-    // Claim the occurrence on disk before opening a tab or contacting an AI provider.
-    this.replace({ ...ready, enabled: nextAt !== null, nextAt, runs: [run, ...ready.runs].slice(0, 10) });
+    await this.claimAndRun(ready, { at: ready.nextAt!, state: 'running' }, availableSince, {
+      nextAt, enabled: nextAt !== null,
+    });
+  }
+
+  runNow(id: unknown): Promise<void> {
+    if (this.active) throw Error('Wait for the current scheduled task to finish.');
+    this.flushResult();
+    if (!this.deps.canRun()) throw Error('Finish setting up Nabsun before testing a schedule.');
+    const task = this.find(id);
+    const now = this.now();
+    return this.claimAndRun(task, { at: now, state: 'running', manual: true }, now);
+  }
+
+  private claimAndRun(task: ScheduledTask, run: ScheduledTaskRun, availableSince: number,
+    schedule?: Pick<ScheduledTask, 'enabled' | 'nextAt'>): Promise<void> {
+    // Claim the run on disk before opening a tab or contacting the assistant.
+    this.replace({ ...task, ...schedule, runs: [run, ...task.runs].slice(0, 10) });
+    return this.execute(task, availableSince, run.manual === true);
+  }
+
+  private async execute(ready: ScheduledTask, availableSince: number, preview: boolean) {
     const controller = new AbortController();
     this.active = { id: ready.id, controller };
     let outcome: boolean | { text: string; notify: boolean } = false;
     try {
-      outcome = await this.deps.run(ready, controller.signal, chatId => this.updateRun(ready.id, { chatId }));
+      outcome = await this.deps.run(ready, controller.signal, chatId => this.updateRun(ready.id, { chatId }), preview);
     } catch (error) {
       if (!controller.signal.aborted) console.error('[scheduled tasks] Run failed:', error);
     } finally {
@@ -193,7 +212,7 @@ export class ScheduledTasks {
       const state = controller.signal.aborted ? 'interrupted' : outcome ? 'finished' : 'failed';
       this.pendingResult = { id: ready.id, patch: {
         state,
-        unread: state === 'failed' || (state === 'finished' && (typeof outcome === 'boolean' || outcome.notify)),
+        unread: state === 'failed' || (state === 'finished' && (preview || typeof outcome === 'boolean' || outcome.notify)),
         ...(state === 'finished' && typeof outcome !== 'boolean' && { result: outcome.text.slice(0, 2_000) }),
       } };
       this.flushResult();

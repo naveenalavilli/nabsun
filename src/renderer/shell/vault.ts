@@ -32,6 +32,8 @@ export class BookmarksView {
   private bar = $('#bookmarks-bar');
   private body = $('#bookmarks-body');
   private items: Bookmark[] = [];
+  private importPending = false;
+  private importMessage = '';
   /** Opens the manager view. Supplied by the shell, which owns view switching. */
   private openManager: () => void = () => {};
 
@@ -95,6 +97,24 @@ export class BookmarksView {
 
   private renderManager() {
     this.body.textContent = '';
+    const importButton = el('button', { className: 'ghost', textContent: 'Import bookmarks', disabled: this.importPending });
+    const status = el('p', { className: 'hint', role: 'status', textContent: this.importMessage });
+    importButton.addEventListener('click', async () => {
+      this.importPending = true;
+      importButton.disabled = true;
+      this.importMessage = '';
+      status.textContent = '';
+      try {
+        const count = await window.nabsun.data.importBookmarks();
+        if (count !== null) this.importMessage = count ? `Imported ${count} bookmarks.` : 'No new bookmarks found.';
+      } catch {
+        this.importMessage = 'Could not import bookmarks. Choose an HTML bookmark export and try again.';
+      } finally {
+        this.importPending = false;
+        this.renderManager();
+      }
+    });
+    this.body.append(importButton, status);
     if (!this.items.length) {
       this.body.append(
         el('div', { className: 'muted', textContent: 'No bookmarks yet.' }),

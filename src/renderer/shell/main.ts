@@ -1,3 +1,5 @@
+import { isImeKey } from './keyboard';
+import { applyInterfaceLanguage, t, translateUI } from './i18n';
 import { APPROVAL_MODES, approvalMode, needsSetupPrompt, needsUsageAgreement } from '../../shared/assistantSettings';
 import type { DownloadEntry, ExtensionStatus, ProviderId, Settings, TabState, WindowState } from '../../shared/types';
 import { WorkflowsView } from './workflows';
@@ -186,6 +188,7 @@ function renderToolbar(next: WindowState) {
   reload.title = active?.loading ? 'Stop loading' : 'Reload (Ctrl+R)';
 
   const url = active?.url ?? '';
+  $('#site-controls').hidden = !!active?.error || !/^https?:\/\//i.test(url);
   if (/^nabsun:\/\/settings\/?$/.test(url)) {
     omnibox.classList.remove('placeholder');
     omniboxScheme.textContent = '';
@@ -241,7 +244,7 @@ function wireToolbar() {
   omnibox.addEventListener('click', () => openOmnibox());
   newTabAddress.addEventListener('blur', closeNewTabAddress);
   newTabAddress.addEventListener('keydown', event => {
-    if (event.isComposing) return;
+    if (isImeKey(event)) return;
     if (event.key === 'Escape') closeNewTabAddress();
     if (event.key !== 'Enter' || !addressTabId || !newTabAddress.value.trim()) return;
     event.preventDefault();
@@ -263,6 +266,10 @@ function wireToolbar() {
 
   $('#win-min').addEventListener('click', () => window.nabsun.window.minimize());
   $('#browser-menu').addEventListener('click', () => window.nabsun.window.showMenu());
+  $('#site-controls').addEventListener('click', () => {
+    const bounds = $('#site-controls').getBoundingClientRect();
+    window.nabsun.window.showSiteControls(Math.round(bounds.left), Math.round(bounds.bottom));
+  });
   $('#win-max').addEventListener('click', () => window.nabsun.window.maximize());
   $('#win-close').addEventListener('click', () => window.nabsun.window.close());
 }
@@ -322,21 +329,28 @@ function wireSidebarResize() {
   const resizer = $('#sidebar-resizer');
   let dragging = false;
 
+  const finishResize = () => {
+    dragging = false;
+    resizer.classList.remove('dragging');
+  };
+
   resizer.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || document.documentElement.classList.contains('workspace-open')) return;
     dragging = true;
     resizer.classList.add('dragging');
     e.preventDefault();
   });
   window.addEventListener('mousemove', (e) => {
     if (!dragging) return;
+    if (!(e.buttons & 1) || document.documentElement.classList.contains('workspace-open')) {
+      finishResize();
+      return;
+    }
     // The sidebar is anchored right, so its width is the distance to the edge.
     window.nabsun.window.resizeSidebar(Math.round(window.innerWidth - e.clientX));
   });
-  window.addEventListener('mouseup', () => {
-    if (!dragging) return;
-    dragging = false;
-    resizer.classList.remove('dragging');
-  });
+  window.addEventListener('mouseup', finishResize);
+  window.addEventListener('blur', finishResize);
 }
 
 /* ------------------------------------------------------------- downloads -- */
@@ -741,7 +755,7 @@ const savedWorkspacesView = new SavedWorkspacesView($('#saved-workspaces-body'),
   showView('chat');
   chat.ask(text);
   return true;
-});
+}, () => chat.currentSessionId);
 const scheduledTasksView = new ScheduledTasksView($('#scheduled-tasks-body'), async id => {
   if ($<HTMLTextAreaElement>('#prompt').value.trim()) return false;
   await chat.open(id);
@@ -754,20 +768,27 @@ const extensionsView = new ExtensionsView();
 const workflowsView = assistantWindow ? null : new WorkflowsView($('#workflows-body'));
 const activityView = assistantWindow ? null : new ActivityView($('#activity-body'));
 let setupAccount: ProviderId | undefined;
-const settingsView = new SettingsView((next) => {
-  settings = next;
-  applyTheme(next.theme);
-}, provider => {
-  if (setupAccount !== provider) return;
-  setupAccount = undefined;
-  window.nabsun.window.openWorkspace('settings', 'assistant-choice');
-}, async () => {
+async function openPracticeTask() {
   await chat.start();
   await window.nabsun.tabs.create('nabsun://practice');
-  window.nabsun.window.prefillAssistant(
+  window.nabsun.window.prefillAssistant(t(
     'Fill out the practice return form using the sample order details on this page. Stop before submitting.',
-  );
-});
+  ));
+}
+
+const settingsView = new SettingsView((next) => {
+  settings = next;
+  applyInterfaceLanguage(next.interfaceLanguage);
+  applyTheme(next.theme);
+}, (provider, connected) => {
+  if (setupAccount !== provider) return;
+  if (!connected) {
+    window.nabsun.window.openWorkspace('settings', 'assistant-choice');
+    return;
+  }
+  setupAccount = undefined;
+  void openPracticeTask().catch(() => window.nabsun.window.openWorkspace('settings', 'assistant-choice'));
+}, openPracticeTask);
 let settingsRender: Promise<void> = Promise.resolve();
 let openOnboardingGuide = false;
 const onboarding = new OnboardingView($('#onboarding-body'), (next, destination, prompt, account) => {
@@ -850,6 +871,7 @@ function wireSidebarButtons() {
 
 function wireShortcuts() {
   window.addEventListener('keydown', (e) => {
+    if (isImeKey(e)) return;
     const ctrl = e.ctrlKey || e.metaKey;
     if (e.key === 'F12' || (e.key.toLowerCase() === 'i' && (window.nabsun.platform === 'darwin' ? e.metaKey && e.altKey : e.ctrlKey && e.shiftKey))) {
       e.preventDefault();
@@ -881,7 +903,7 @@ window.nabsun.onWindowState((next) => {
   if (!assistantWindow) $('#sidebar').style.width = `${next.sidebarWidth}px`;
   $('#sidebar-toggle').classList.toggle('on', next.sidebarOpen);
   $('#sidebar-toggle').setAttribute('aria-pressed', String(next.sidebarOpen));
-  $('#sidebar-toggle').title = `${next.sidebarOpen ? 'Hide' : 'Show'} assistant (Ctrl+Shift+A)`;
+  $('#sidebar-toggle').title = t(next.sidebarOpen ? 'Hide assistant (Ctrl+Shift+A)' : 'Show assistant (Ctrl+Shift+A)');
   if (next.findOpen && findbar.hidden) openFind();
   if (!next.findOpen && !findbar.hidden) closeFind();
   renderTabs(next);
@@ -890,6 +912,7 @@ window.nabsun.onWindowState((next) => {
 
 window.nabsun.onSettingsChanged((next) => {
   settings = next;
+  applyInterfaceLanguage(next.interfaceLanguage);
   applyTheme(next.theme);
   applyVerbose(next.verbose);
   $('#workspace-close').hidden = needsUsageAgreement(next);
@@ -923,11 +946,12 @@ function applyTheme(theme: Settings['theme']): void {
 function applyVerbose(verbose: boolean): void {
   document.documentElement.classList.toggle('verbose', verbose);
   document.documentElement.classList.toggle('show-approval-messages', settings?.showApprovalMessages === true);
-  const button = document.querySelector('#approval-mode-button');
+  const button = document.querySelector<HTMLButtonElement>('#approval-mode-button');
   if (button && settings) {
     const { chip } = APPROVAL_MODES[approvalMode(settings)];
     button.textContent = chip;
-    button.setAttribute('aria-label', `Action approvals. ${chip}. Open settings.`);
+    translateUI(button);
+    button.setAttribute('aria-label', `${t('Action approvals')}. ${t(chip)}. ${t('Open settings')}.`);
   }
 }
 
@@ -961,6 +985,11 @@ window.nabsun.onCommand((command, arg) => {
       if (arg === 'activity') void activityView?.render();
       $('#workspace-close').hidden = !!settings && needsUsageAgreement(settings);
       if (arg !== null && !$('#workspace-close').hidden) $('#workspace-close').focus();
+      break;
+    case 'continue-workspace-chat':
+      if (typeof arg === 'string' && !$<HTMLTextAreaElement>('#prompt').value.trim()) {
+        void chat.open(arg).then(() => showView('chat'));
+      }
       break;
     case 'prefill-prompt':
       showView('chat');
@@ -1060,6 +1089,7 @@ async function boot() {
 
   const finishStartup = async () => {
     settings = await window.nabsun.settings.get();
+    applyInterfaceLanguage(settings.interfaceLanguage);
     applyTheme(settings.theme);
     applyVerbose(settings.verbose);
     if (assistantWindow) {

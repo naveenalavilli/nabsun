@@ -109,6 +109,19 @@ export class HistoryStore {
     return bm;
   }
 
+  importBookmarks(entries: { url: string; title: string }[]): number {
+    const existing = this.bookmarks();
+    const urls = new Set(existing.map(entry => URL.parse(entry.url)?.href ?? entry.url));
+    const imported: Bookmark[] = [];
+    for (const entry of entries) {
+      if (urls.has(entry.url)) continue;
+      urls.add(entry.url);
+      imported.push({ ...entry, id: randomUUID(), createdAt: Date.now(), folder: 'Imported bookmarks', onBar: false });
+    }
+    if (imported.length) this.bookmarksStore.commit({ bookmarks: [...existing, ...imported] });
+    return imported.length;
+  }
+
   updateBookmark(id: string, patch: Partial<Pick<Bookmark, 'title' | 'url' | 'folder' | 'onBar'>>) {
     const bm = this.bookmarksStore.get().bookmarks.find((b) => b.id === id);
     if (!bm) return;

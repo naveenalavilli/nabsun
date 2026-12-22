@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { app, BaseWindow, ipcMain, protocol, session, WebContentsView } from 'electron';
+import { app, BaseWindow, ipcMain, Menu, protocol, session, WebContentsView } from 'electron';
 import { detachedTabDragType } from '../shared/tabDrag';
 import { AppWindow } from '../main/appWindow';
 import { registerInternalProtocol } from '../main/internalPages';
@@ -16,7 +16,7 @@ import { SavedWorkspaces } from '../main/savedWorkspaces';
 import { ScheduledTasks } from '../main/scheduledTasks';
 import { HistoryStore } from '../main/history';
 import { SessionStore } from '../main/ai/sessions';
-import { Agent } from '../main/ai/agent';
+import { Agent, shapeRequest } from '../main/ai/agent';
 import { defineTool } from '../main/ai/tools/types';
 import { ApprovalManager } from '../main/ai/approvals';
 import { QuestionManager } from '../main/ai/questions';
@@ -395,7 +395,7 @@ async function main() {
       await delay(80);
       const toolbar = await win.shell.webContents.executeJavaScript(`(() => {
         const bar = document.querySelector('#toolbar').getBoundingClientRect();
-        const buttons = [...document.querySelectorAll('#toolbar .icon-btn')].map(button => {
+        const buttons = [...document.querySelectorAll('#toolbar .icon-btn:not([hidden])')].map(button => {
           const rect = button.getBoundingClientRect();
           return { width:rect.width, height:rect.height, center:rect.y + rect.height / 2,
             right:rect.right, icon:!!button.querySelector('svg'), label:button.getAttribute('aria-label') };
@@ -475,6 +475,30 @@ async function main() {
     try {
       const address = scheduleServer.address();
       assert.ok(address && typeof address !== 'string');
+      const origin = `http://127.0.0.1:${address.port}`;
+      const site = win.tabs.create(origin);
+      await until(() => site.wc.getURL().startsWith(origin) && !site.wc.isLoading());
+      const originalPopup = Menu.prototype.popup;
+      const exceptions = settings.get().trackingProtectionExceptions;
+      const siteMenus: Menu[] = [];
+      Menu.prototype.popup = function (this: Menu) { siteMenus.push(this); };
+      try {
+        settings.set({ trackingProtectionExceptions: [...exceptions, origin] });
+        await until(() => win.shell.webContents.executeJavaScript('!document.querySelector("#site-controls").hidden'));
+        await win.shell.webContents.executeJavaScript('document.querySelector("#site-controls").click()');
+        await until(() => siteMenus.length === 1);
+        assert.ok(siteMenus[0].items.some(item => item.label === 'Tracking protection paused'));
+        const resume = siteMenus[0].items.find(item => item.label === 'Resume protection and reload');
+        assert.ok(resume);
+        resume.click();
+        assert.ok(!settings.get().trackingProtectionExceptions.includes(origin));
+        console.log('PASS address-bar site controls show the current site and can restore tracking protection');
+      } finally {
+        Menu.prototype.popup = originalPopup;
+        settings.set({ trackingProtectionExceptions: exceptions });
+        win.tabs.close(site.id);
+        win.tabs.activate(browserTab.id);
+      }
       const ui = win.assistant.webContents;
       await ui.executeJavaScript('document.querySelector("#scheduled-task-bell").click()');
       await until(() => ui.executeJavaScript('document.querySelector("#view-scheduled-tasks").classList.contains("active")'));
@@ -531,6 +555,19 @@ async function main() {
       const [declined] = new ScheduledTasks(schedulerDeps).list();
       assert.equal(declined.runs[0].state, 'failed');
       assert.equal(changes, 0);
+      approval = undefined;
+      provider.requestScheduledWrite = true;
+      provider.finish = null;
+      await ui.executeJavaScript(`window.nabsun.scheduledTasks.runNow(${JSON.stringify(declined.id)})`);
+      await until(() => provider.finish !== null);
+      assert.equal(approval, undefined, 'a read-only preview never requests approval for a write');
+      provider.finish!();
+      await until(() => {
+        const run = new ScheduledTasks(schedulerDeps).list().find(task => task.id === declined.id)?.runs[0];
+        return run?.manual === true && run.state === 'failed';
+      });
+      assert.equal(changes, 0, 'a read-only preview cannot take website actions');
+      console.log('PASS read-only scheduled previews reject website writes even in Full access mode');
       settings.set({ approvalMode: previous.approvalMode, autoApprove: previous.autoApprove });
       approvals.setEmitter(request => win.send(CH.agentApprovalRequest, request));
       scheduledFixtureTool = undefined;
@@ -553,7 +590,8 @@ async function main() {
       const [stopped] = new ScheduledTasks(schedulerDeps).list();
       console.log(`PASS stopping an in-flight scheduled navigation releases it in ${stopElapsed.toFixed(0)} ms without contacting the assistant`);
 
-      for (const entry of [task, declined, stopped]) {
+      const withPreview = new ScheduledTasks(schedulerDeps).list().find(task => task.id === declined.id)!;
+      for (const entry of [task, withPreview, stopped]) {
         await ui.executeJavaScript(`window.nabsun.scheduledTasks.remove(${JSON.stringify(entry.id)})`);
         for (const run of entry.runs) if (run.chatId) sessions.remove(run.chatId);
       }
@@ -601,6 +639,99 @@ async function main() {
       ipcMain.removeHandler(CH.localModelStatus);
       ipcMain.handle(CH.localModelStatus, () => localModelDownload.status());
     }
+
+    for (const contextTokens of [8192, 32000]) {
+      const fixture = { contextTokens, tools: [], vision: false };
+      assert.match(shapeRequest({ ...fixture, replyLanguage: 'ja' }).system, /^Reply in Japanese unless the user asks for another language/);
+      assert.match(shapeRequest({ ...fixture, replyLanguage: 'match' }).system, /^Match the language of the user/);
+    }
+    const languageUI = win.shell.webContents;
+    win.openWorkspace('settings');
+    await until(() => languageUI.executeJavaScript('!!document.querySelector("[aria-controls=settings-language]")'));
+    await languageUI.executeJavaScript(`(() => {
+      document.querySelector('[aria-controls="settings-model"]').click();
+      const draft = document.querySelector('#settings-model input[type=password]');
+      draft.focus();
+      draft.value = 'unsaved localization fixture';
+      draft.setSelectionRange(5, 5);
+      draft.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('[aria-controls="settings-language"]').click();
+    })()`);
+    for (const [locale, direction, title] of [['ar', 'rtl', 'المساعد'], ['es', 'ltr', 'Asistente'], ['hi', 'ltr', 'सहायक'], ['ja', 'ltr', 'アシスタント'], ['ko', 'ltr', '어시스턴트'], ['zh-CN', 'ltr', '助手'], ['en', 'ltr', 'Assistant']]) {
+      await languageUI.executeJavaScript(`(() => {
+        const select = document.querySelector('#settings-language select');
+        select.value = ${JSON.stringify(locale)};
+        select.dispatchEvent(new Event('change'));
+      })()`);
+      await until(() => settings.get().interfaceLanguage === locale);
+      await until(() => languageUI.executeJavaScript(`document.documentElement.lang === ${JSON.stringify(locale)} &&
+        document.querySelector('#workspace').dir === ${JSON.stringify(direction)} &&
+        document.querySelector('#sidebar-title').textContent === ${JSON.stringify(title)} &&
+        document.querySelector('.language-preview strong').textContent === ${JSON.stringify(title)} &&
+        document.querySelector('#settings-language select').value === ${JSON.stringify(locale)} &&
+        !document.querySelector('#settings-language select').disabled`));
+      await until(() => win.assistant.webContents.executeJavaScript(`document.querySelector('#sidebar').dir === ${JSON.stringify(direction)} &&
+        document.querySelector('#sidebar-title').textContent === ${JSON.stringify(title)}`));
+      assert.equal(await languageUI.executeJavaScript(`(() => {
+        const item = document.querySelector('[aria-controls=settings-language]');
+        const icon = item.querySelector('svg[aria-hidden=true]');
+        const label = item.querySelector('span');
+        if (!icon || !label) return false;
+        const mark = icon.getBoundingClientRect(), text = label.getBoundingClientRect();
+        return getComputedStyle(item).direction === 'rtl' ? mark.left >= text.right : mark.right <= text.left;
+      })()`), true, 'the Settings icon precedes its accessible label in the selected direction');
+      assert.equal(new SettingsStore().get().interfaceLanguage, locale);
+    }
+    for (const preference of ['interface', 'ja', 'match']) {
+      await languageUI.executeJavaScript(`(() => {
+        const replies = document.querySelector('#assistant-reply-language');
+        replies.value = ${JSON.stringify(preference)};
+        replies.dispatchEvent(new Event('change'));
+      })()`);
+      await until(() => settings.get().assistantReplyLanguage === preference);
+      await until(() => languageUI.executeJavaScript('!document.querySelector("#assistant-reply-language").disabled'));
+      const saved = new SettingsStore().get();
+      assert.equal(saved.assistantReplyLanguage, preference);
+      assert.equal(saved.interfaceLanguage, 'en');
+    }
+    console.log('PASS live language preview and independent Assistant reply preference');
+    assert.equal(await languageUI.executeJavaScript(`(() => {
+      document.querySelector('[aria-controls="settings-model"]').click();
+      const draft = document.querySelector('#settings-model input[type=password]');
+      return draft.value === 'unsaved localization fixture' && draft.selectionStart === 5;
+    })()`), true, 'switching language preserves an unsaved Settings field and caret');
+    console.log('PASS language switches preserve an unsaved Settings field and caret');
+    await languageUI.executeJavaScript('document.querySelector("#workspace-close").click()');
+    await until(() => browserTab.view.getVisible());
+    console.log('PASS Settings saves interface languages and updates Assistant without reopening the app');
+    const previousChat = fs.readdirSync(path.join(tmp, 'sessions'))
+      .filter(file => file.endsWith('.json'))
+      .map(file => sessions.load(path.basename(file, '.json')))
+      .find(entry => entry?.messages.length === 0);
+    assert.ok(previousChat, 'the onboarding fixture still has its empty chat');
+    const actionChat = sessions.create();
+    sessions.append(actionChat.id, {
+      id: 'review-actions', role: 'assistant', createdAt: Date.now(), stopReason: 'user_stop',
+      blocks: [
+        { type: 'tool_call', id: 'typed', name: 'browser_type', input: {}, status: 'ok' },
+        { type: 'tool_call', id: 'trashed', name: 'local_trash', input: {}, status: 'ok' },
+        { type: 'tool_call', id: 'custom', name: 'custom_fixture_write', input: {}, status: 'ok', risk: 'write' },
+        { type: 'tool_call', id: 'pending', name: 'browser_click', input: {}, status: 'running' },
+      ],
+    });
+    win.showAssistantCommand({ command: 'continue-workspace-chat', arg: actionChat.id });
+    await until(() => win.assistant.webContents.executeJavaScript(
+      'document.querySelector(".task-result")?.textContent.includes("Entered text on a page") === true',
+    ));
+    assert.equal(await win.assistant.webContents.executeJavaScript(`(() => {
+      const summary = document.querySelector('.task-result').textContent;
+      return summary.includes('Review the page or file') && summary.includes('Moved a file to Trash') &&
+        summary.includes('custom_fixture_write') && !summary.includes('Clicked a page control');
+    })()`), true);
+    console.log('PASS a resumed workspace chat shows completed actions and flags an unfinished action for review');
+    win.showAssistantCommand({ command: 'continue-workspace-chat', arg: previousChat.id });
+    await until(() => win.assistant.webContents.executeJavaScript('document.querySelectorAll("[data-starter]").length === 4'));
+    sessions.remove(actionChat.id);
 
     assert.equal(await win.shell.webContents.executeJavaScript('document.querySelector("#developer-tools-btn") === null'), true, 'everyday toolbar does not expose developer controls');
     const availablePageWidth = () => Math.round(win.contentBounds.width / browserTab.wc.getZoomFactor());
@@ -695,7 +826,14 @@ async function main() {
       return { width: root.getBoundingClientRect().width, window: innerWidth, categories: rail.querySelectorAll('button').length, cards: cards.length };
     })()`);
     assert.equal(layout.width, layout.window, 'settings uses the full browser content width');
-    assert.equal(layout.categories, 11);
+    assert.equal(await settingsUI().executeJavaScript(`(() => {
+      const resizer = document.querySelector('#sidebar-resizer');
+      resizer.classList.add('dragging');
+      const hidden = getComputedStyle(resizer).display === 'none';
+      resizer.classList.remove('dragging');
+      return hidden;
+    })()`), true, 'the highlighted assistant divider stays hidden over full-width Settings');
+    assert.equal(layout.categories, 12);
     assert.equal(layout.cards, 2, 'getting started keeps only the two essential choices');
     win.send(CH.overlayCommand, { command: 'open-clear-data' });
     await until(() => settingsUI().executeJavaScript('!document.querySelector("#settings-browsing")?.hidden'));
@@ -947,6 +1085,19 @@ async function main() {
       assert.equal(await welcomeUI.executeJavaScript('document.activeElement===document.querySelector("#prompt")'),true);
       assert.equal(await welcomeUI.executeJavaScript('document.querySelectorAll("[data-starter][aria-pressed=true]").length'),1);
     }
+    const imeConfirmation = await welcomeUI.executeJavaScript(`(() => {
+      const prompt = document.querySelector('#prompt');
+      prompt.value = '日本語の入力';
+      const events = [
+        new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }),
+        new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true, cancelable: true }),
+      ];
+      for (const event of events) prompt.dispatchEvent(event);
+      return prompt.value === '日本語の入力' && events.every(event => !event.defaultPrevented);
+    })()`);
+    assert.equal(imeConfirmation, true, 'IME Enter confirms text without sending the draft');
+    assert.equal(provider.requests.length, 0);
+    console.log('PASS composing Enter preserves the chat draft without sending');
     console.log('PASS action-focused welcome and composer fit light/dark, narrow windows and 200% zoom; all four cards prefill without executing');
     await win.assistant.webContents.executeJavaScript('document.querySelector("[data-starter=summary]").click()');
     assert.equal(await win.assistant.webContents.executeJavaScript('document.querySelector("#prompt").value'), 'Summarize this page in three short bullet points.');
@@ -1130,8 +1281,20 @@ async function main() {
     const evaluate=defineTool({name:'browser_evaluate',description:'permission fixture',risk:'dangerous',properties:{}},async()=> 'ok');
     approvals.setEmitter(req=>win.send(CH.agentApprovalRequest,req));
     const requestPermission=()=>approvals.request(evaluate,{script:'document.title'},new AbortController().signal,{sessionId:permissionSession,origin:'https://fixture.example'});
-    let permission=requestPermission();
-    await until(()=>win.assistant.webContents.executeJavaScript('!!document.querySelector(".session-approval-choice input")'));
+    const foregroundApp = new BaseWindow({ width: 420, height: 270, show: false });
+    let permission!: ReturnType<typeof requestPermission>;
+    try {
+      foregroundApp.show();
+      foregroundApp.focus();
+      await until(() => foregroundApp.isFocused());
+      permission = requestPermission();
+      await until(()=>win.assistant.webContents.executeJavaScript('!!document.querySelector(".session-approval-choice input")'));
+      assert.equal(foregroundApp.isFocused(), true, 'opening an approval card does not take focus from another app window');
+      console.log('PASS a background approval remains available without stealing focus');
+    } finally {
+      foregroundApp.destroy();
+      win.assistant.focus();
+    }
     assert.equal(await win.assistant.webContents.executeJavaScript('document.querySelector(".session-approval-choice input").checked'),false,'session auto-allow is opt-in');
     await win.assistant.webContents.executeJavaScript('document.querySelector(".approval .primary").click()');
     assert.equal(await permission,true);

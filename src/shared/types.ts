@@ -41,6 +41,7 @@ export interface SavedWorkspace {
   name: string;
   pages: { url: string; title: string }[];
   activeIndex: number;
+  chatId?: string;
 }
 
 export interface ScheduledTaskInput {
@@ -56,6 +57,7 @@ export interface ScheduledTaskRun {
   at: number;
   state: 'running' | 'finished' | 'failed' | 'interrupted' | 'missed';
   chatId?: string;
+  manual?: boolean;
   result?: string;
   unread?: boolean;
 }
@@ -87,6 +89,7 @@ export interface ToolCallBlock {
   name: string;
   input: unknown;
   status: ToolCallStatus;
+  risk?: RiskLevel;
   /** Human-readable summary rendered in the transcript. */
   result?: string;
   durationMs?: number;
@@ -147,7 +150,7 @@ export type AgentEvent =
   | { type: 'turn_start'; sessionId: string; messageId: string }
   | { type: 'text_delta'; messageId: string; delta: string }
   | { type: 'thinking_delta'; messageId: string; delta: string }
-  | { type: 'tool_start'; messageId: string; toolCallId: string; name: string; input: unknown }
+  | { type: 'tool_start'; messageId: string; toolCallId: string; name: string; input: unknown; risk?: RiskLevel }
   | {
       type: 'tool_end';
       messageId: string;
@@ -289,6 +292,8 @@ export interface Settings {
   homepage: string;
   browserNetwork?:{mode:'system'|'direct'|'pac'|'manual';pacUrl:string;proxy:string;integratedDomains:string};
   searchEngine: 'google' | 'bing';
+  interfaceLanguage: import('./interfaceLanguage').InterfaceLanguage;
+  assistantReplyLanguage: import('./interfaceLanguage').AssistantReplyLanguage;
   theme: 'dark' | 'light' | 'system';
   appearance: 'classic' | 'playful' | 'blossom' | 'ocean' | 'forest' | 'ember' | 'slate' | 'dune' | 'orchid' | 'graphite';
   assistantZoom: number;
@@ -324,6 +329,9 @@ export interface Settings {
    */
   verbose: boolean;
   blockAds: boolean;
+  trackingProtectionExceptions: string[];
+  blockFingerprinting: boolean;
+  hideCookieNotices: boolean;
   bookmarksBarVisible: boolean;
   /** Offer to save passwords typed into sign-in forms. */
   savePasswords: boolean;

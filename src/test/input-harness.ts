@@ -248,11 +248,13 @@ async function main() {
         'Background entry',
       );
       assert.equal(foreground.isFocused(), true, 'Assistant input must leave the foreground window focused');
+      assert.equal(tab.wc.getBackgroundThrottling(), true, 'the page can throttle again after the background action');
       console.log('PASS Assistant input works in the background without stealing focus');
       window.minimize();
       await run('browser_type', { ref: ref('Name'), text: 'Minimized entry' });
       assert.equal(await tab.wc.executeJavaScript('document.querySelector("input").value'), 'Minimized entry');
       assert.equal(window.isMinimized(), true, 'Assistant input must leave the browser minimized');
+      assert.equal(tab.wc.getBackgroundThrottling(), true, 'the minimized page releases its responsive mode after the task');
       console.log('PASS Assistant input also works while the browser is minimized');
     } finally {
       foreground.destroy();

@@ -1,3 +1,6 @@
+import { withResponsivePage } from './pageResponsiveness';
+import type { BrowserPrivacySettings } from './blockedHosts';
+import { protectPage } from './pagePrivacy';
 import { bindWheelZoom } from './viewZoom';
 import { FrameBridge } from './frameBridge';
 import type { PageSnapshot } from '../shared/types';
@@ -182,6 +185,8 @@ export interface TabManagerOptions {
   partition: string;
   history?: HistoryStore;
   privateBrowsing?: boolean;
+  privacySettings?: () => BrowserPrivacySettings;
+  getRegularMenu?: () => Menu | undefined;
   homepage: string;
   onFindResult: (r: { activeMatch: number; matches: number }) => void;
 }
@@ -410,7 +415,9 @@ export class TabManager extends EventEmitter {
     void stripContents.loadFile(path.join(__dirname, '..', 'renderer', 'detached', 'index.html'), { hash: id }).catch(() => {});
     const regularMenu = Menu.getApplicationMenu();
     const restoreMenu = () => {
-      if (process.platform === 'darwin' && Menu.getApplicationMenu() === menu) Menu.setApplicationMenu(regularMenu);
+      if (process.platform === 'darwin' && Menu.getApplicationMenu() === menu) {
+        Menu.setApplicationMenu(this.opts.getRegularMenu ? this.opts.getRegularMenu() ?? null : regularMenu);
+      }
     };
     const menu = Menu.buildFromTemplate([
       ...(process.platform === 'darwin' ? [{ role: 'appMenu' as const }] : []),
@@ -581,6 +588,7 @@ export class TabManager extends EventEmitter {
 
   private wire(tab: Tab) {
     const wc = tab.wc;
+    if (this.opts.privacySettings) protectPage(wc, this.opts.privacySettings);
     const update = () => this.emitUpdate();
     // Isolated mode applies zoom without affecting other tabs on the same site.
     wc.setZoomMode('isolated');
@@ -780,6 +788,10 @@ export class TabManager extends EventEmitter {
   }
 
   async callBridge<T>(tab: Tab, expression: string, signal?: AbortSignal): Promise<T> {
+    return withResponsivePage(tab.wc, () => this.runBridge<T>(tab, expression, signal), signal);
+  }
+
+  private async runBridge<T>(tab: Tab, expression: string, signal?: AbortSignal): Promise<T> {
     const routed=await frameBridge.route(tab.wc,expression,signal);
     if(routed.handled)return routed.value as T;
     const result=await this.callMainBridge<T>(tab,expression,signal);
@@ -839,19 +851,25 @@ export class TabManager extends EventEmitter {
   }
 
   /** Waits until the document is complete and the network has gone quiet. */
-  async waitForSettled(tab: Tab, timeoutMs = 15_000): Promise<void> {
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-      if (!tab.wc.isLoading()) {
-        try {
-          const r = await this.callBridge<{ ready: boolean }>(tab, 'window.__nabsunAgent.readyState()');
-          if (r.ready) return;
-        } catch {
-          // Mid-navigation the world is torn down; retry on the next tick.
+  async waitForSettled(tab: Tab, timeoutMs = 15_000, signal?: AbortSignal): Promise<void> {
+    const contents = tab.liveWc;
+    if (!contents) return;
+    await withResponsivePage(contents, async () => {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline && !contents.isDestroyed()) {
+        signal?.throwIfAborted();
+        if (!contents.isLoading()) {
+          try {
+            const result = await this.callBridge<{ ready: boolean }>(tab, 'window.__nabsunAgent.readyState()', signal);
+            if (result.ready) return;
+          } catch {
+            signal?.throwIfAborted();
+            // Mid-navigation the world is torn down; retry on the next tick.
+          }
         }
+        await delay(150);
       }
-      await delay(150);
-    }
+    }, signal);
   }
 
   async screenshot(tab: Tab, maxWidth = 1200): Promise<{ data: string; mediaType: string }> {

@@ -196,6 +196,11 @@ See the [local files guide](https://nabsun.com/local-files) for examples.
 
 ## Saved workspaces and offline tools
 
+New Tab shows recent saved workspaces. Open one to restore its tabs and the
+conversation associated with it, when available. An unsent draft stays in view
+if you already have one open. Use **Import bookmarks** in All bookmarks to bring
+over an HTML bookmark export from another browser.
+
 Use **Saved workspaces** in the Assistant options menu to save website tabs under a
 name and reopen them together later. After opening a workspace, you can ask the
 assistant to compare information across its tabs.
@@ -208,6 +213,8 @@ minutes of a scheduled time, the task can still run. The bell beside New chat
 opens Scheduled tasks, with unread results first. Each task keeps its own dated
 results. Set an optional notification condition, such as “Rain is expected
 today,” to keep routine results in the history without adding a badge.
+Use **Run now (read-only)** to test a check without changing its next run. A
+preview can read the loaded page and report its findings without editing it.
 
 New Tab has shortcuts to a to-do list with optional deadlines, a scratchpad, a
 calendar for local entries and to-do deadlines, a Pomodoro timer, and two offline
@@ -357,6 +364,33 @@ Building a DMG locally does not publish a release. All updates to `main` go thro
 checks. The protected [`releases/v-0-x`](https://github.com/naveenalavilli/nabsun/tree/releases/v-0-x)
 branch preserves **0.1.13** and is locked against updates and deletion.
 See the [CI guide](.github/README-CICD.md) for previews and draft publication.
+
+## Tracking protection
+
+In **Settings → Browsing & data**, you can separately block known ad and tracker
+requests, limit fingerprinting, and hide common cookie notices. These controls
+are on by default in regular and private windows. Open **Site controls** beside
+the address bar to see protection status, pause or resume protection, and review
+or reset remembered site permissions.
+Reload an open page to apply
+changes to its notice display and WebRTC settings.
+
+Fingerprinting protection blocks known scripts and limits which network
+interfaces WebRTC can use. Cookie notice hiding supports several commonly used
+banner tools. Modal consent dialogs stay visible so you can make a choice
+and continue using the site. To see a hidden banner, turn off notice hiding
+and reload.
+
+## Interface language
+
+Choose English, Spanish, Arabic, Hindi, Japanese, Korean, or Simplified Chinese during setup or under **Settings → Language**.
+Preview the selected language in Settings. Assistant replies can match the
+message, follow the interface language, or use a separate preferred language.
+An explicit request in a message can override that preference.
+Arabic uses right-to-left layout in Setup, Settings, and the Assistant panel.
+This first pass covers the main controls in those areas. Some detailed settings,
+browser menus, and built-in pages still use English. Your interface language does
+not change the language of websites or the capabilities of your selected AI model.
 
 ## Current limits
 

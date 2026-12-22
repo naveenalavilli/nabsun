@@ -1,3 +1,6 @@
+import { isImeKey } from './keyboard';
+import { appendLanguageOptions, languagePicker, t, translateUI } from './i18n';
+import { isAssistantReplyLanguage } from '../../shared/interfaceLanguage';
 import type { ProviderId, ProviderStatus, Settings } from '../../shared/types';
 import { isOnDevice } from '../../shared/types';
 import { modelPicker } from './model-picker';
@@ -19,6 +22,33 @@ const el = <K extends keyof HTMLElementTagNameMap>(
   for (const child of children) node.append(child);
   return node;
 };
+
+const categoryIcons: Record<string, string> = {
+  overview: 'M12 3v4m0 10v4M3 12h4m10 0h4m-9-5 1.5 3.5L17 12l-3.5 1.5L12 17l-1.5-3.5L7 12l3.5-1.5Z',
+  model: 'M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm3 6h8',
+  language: 'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0Zm0 0h18M12 3a17 17 0 0 1 0 18 17 17 0 0 1 0-18Z',
+  appearance: 'M4 5h16v14H4Zm0 4h16m-9 0v10',
+  assistant: 'M12 3l8 4v5c0 4-3 7-8 9-5-2-8-5-8-9V7Zm-3 9 2 2 4-4',
+  browsing: 'M3 5h18v14H3Zm0 4h18m-14 5h6m-6 3h9',
+  integrations: 'M9 4v5m6-5v5M7 9h10v3a5 5 0 0 1-10 0Zm5 8v4',
+  updates: 'M3 12a9 9 0 0 1 15-6l3 3m0-5v5h-5M21 12a9 9 0 0 1-15 6l-3-3m0 5v-5h5',
+  advanced: 'M4 6h7m4 0h5M4 12h2m4 0h10M4 18h11m4 0h1M11 4v4m4 8v4m-9-10v4',
+  activity: 'M3 12h4l3-7 4 14 3-7h4',
+  feedback: 'M4 5h16v12h-9l-5 4v-4H4Zm4 5h8m-8 3h5',
+  about: 'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0Zm9-1v6m0-10h.01',
+};
+
+function categoryIcon(id: string): SVGSVGElement {
+  const namespace = 'http://www.w3.org/2000/svg';
+  const icon = document.createElementNS(namespace, 'svg');
+  icon.setAttribute('viewBox', '0 0 24 24');
+  icon.setAttribute('aria-hidden', 'true');
+  icon.setAttribute('class', 'settings-category-icon');
+  const path = document.createElementNS(namespace, 'path');
+  path.setAttribute('d', categoryIcons[id]);
+  icon.append(path);
+  return icon;
+}
 
 let fieldId = 0;
 function field(label: string, control: HTMLElement, hint?: string): HTMLElement {
@@ -85,7 +115,7 @@ export class SettingsView {
 
   constructor(
     private readonly onChanged: (s: Settings) => void,
-    private readonly onConnectionFinished?: (provider: ProviderId) => void,
+    private readonly onConnectionFinished?: (provider: ProviderId, connected: boolean) => void,
     private readonly onPractice?: () => Promise<void>,
   ) {
     window.nabsun.localModel.onStatus(status => {
@@ -148,6 +178,61 @@ export class SettingsView {
     }
   }
 
+  private languageSection(s: Settings, refreshSearch: () => void): HTMLElement {
+    const preview = el('div', { className: 'language-preview' }, [
+      el('strong', { textContent: 'Assistant' }),
+      el('div', { className: 'language-preview-message' }, [
+        el('span', { textContent: 'Tell me what you need help with...' }),
+        el('span', { className: 'language-preview-send', textContent: 'Send' }),
+      ]),
+    ]);
+    const interfaceCard = el('fieldset', { className: 'language-card' }, [
+      el('legend', { textContent: 'Interface language' }),
+      languagePicker(s.interfaceLanguage, next => {
+        this.settings = next;
+        this.onChanged(next);
+        translateUI(this.root);
+        refreshSearch();
+      }),
+      el('p', { className: 'hint', textContent: 'Live preview' }),
+      preview,
+    ]);
+
+    const select = el('select', { id: 'assistant-reply-language' });
+    select.add(new Option('Match my message', 'match'));
+    select.add(new Option('Use the interface language', 'interface'));
+    appendLanguageOptions(select);
+    select.value = s.assistantReplyLanguage;
+    const status = el('p', { className: 'hint language-save-status' });
+    status.setAttribute('role', 'status');
+    select.addEventListener('change', async () => {
+      const value = select.value;
+      if (!isAssistantReplyLanguage(value)) return;
+      const hadFocus = document.activeElement === select;
+      select.disabled = true;
+      status.textContent = '';
+      try {
+        const next = await window.nabsun.settings.set({ assistantReplyLanguage: value });
+        this.settings = next;
+        this.onChanged(next);
+      } catch {
+        select.value = this.settings?.assistantReplyLanguage ?? 'match';
+        status.textContent = 'Could not save your choice. Please try again.';
+        translateUI(status);
+      } finally {
+        select.disabled = false;
+        if (hadFocus && document.activeElement === document.body) select.focus();
+      }
+    });
+    const replyCard = el('fieldset', { className: 'language-card' }, [
+      el('legend', { textContent: 'Assistant replies' }),
+      field('Preferred reply language', select, 'Applies to new replies. You can still ask for a different language in a message.'),
+      el('p', { className: 'hint', textContent: 'Language quality depends on the AI model you use.' }),
+      status,
+    ]);
+    return el('div', { className: 'language-settings' }, [interfaceCard, replyCard]);
+  }
+
   private paint() {
     this.paintAbort.abort();
     this.paintAbort = new AbortController();
@@ -172,9 +257,10 @@ export class SettingsView {
     const categories: [string, string, string, string][] = [
       ['overview', 'Getting started', 'A good place to begin', 'start welcome setup'],
       ['model', 'Assistant choice', 'Connect your account, use local AI, or bring your company’s AI', 'provider account connection api key local ollama codex claude github copilot token engine private enterprise work'],
+      ['language', 'Language', 'Choose the language for Nabsun’s interface.', 'language English español العربية हिन्दी 日本語 한국어 简体中文 Arabic Spanish Hindi Japanese Korean Chinese'],
       ['appearance', 'Appearance', 'Make Nabsun feel like home', 'theme color light dark style'],
       ['assistant', 'Assistant & permissions', 'Decide how your assistant works', 'approval access folders revoke autopilot privacy memory soul reasoning steps screenshots'],
-      ['browsing', 'Browsing & data', 'Your everyday browser preferences', 'homepage search downloads passwords clear history cookies cache'],
+      ['browsing', 'Browsing & data', 'Your everyday browser preferences', 'homepage search downloads passwords clear history cookies cache ads trackers fingerprinting privacy notices'],
       ['integrations', 'Advanced connections', 'MCP servers, plugins, and the browser bridge', 'mcp plugins bridge external agents'],
       ['updates', 'App updates', 'Keep your browser current', 'version release download'],
       ['advanced', 'Advanced settings', 'Files and advanced preferences', 'paths profile config reset'],
@@ -218,12 +304,13 @@ export class SettingsView {
       panel.setAttribute('aria-label', info[1]);
       if (id !== 'overview') panel.append(el('h2', { textContent: info[1] }), el('p', { className: 'settings-lead', textContent: info[2] }));
       panel.append(node);
+      translateUI(panel);
       panels.set(id, panel);
       content.append(panel);
       panel.hidden = this.activeCategory !== id;
     };
     for (const [id, title, description] of categories) {
-      const button = el('button', { textContent: title });
+      const button = el('button', { type: 'button' }, [categoryIcon(id), el('span', { textContent: title })]);
       button.setAttribute('aria-controls', `settings-${id}`);
       button.addEventListener('click', () => select(id, true));
       buttons.set(id, button); rail.append(button);
@@ -239,7 +326,7 @@ export class SettingsView {
       const query = search.value.trim().toLowerCase();
       let matches = 0;
       for (const [id, title, description, keywords] of categories) {
-        const match = `${title} ${description} ${keywords}`.toLowerCase().includes(query);
+        const match = `${title} ${description} ${t(title)} ${t(description)} ${keywords}`.toLowerCase().includes(query);
         buttons.get(id)!.hidden = !match;
         if (match) matches++;
       }
@@ -247,11 +334,13 @@ export class SettingsView {
     };
     search.addEventListener('input', filter);
     search.addEventListener('keydown', e => {
+      if (isImeKey(e)) return;
       if (e.key === 'Enter') { const first = [...buttons].find(([, b]) => !b.hidden); if (first) select(first[0], true); }
     });
     overview.append(cards);
     mount('overview', overview);
     mount('updates', updatesSection());
+    mount('language', this.languageSection(s, filter));
     mount('appearance', appearanceSelector(s, next => { this.settings = next; this.onChanged(next); }));
     let model = this.modelSection(s);
     mount('model', model);
@@ -275,6 +364,7 @@ export class SettingsView {
     this.refreshReadiness = () => {
       if (!this.settings) return;
       const nextReadiness = this.readiness(this.settings, () => select('model', true));
+      translateUI(nextReadiness);
       readiness.replaceWith(nextReadiness);
       readiness = nextReadiness;
     };
@@ -291,6 +381,7 @@ export class SettingsView {
       }
       refreshPending = false;
       const nextModel = this.modelSection(this.settings, this.assistantsRoot ?? undefined);
+      translateUI(nextModel);
       model.replaceWith(nextModel);
       model = nextModel;
       trackModelEdits();
@@ -302,6 +393,7 @@ export class SettingsView {
     mount('about', this.aboutSection(() => select('updates', true), () => openActivity('about'), () => select('feedback', true)));
     mount('activity', el('div', {}, [activityBack, activityBody]));
     mount('feedback', this.feedbackSection(() => select('about', true)));
+    translateUI(rail);
     layout.append(rail, content); this.root.append(layout);
     // Expose category selection for commands such as Clear browsing data.
     this.root.addEventListener('settings:reveal', event => select((event as CustomEvent<string>).detail, true), { signal: this.paintAbort.signal });
@@ -987,13 +1079,31 @@ export class SettingsView {
     });
     set.append(field('Search engine', engine));
 
-    set.append(
+    const privacy = el('fieldset');
+    privacy.append(
+      el('legend', { textContent: 'Tracking protection' }),
       checkbox(
-        'Block common trackers',
+        'Block ads and trackers',
         s.blockAds,
-        'Blocks requests to a small list of well-known ad and analytics hosts.',
-        (v) => void this.patch({ blockAds: v }),
+        'Blocks requests to known advertising and tracking services.',
+        v => void this.patch({ blockAds: v }),
       ),
+      checkbox(
+        'Limit fingerprinting',
+        s.blockFingerprinting,
+        'Blocks known fingerprinting scripts and limits access to local network addresses through WebRTC.',
+        v => void this.patch({ blockFingerprinting: v }),
+      ),
+      checkbox(
+        'Hide common cookie notices',
+        s.hideCookieNotices,
+        'Hides supported notices without accepting or rejecting cookies for you.',
+        v => void this.patch({ hideCookieNotices: v }),
+      ),
+      el('p', { className: 'hint', textContent: 'Applies in regular and private windows. Reload a page after changing these settings.' }),
+    );
+    set.append(privacy);
+    set.append(
       checkbox(
         'Offer to save passwords',
         s.savePasswords,
@@ -1262,7 +1372,7 @@ export class SettingsView {
       }
     });
     bridgeSection.append(
-      el('p', { className: 'hint', textContent: 'Connect an external MCP client to Nabsun?s browser tools. The client launches the Nabsun MCP wrapper, which connects to the local bridge.' }),
+      el('p', { className: 'hint', textContent: 'Connect an external MCP client to Nabsun’s browser tools. The client launches the Nabsun MCP wrapper, which connects to the local bridge.' }),
       bridgeStatus,
     );
     if (bridge.running) {

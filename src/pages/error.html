@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="{{THEME}}">
+<html lang="{{INTERFACE_LANGUAGE}}" data-theme="{{THEME}}">
   <head>
     <meta charset="utf-8" />
     <title>Page not available</title>
@@ -105,6 +105,7 @@
 
     <!-- Substituted when this page is injected into a failed navigation; left
          as-is when it is opened directly, in which case we read the query. -->
+    <script id="page-messages" type="application/json">{{PAGE_MESSAGES}}</script>
     <script id="error-data" type="application/json">{{ERROR_JSON}}</script>
     <script>
       function readParams() {
@@ -118,6 +119,14 @@
         return { url: q.get('url'), code: q.get('code'), desc: q.get('desc') };
       }
 
+      const translations = JSON.parse(document.querySelector('#page-messages').textContent);
+      const text = source => Object.hasOwn(translations, source) ? translations[source] : source;
+      document.documentElement.dir = document.documentElement.lang === 'ar' ? 'rtl' : 'ltr';
+      document.title = text(document.title);
+      for (const id of ['title', 'retry', 'back']) {
+        const node = document.getElementById(id);
+        node.textContent = text(node.textContent);
+      }
       const params = readParams();
       const url = params.url || '';
       const code = params.code || '';
@@ -143,12 +152,12 @@
 
       const known = FRIENDLY[code];
       if (known) {
-        document.getElementById('title').textContent = known[0];
-        document.getElementById('detail').textContent = known[1];
+        document.getElementById('title').textContent = text(known[0]);
+        document.getElementById('detail').textContent = text(known[1]);
         const list = document.getElementById('hints');
         for (const hint of known[2]) {
           const li = document.createElement('li');
-          li.textContent = hint;
+          li.textContent = text(hint);
           list.appendChild(li);
         }
       } else {

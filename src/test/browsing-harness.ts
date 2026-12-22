@@ -7,11 +7,14 @@
  *   node_modules/electron/dist/electron.exe dist/test/browsing-harness.js
  */
 import { createServer, type Server } from 'node:http';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { BaseWindow, BrowserWindow, WebContentsView, app, ipcMain, protocol, session } from 'electron';
 import { DownloadManager } from '../main/downloads';
+import { parseBookmarkExport } from '../main/bookmarkImport';
+import { SavedWorkspaces } from '../main/savedWorkspaces';
 import { ChromeExtensionManager } from '../main/integrations/extensions';
 import { HistoryStore } from '../main/history';
 import { registerInternalProtocol } from '../main/internalPages';
@@ -20,7 +23,9 @@ import { PasswordStore } from '../main/passwords';
 import { applyPrivateBrowserNetwork, openPrivateWindow } from '../main/privateWindow';
 import { defaultNetwork } from '../main/browserNetwork';
 import { MIGRATION_MARKER, migrateProfile, rewriteInternalUrl } from '../main/rebrand';
-import { applyPermissionPolicy } from '../main/security';
+import { shouldBlockRequest } from '../main/blockedHosts';
+import { protectPage } from '../main/pagePrivacy';
+import { applyPermissionPolicy, applyTrackerBlocking } from '../main/security';
 import { SettingsStore } from '../main/store';
 import { TabManager, delay } from '../main/tabs';
 
@@ -68,6 +73,15 @@ function startServer(): Promise<{ server: Server; origin: string }> {
     } else if (req.url === '/' || req.url === '/index.html' || req.url === '/?private=fixture') {
       res.writeHead(200, { 'content-type': 'text/html' });
       res.end('<title>Home Page</title><h1>Home</h1><a id="next" href="/page2">Go to page two</a>');
+    } else if (req.url?.endsWith('/nabsun-top-level-fixture')) {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end('<title>Direct navigation fixture</title>');
+    } else if (req.url === '/privacy-modal-fixture') {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end('<style>body.didomi-popup-open { overflow: hidden }</style><body class="didomi-popup-open"><div id="didomi-host"><div class="didomi-notice">Notice</div><div class="didomi-popup-container" role="dialog" aria-modal="true"><button>Choose cookies</button></div><div class="didomi-popup-backdrop">Backdrop</div></div></body>');
+    } else if (req.url === '/privacy-fixture') {
+      res.writeHead(200, { 'content-type': 'text/html', 'content-security-policy': "default-src 'none'" });
+      res.end('<div id="onetrust-banner-sdk"><button>Accept all</button></div><div id="CybotCookiebotDialog">Cookiebot notice</div><div id="didomi-host"><div class="didomi-notice">Didomi notice</div></div><div id="ordinary-dialog" role="dialog">Sign in</div>');
     } else if (req.url === '/identity') {
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify(req.headers));
@@ -159,6 +173,8 @@ app.whenReady().then(async () => {
   downloads.attach(ses);
   // The same policy the real app applies, so this harness tests what ships.
   applyPermissionPolicy(ses);
+  const privacySettings = new SettingsStore();
+  applyTrackerBlocking(ses, () => privacySettings.get());
 
   const window = new BaseWindow({ show: false, width: 1200, height: 800 });
   const tabs = new TabManager({
@@ -166,12 +182,118 @@ app.whenReady().then(async () => {
     preloadPath: path.join(__dirname, '..', 'preload', 'page.js'),
     partition: 'persist:browse-harness',
     history,
+    privacySettings: () => privacySettings.get(),
     homepage: `${origin}/`,
     onFindResult: () => {},
   });
   tabs.setBounds({ x: 0, y: 0, width: 1200, height: 800 });
 
   try {
+    const imports = parseBookmarkExport('<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><DT><A HREF="https://example.com/?a=1&amp;b=2">Example &amp; more</A><DT><A HREF="file:///example.html">Local file</A></DL>');
+    check('HTML bookmark import decodes entities and skips local files',
+      imports.length === 1 && imports[0].title === 'Example & more' && imports[0].url === 'https://example.com/?a=1&b=2');
+    check('bookmark import saves once and skips duplicates',
+      history.importBookmarks(imports) === 1 && history.importBookmarks(imports) === 0);
+    history.removeBookmark(history.bookmarks().find(bookmark => bookmark.folder === 'Imported bookmarks')!.id);
+    const protections = privacySettings.get();
+    const pausedSite = 'https://paused.example';
+    const protectedSite = 'https://protected.example';
+    const scoped = { ...protections, trackingProtectionExceptions: [pausedSite] };
+    let committedUrl = protectedSite;
+    let ipPolicy = '';
+    const navigation = Object.assign(new EventEmitter(), {
+      getURL: () => committedUrl,
+      setWebRTCIPHandlingPolicy: (value: string) => { ipPolicy = value; },
+    });
+    protectPage(navigation as unknown as Electron.WebContents, () => scoped);
+    navigation.emit('did-start-navigation', { isMainFrame: true, url: pausedSite });
+    navigation.emit('did-redirect-navigation', { isMainFrame: true, url: pausedSite + '/download' });
+    navigation.emit('did-stop-loading');
+    check('an uncommitted navigation to a paused site never relaxes the current page', ipPolicy === 'default_public_interface_only');
+    committedUrl = pausedSite;
+    navigation.emit('did-navigate', {}, pausedSite);
+    check('a paused site relaxes WebRTC policy after commit', ipPolicy === 'default');
+
+    type WorkerRequest = { resourceType: 'script'; url: string; initiatorOrigin?: string };
+    let blockRequest!: (request: WorkerRequest, respond: (result: { cancel: boolean }) => void) => void;
+    const workerSession = {
+      webRequest: { onBeforeRequest: (handler: typeof blockRequest) => { blockRequest = handler; } },
+    };
+    applyTrackerBlocking(workerSession as unknown as Electron.Session, () => scoped);
+    const cancelled = (initiatorOrigin?: string) => {
+      let cancel = false;
+      blockRequest({ resourceType: 'script', url: 'https://doubleclick.net/ads', initiatorOrigin },
+        result => { cancel = result.cancel; });
+      return cancel;
+    };
+    check('frameless requests honor only an attributed site exception',
+      !cancelled(pausedSite) && cancelled(protectedSite) && cancelled());
+    check('blocking matches exact domains and subdomains, not lookalike domains',
+      shouldBlockRequest('https://ads.doubleclick.net./serve', protections) &&
+      !shouldBlockRequest('https://notdoubleclick.net/serve', protections) &&
+      !shouldBlockRequest('https://doubleclick.net.example.com/serve', protections));
+    check('fingerprinting can be disabled separately and shared CDNs remain usable',
+      shouldBlockRequest('https://cdn.jsdelivr.net/npm/@fingerprintjs/fingerprintjs@4/dist/fp.min.js', protections) &&
+      !shouldBlockRequest('https://cdn.jsdelivr.net/npm/lodash/lodash.min.js', protections) &&
+      !shouldBlockRequest('https://fpjscdn.net/script.js', { ...protections, blockFingerprinting: false }) &&
+      shouldBlockRequest('https://fpjscdn.net/script.js', { ...protections, blockAds: false }) &&
+      !shouldBlockRequest('https://doubleclick.net/ads', { ...protections, blockAds: false }) &&
+      !shouldBlockRequest('nabsun://settings', protections));
+    const privacyUrl = origin + '/privacy-fixture';
+    const regularPrivacyTab = tabs.create(privacyUrl);
+    const noticeHidden = `(() => {
+      const notices = ['#onetrust-banner-sdk', '#didomi-host .didomi-notice'];
+      const dialog = document.querySelector('#ordinary-dialog');
+      return notices.every(selector => {
+        const notice = document.querySelector(selector);
+        return notice && getComputedStyle(notice).display === 'none';
+      }) && getComputedStyle(dialog).display !== 'none' && !document.cookie;
+    })()`;
+    await until(() => regularPrivacyTab.url === privacyUrl && !regularPrivacyTab.wc.isLoading());
+    check('regular tabs hide known notices without hiding ordinary dialogs or setting cookies',
+      await regularPrivacyTab.wc.executeJavaScript(noticeHidden));
+    check('regular tabs limit WebRTC local addresses',
+      regularPrivacyTab.wc.getWebRTCIPHandlingPolicy() === 'default_public_interface_only');
+    const workspaceStore = new SavedWorkspaces();
+    const saved = workspaceStore.save('Fixture trip', [regularPrivacyTab.id], tabs, 'test-chat');
+    check('a saved workspace keeps its associated conversation', new SavedWorkspaces().list().some(entry =>
+      entry.id === saved.id && entry.chatId === 'test-chat'));
+    privacySettings.save({ trackingProtectionExceptions: [origin] });
+    await regularPrivacyTab.wc.loadURL(privacyUrl);
+    check('pausing protection for one site keeps its banner visible and restores default WebRTC',
+      await regularPrivacyTab.wc.executeJavaScript("getComputedStyle(document.querySelector('#onetrust-banner-sdk')).display !== 'none'") &&
+      regularPrivacyTab.wc.getWebRTCIPHandlingPolicy() === 'default');
+    privacySettings.save({ trackingProtectionExceptions: [] });
+    await regularPrivacyTab.wc.loadURL(origin + '/privacy-modal-fixture');
+    check('a modal consent wall, its backdrop and its scroll lock remain intact',
+      await regularPrivacyTab.wc.executeJavaScript(`(() => {
+        const shown = selector => getComputedStyle(document.querySelector(selector)).display !== 'none';
+        return shown('.didomi-popup-container') && shown('.didomi-popup-backdrop') &&
+          shown('.didomi-notice') && getComputedStyle(document.body).overflow === 'hidden';
+      })()`));
+    await ses.setProxy({ mode: 'fixed_servers', proxyRules: origin });
+    try {
+      const listedUrl = 'http://insights.hotjar.com/nabsun-top-level-fixture';
+      await regularPrivacyTab.wc.loadURL(listedUrl);
+      check('direct navigation to a listed host succeeds with blocking enabled',
+        regularPrivacyTab.wc.getURL() === listedUrl && regularPrivacyTab.wc.getTitle() === 'Direct navigation fixture');
+    } finally {
+      await ses.setProxy({ mode: 'system' });
+      await ses.closeAllConnections();
+    }
+    await regularPrivacyTab.wc.loadURL(privacyUrl);
+    const adBlocked = await ses.fetch('https://adsrvr.org/nabsun-fixture').then(() => false, error =>
+      String(error).includes('ERR_BLOCKED_BY_CLIENT'));
+    check('the browser session cancels requests to known ad hosts', adBlocked);
+    privacySettings.save({ hideCookieNotices: false, blockFingerprinting: false });
+    const reloaded = new Promise<void>(resolve => regularPrivacyTab.wc.once('did-finish-load', () => resolve()));
+    regularPrivacyTab.wc.reload();
+    await reloaded;
+    check('reloading after turning protections off restores the notice and normal WebRTC policy',
+      await regularPrivacyTab.wc.executeJavaScript("getComputedStyle(document.querySelector('#onetrust-banner-sdk')).display !== 'none'") &&
+      regularPrivacyTab.wc.getWebRTCIPHandlingPolicy() === 'default');
+    tabs.close(regularPrivacyTab.id);
+    privacySettings.save({ hideCookieNotices: true, blockFingerprinting: true });
     const privateSettings = new SettingsStore();
     const privateWindow = await openPrivateWindow(() => privateSettings.get());
     if (!privateWindow) throw new Error('Private window closed during startup');
@@ -181,6 +303,13 @@ app.whenReady().then(async () => {
       await ses.cookies.set({ url: origin, name: 'regular', value: 'yes' });
       const privateTab = privateTabs.active!;
       const privateChrome = privateHost.contentView.children[0] as WebContentsView;
+      await privateTab.wc.loadURL(privacyUrl);
+      check('private tabs hide known notices and limit WebRTC local addresses',
+        await privateTab.wc.executeJavaScript(noticeHidden) &&
+        privateTab.wc.getWebRTCIPHandlingPolicy() === 'default_public_interface_only');
+      const fingerprintBlocked = await privateSession.fetch('https://fpjscdn.net/nabsun-fixture').then(() => false, error =>
+        String(error).includes('ERR_BLOCKED_BY_CLIENT'));
+      check('the private session cancels requests to known fingerprinting hosts', fingerprintBlocked);
       await privateChrome.webContents.executeJavaScript(`
         document.querySelector('#address').value = ${JSON.stringify(privateUrl)};
         document.querySelector('#toolbar').requestSubmit();

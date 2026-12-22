@@ -137,6 +137,30 @@ async function main() {
   alerts.remove(notified.id);
   console.log('PASS quiet results stay in history, alerts persist and reading an older result leaves newer alerts unread');
 
+  let releasePreview!: () => void;
+  const preview = new ScheduledTasks({
+    ...deps,
+    run: async (_task, _signal, _linkChat, readOnly) => {
+      assert.equal(readOnly, true);
+      await new Promise<void>(resolve => { releasePreview = resolve; });
+      return { text: 'Preview result', notify: false };
+    },
+  });
+  preview.save(input('Preview', 'hourly'));
+  const planned = preview.list()[0];
+  const previewPromise = preview.runNow(planned.id);
+  assert.equal(preview.list()[0].runs[0].manual, true);
+  assert.throws(() => preview.runNow(planned.id), /Wait for the current/);
+  releasePreview();
+  await previewPromise;
+  const checked = preview.list()[0];
+  assert.equal(checked.nextAt, planned.nextAt);
+  assert.equal(checked.enabled, planned.enabled);
+  assert.equal(checked.runs[0].unread, true);
+  assert.equal(checked.runs[0].result, 'Preview result');
+  preview.remove(planned.id);
+  console.log('PASS an immediate read-only preview preserves the schedule and prevents overlapping runs');
+
   const batch = new ScheduledTasks({ ...deps, run: async () => { throw Error('Unexpected replay'); } });
   for (let index = 0; index < 50; index++) batch.save(input(`Missed ${index}`, 'daily'));
   assert.throws(() => batch.save(input('Too many')), /Remove a scheduled task/);

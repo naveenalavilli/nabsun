@@ -37,6 +37,14 @@ Websites you open communicate with their operators, receive network information
 such as your IP address, and may store cookies. Search queries go to the selected
 search engine. Website permissions are managed separately from assistant access.
 
+Built-in tracking controls are available in regular and private windows under
+**Settings → Browsing & data**. The controls use rules shipped with the app to
+block known ad, tracker, and fingerprinting requests. The fingerprinting control
+also limits WebRTC local address exposure. Cookie notice hiding changes how
+supported notices are displayed and does not select a consent option or clear
+cookies. These controls do not send reports about blocked requests or hidden
+notices.
+
 Nabsun checks GitHub for a newer release at startup and periodically (currently
 every 24 hours). This request exposes ordinary connection information to GitHub;
 the update checker does not include chat text or local file content. Update

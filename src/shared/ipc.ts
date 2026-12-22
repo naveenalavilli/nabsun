@@ -45,6 +45,7 @@ export const CH = {
   scheduledTaskEnable: 'scheduled-tasks:enable',
   scheduledTaskRemove: 'scheduled-tasks:remove',
   scheduledTaskStop: 'scheduled-tasks:stop',
+  scheduledTaskRunNow: 'scheduled-tasks:run-now',
   scheduledTasksChanged: 'scheduled-tasks:changed',
   scheduledTaskMarkRead: 'scheduled-tasks:mark-read',
   savedWorkspaceList: 'saved-workspace:list',
@@ -84,6 +85,7 @@ export const CH = {
   // window chrome
   winMinimize: 'win:minimize',
   winMenu: 'win:menu',
+  siteControlsMenu: 'win:site-controls-menu',
   winMaximize: 'win:maximize',
   winClose: 'win:close',
   sidebarToggle: 'sidebar:toggle',
@@ -239,6 +241,7 @@ export const CH = {
   historyClear: 'history:clear',
   bookmarkList: 'bookmark:list',
   bookmarkAdd: 'bookmark:add',
+  bookmarkImport: 'bookmark:import',
   bookmarkRemove: 'bookmark:remove',
   bookmarkUpdate: 'bookmark:update',
   bookmarkReorder: 'bookmark:reorder',
@@ -297,12 +300,13 @@ export interface ShellApi {
     setEnabled(id: string, enabled: boolean): Promise<void>;
     remove(id: string): Promise<void>;
     stop(id: string): Promise<void>;
+    runNow(id: string): Promise<void>;
     onChanged(cb: () => void): () => void;
   };
   savedWorkspaces: {
     list(): Promise<SavedWorkspace[]>;
     candidates(): Promise<TabState[]>;
-    save(name: string, ids: string[]): Promise<SavedWorkspace>;
+    save(name: string, ids: string[], chatId?: string): Promise<SavedWorkspace>;
     removePage(id: string, index: number, expectedPages: string): Promise<SavedWorkspace>;
     rename(id: string, name: string): Promise<void>;
     remove(id: string): Promise<void>;
@@ -328,6 +332,7 @@ export interface ShellApi {
 
   window: {
     showMenu(): void;
+    showSiteControls(x: number, y: number): void;
     minimize(): void;
     maximize(): void;
     close(): void;
@@ -522,6 +527,7 @@ export interface ShellApi {
     historySearch(q: string, limit?: number): Promise<HistoryEntry[]>;
     historyClear(): Promise<void>;
     bookmarks(): Promise<Bookmark[]>;
+    importBookmarks(): Promise<number | null>;
     addBookmark(url: string, title: string): Promise<Bookmark>;
     removeBookmark(id: string): Promise<void>;
     updateBookmark(id: string, patch: Partial<Bookmark>): Promise<Bookmark[]>;

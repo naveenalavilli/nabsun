@@ -178,6 +178,7 @@ function scan() {
 }
 
 window.addEventListener('DOMContentLoaded', () => {
+  if (location.protocol === 'nabsun:' && location.hostname === 'home') showRecentWorkspaces();
   rewire = captureOnSubmit();
   scan();
 
@@ -189,3 +190,27 @@ window.addEventListener('DOMContentLoaded', () => {
   // A late scan catches forms that appear after scripts settle.
   window.setTimeout(scan, 1200);
 });
+
+function showRecentWorkspaces(): void {
+  const root = document.querySelector<HTMLElement>('#recent-workspaces');
+  const shortcuts = root?.querySelector('.workspace-shortcuts');
+  const data = document.querySelector('#recent-workspaces-data')?.textContent;
+  if (!root || !shortcuts || !data) return;
+  try {
+    const entries: { id: string; name: string }[] = JSON.parse(data);
+    if (!Array.isArray(entries)) return;
+    for (const entry of entries.slice(0, 4)) {
+      if (typeof entry?.id !== 'string' || typeof entry.name !== 'string') continue;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = entry.name;
+      button.addEventListener('click', event => {
+        if (event.isTrusted) ipcRenderer.send('page:continue-workspace', entry.id);
+      });
+      shortcuts.append(button);
+    }
+    root.hidden = !shortcuts.childElementCount;
+  } catch {
+    // Older or restricted internal pages may not include workspace data.
+  }
+}

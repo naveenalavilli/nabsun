@@ -61,7 +61,7 @@ export function tabTools(): Tool[] {
         const tab = ctx.tabs.create(url, { background, byAgent: true });
         if (!background) ctx.tabs.activate(tab.id);
         ctx.setAgentTabId(tab.id);
-        await ctx.tabs.waitForSettled(tab, 12_000);
+        await ctx.tabs.waitForSettled(tab, 12_000, ctx.signal);
         ctx.status(`Opened ${tab.wc.getURL()}`);
         return `Opened tab [${tab.id}] at ${tab.wc.getURL()} — titled ${JSON.stringify(tab.wc.getTitle())}${
           background ? ' (in the background)' : ' and switched to it'

@@ -1,6 +1,7 @@
 import { app, safeStorage } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
+import { isAssistantReplyLanguage, isInterfaceLanguage } from '../shared/interfaceLanguage';
 import type { ProviderId, Settings } from '../shared/types';
 
 /** Minimal JSON store with atomic writes and an in-memory cache. */
@@ -110,6 +111,8 @@ export const DEFAULT_SETTINGS: Settings = {
   // Light by default: a browser is mostly other people's pages, and most of the
   // web is white — a dark shell around a white page is a glare sandwich.
   // 'dark' and 'system' are both available in Settings.
+  interfaceLanguage: 'en',
+  assistantReplyLanguage: 'match',
   theme: 'light',
   appearance: 'classic',
   sidebarWidth: 420,
@@ -135,6 +138,9 @@ export const DEFAULT_SETTINGS: Settings = {
   extendedThinking: false,
   verbose: false,
   blockAds: true,
+  trackingProtectionExceptions: [],
+  blockFingerprinting: true,
+  hideCookieNotices: true,
   bookmarksBarVisible: true,
   savePasswords: true,
   personalContext: true,
@@ -171,6 +177,9 @@ export class SettingsStore {
     return {
       ...DEFAULT_SETTINGS,
       ...s,
+      trackingProtectionExceptions: Array.isArray(s.trackingProtectionExceptions) ? s.trackingProtectionExceptions.filter((site): site is string => typeof site === 'string') : [],
+      interfaceLanguage: isInterfaceLanguage(s.interfaceLanguage) ? s.interfaceLanguage : 'en',
+      assistantReplyLanguage: isAssistantReplyLanguage(s.assistantReplyLanguage) ? s.assistantReplyLanguage : 'match',
       searchEngine: s.searchEngine === 'bing' ? 'bing' : DEFAULT_SETTINGS.searchEngine,
       models: { ...DEFAULT_SETTINGS.models, ...s.models },
       baseUrls: { ...DEFAULT_SETTINGS.baseUrls, ...s.baseUrls },

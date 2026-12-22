@@ -8,6 +8,8 @@ import { attachContextMenu } from './contextMenu';
 import { resolveNavigationInput } from './history';
 import { registerInternalProtocol } from './internalPages';
 import { NetworkAuth } from './networkAuth';
+import { localizedMenu } from './menuLanguage';
+import { interfaceText } from '../shared/interfaceMessages';
 import { applyPermissionPolicy, applyTrackerBlocking } from './security';
 import { isPrivateWebUrl, TabManager } from './tabs';
 import { isTrustedUiSender, lockUiNavigation } from './uiSecurity';
@@ -31,11 +33,11 @@ export async function applyPrivateBrowserNetwork(config: NonNullable<Settings['b
   }
 }
 
-export function openPrivateWindow(getSettings: () => Settings, owner?: BaseWindow) {
-  return withBrowserNetworkLock(() => createPrivateWindow(getSettings, owner));
+export function openPrivateWindow(getSettings: () => Settings, owner?: BaseWindow, getRegularMenu?: () => Menu | undefined) {
+  return withBrowserNetworkLock(() => createPrivateWindow(getSettings, owner, getRegularMenu));
 }
 
-async function createPrivateWindow(getSettings: () => Settings, owner?: BaseWindow) {
+async function createPrivateWindow(getSettings: () => Settings, owner?: BaseWindow, getRegularMenu?: () => Menu | undefined) {
   if (owner?.isDestroyed()) return;
   const partition = 'private-' + randomUUID();
   const privateSession = session.fromPartition(partition);
@@ -49,7 +51,7 @@ async function createPrivateWindow(getSettings: () => Settings, owner?: BaseWind
   registerInternalProtocol(privateSession, () => ({ THEME: 'dark' }), undefined, true);
 
   const window = new BaseWindow({
-    title: 'Private Browsing · Nabsun', width: 1060, height: 720, minWidth: 360, minHeight: 360,
+    title: interfaceText(getSettings().interfaceLanguage, 'Private Browsing · Nabsun'), width: 1060, height: 720, minWidth: 360, minHeight: 360,
     backgroundColor: '#211e32', show: false,
   });
   const shellFile = path.join(__dirname, '..', 'renderer', 'private', 'index.html');
@@ -61,7 +63,7 @@ async function createPrivateWindow(getSettings: () => Settings, owner?: BaseWind
   lockUiNavigation(contents);
   window.contentView.addChildView(shell);
   const tabs = new TabManager({
-    window, partition, privateBrowsing: true, homepage: 'about:blank', onFindResult: () => {},
+    window, partition, privateBrowsing: true, privacySettings: getSettings, homepage: 'about:blank', onFindResult: () => {},
   });
   privateSessions.add(privateSession);
   const removeLogin = new NetworkAuth(privateSession, undefined, false).installLogin();
@@ -80,7 +82,7 @@ async function createPrivateWindow(getSettings: () => Settings, owner?: BaseWind
   const sendState = () => {
     if (closing || contents.isDestroyed() || window.isDestroyed()) return;
     if (!tabs.all.length) addTab();
-    contents.send('private:state', tabs.states, tabs.activeTabId);
+    contents.send('private:state', tabs.states, tabs.activeTabId, getSettings().interfaceLanguage);
   };
   const focusAddress = () => {
     shell.webContents.focus();
@@ -135,7 +137,7 @@ async function createPrivateWindow(getSettings: () => Settings, owner?: BaseWind
     }
   });
   const normalMenu = Menu.getApplicationMenu();
-  const menu = Menu.buildFromTemplate([
+  const menu = Menu.buildFromTemplate(localizedMenu([
     ...(process.platform === 'darwin' ? [{ role: 'appMenu' as const }] : []),
     { label: 'File', submenu: [
       { label: 'New Private Tab', accelerator: 'CmdOrCtrl+T', click: addTab },
@@ -152,10 +154,10 @@ async function createPrivateWindow(getSettings: () => Settings, owner?: BaseWind
         click: () => { if (tabs.active) tabs.zoom(tabs.active.id, direction); },
       })),
     ] },
-  ]);
+  ], getSettings().interfaceLanguage));
   const restoreMenu = () => {
     if (process.platform === 'darwin' && Menu.getApplicationMenu() === menu) {
-      Menu.setApplicationMenu(normalMenu);
+      Menu.setApplicationMenu(getRegularMenu ? getRegularMenu() ?? null : normalMenu);
     }
   };
   if (process.platform === 'darwin') {

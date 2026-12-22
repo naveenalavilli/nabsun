@@ -33,6 +33,9 @@ import { DownloadManager } from './downloads';
 import { CliAccountManager } from './integrations/cliAccounts';
 import { ChromeExtensionManager } from './integrations/extensions';
 import { BrowserBridgeServer } from './bridge/server';
+import { localizedMenu } from './menuLanguage';
+import { interfaceText } from '../shared/interfaceMessages';
+import { SavedWorkspaces } from './savedWorkspaces';
 import { HistoryStore, searchUrlFor } from './history';
 import { registerInternalProtocol } from './internalPages';
 import { McpManager } from './integrations/mcp';
@@ -118,6 +121,7 @@ async function boot() {
 
   const secrets = new SecretStore();
   const history = new HistoryStore();
+  const savedWorkspaces = new SavedWorkspaces();
   const sessions = new SessionStore(userDataPath);
   const approvals = new ApprovalManager(settings);
   const questions = new QuestionManager();
@@ -360,6 +364,7 @@ async function boot() {
     settings,
     secrets,
     history,
+    savedWorkspaces,
     sessions,
     agent,
     approvals,
@@ -391,6 +396,15 @@ async function boot() {
       THEME: config.theme === 'system' ? '' : config.theme,
       APPEARANCE: config.appearance,
       APP_VERSION: app.getVersion(),
+      INTERFACE_LANGUAGE: config.interfaceLanguage,
+      PAGE_MESSAGES: JSON.stringify(Object.fromEntries([
+        'New Tab', 'Search the web or enter an address', 'Search', 'Quick links', 'Continue a workspace',
+        'Do more with', 'Assistant', 'Offline tools', 'Offline games', 'Pause examples',
+        'Page not available', 'This page could not be loaded', 'Try again', 'Go back',
+        "This site can't be found", 'No internet connection', 'This site refused to connect',
+        'This site took too long to respond', 'The connection was reset', 'This connection is not private',
+        'This page is redirecting in a loop', 'This site sent no data', 'Loading was stopped',
+      ].map(text => [text, interfaceText(config.interfaceLanguage, text)]))),
       HOME_SEARCH_URL: searchUrlFor(config.searchEngine, ''),
       CHROMIUM: process.versions.chrome,
       ELECTRON: process.versions.electron,
@@ -409,6 +423,7 @@ async function boot() {
       SOUL_FILE: soulPath(userDataPath),
       // `</` is escaped so a page title can never close the script element.
       HISTORY_JSON: JSON.stringify(history.search('', 500)).replace(/<\//g, '<\\/'),
+      WORKSPACES_JSON: JSON.stringify(savedWorkspaces.list().slice(0, 4).map(({ id, name }) => ({ id, name }))),
       TOP_SITES_JSON: JSON.stringify(favourites(history).map(site => ({
         ...site,
         preview: win.tabs.previewFor(site.url),
@@ -455,6 +470,17 @@ async function boot() {
     });
   });
 
+  ipcMain.on('page:continue-workspace', (event, id: unknown) => {
+    if (event.sender !== win.tabs.active?.liveWc || event.senderFrame !== event.sender.mainFrame ||
+        !/^nabsun:\/\/home\/?$/.test(event.senderFrame.url)) return;
+    const workspace = savedWorkspaces.list().find(entry => entry.id === id);
+    if (!workspace) return;
+    savedWorkspaces.open(workspace.id, win.tabs);
+    if (typeof workspace.chatId === 'string' && sessions.load(workspace.chatId)) {
+      win.showAssistantCommand({ command: 'continue-workspace-chat', arg: workspace.chatId });
+    }
+  });
+
   ipcMain.on('page:selection', () => {
     /* reserved for the selection-aware assistant actions */
   });
@@ -487,7 +513,14 @@ async function boot() {
     win.openWorkspace('onboarding');
   }
 
-  settings.onChange((next) => win.send(CH.settingsChanged, next));
+  let menuLanguage = settings.get().interfaceLanguage;
+  settings.onChange(next => {
+    if (next.interfaceLanguage !== menuLanguage) {
+      menuLanguage = next.interfaceLanguage;
+      buildMenu(deps);
+    }
+    win.send(CH.settingsChanged, next);
+  });
 
   // Restore the previous window, like every browser does. Falls back to the
   // homepage on a first run or after a crash left nothing to restore.
@@ -653,7 +686,7 @@ function switchTab(deps: IpcDeps, change: () => void): void {
 
 function buildMenu(deps: IpcDeps) {
   const run = (command: string) => () => handleCommand(deps, command);
-  const menu = Menu.buildFromTemplate([
+  const menu = Menu.buildFromTemplate(localizedMenu([
     ...(process.platform === 'darwin' ? [{ role: 'appMenu' as const }] : []),
     {
       label: 'File',
@@ -744,6 +777,7 @@ function buildMenu(deps: IpcDeps) {
         { label: 'Back', accelerator: 'Alt+Left', click: run('back') },
         { label: 'Forward', accelerator: 'Alt+Right', click: run('forward') },
         { label: 'Home', accelerator: 'Alt+Home', click: run('home') },
+        { label: 'Tracking protection for this site…', click: run('site-tracking-protection') },
         { type: 'separator' },
         { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: run('reload') },
         {
@@ -868,7 +902,7 @@ function buildMenu(deps: IpcDeps) {
         { label: 'Profile Folder', click: () => void shell.openPath(app.getPath('userData')) },
       ],
     },
-  ]);
+  ], deps.settings.get().interfaceLanguage));
   deps.win.browserMenu = menu;
   Menu.setApplicationMenu(menu);
 }

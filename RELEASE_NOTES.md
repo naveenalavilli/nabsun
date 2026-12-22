@@ -11,6 +11,17 @@ are marked accordingly, and their behavior may differ from the current product.
 
 ## Unreleased
 
+## 1.0.17-rc.1 - Release candidate
+
+- Choose from English, Spanish, Arabic, Hindi, Japanese, Korean, and Simplified Chinese. Preview the interface in Settings and set a separate language for Assistant replies. Language coverage includes setup and core controls, with more screens still being translated.
+- Start with a practice form after first-time account sign-in and review an Assistant action summary in chat.
+- Reopen recent workspaces from New Tab, including their associated conversations when available.
+- Import bookmarks from an HTML export. Use Site controls beside the address bar to review remembered permissions or pause and resume protection for a site.
+- Block more known ad and tracker requests, limit known fingerprinting scripts and WebRTC network exposure, and hide common cookie notices without choosing a consent setting. The controls work in regular and private windows.
+- See when a scheduled task will run and its latest result. Use a read-only preview to check a page without advancing its schedule.
+- Keep active browser actions responsive when switching apps or minimizing Nabsun. Approval prompts wait without taking focus from another app.
+- Find Settings categories more easily with sidebar icons that follow the selected reading direction.
+
 ## 1.0.16 - Prepared for release
 
 - Open a private browsing window from the browser menu or with Ctrl+Shift+N on Windows and Linux or Command+Shift+N on Mac. Private tabs use temporary site storage and stay out of regular browsing history and session restore. Assistant is unavailable in private windows. Downloaded files can remain on disk.
