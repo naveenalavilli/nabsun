@@ -11,6 +11,11 @@ const releaseAssetOrigins = new Set([
   'https://github-releases.githubusercontent.com',
 ]);
 
+export interface DownloadOwner {
+  scope: string;
+  fail(reason: 'save' | 'transfer'): void;
+}
+
 /**
  * Download manager.
  *
@@ -27,7 +32,7 @@ export class DownloadManager extends EventEmitter {
 
   private items = new Map<string, { entry: DownloadEntry; item: DownloadItem }>();
   private nextId = 1;
-  private claimDownload?: (contentsId: number) => string | null;
+  private claimDownload?: (contentsId: number) => DownloadOwner | null;
   private updateSession?: Session;
   private pendingUpdate?: {
     installer: UpdateInstaller;
@@ -35,7 +40,7 @@ export class DownloadManager extends EventEmitter {
     finish(error?: Error): void;
   };
 
-  bindOwnerResolver(claim: (contentsId: number) => string | null): () => void {
+  bindOwnerResolver(claim: (contentsId: number) => DownloadOwner | null): () => void {
     this.claimDownload = claim;
     return () => {
       if (this.claimDownload === claim) this.claimDownload = undefined;
@@ -78,7 +83,7 @@ export class DownloadManager extends EventEmitter {
             item.setSavePath(savePath);
           } catch {
             _event.preventDefault();
-            this.emit('save-failed', owner);
+            owner.fail('save');
             return;
           }
         } else {
@@ -99,7 +104,7 @@ export class DownloadManager extends EventEmitter {
         ...(attempt && { installer: true }),
       };
       this.items.set(id, { entry, item });
-      this.emit('created', entry, owner);
+      this.emit('created', entry, owner?.scope);
       this.emit('change');
 
       const updateSavePath = () => {
@@ -114,6 +119,7 @@ export class DownloadManager extends EventEmitter {
         entry.totalBytes = item.getTotalBytes();
         entry.paused = item.isPaused();
         entry.state = state === 'interrupted' ? 'interrupted' : 'progressing';
+        if (state === 'interrupted') owner?.fail('transfer');
         this.emit('change');
       });
 
@@ -124,6 +130,7 @@ export class DownloadManager extends EventEmitter {
         entry.completedAt = Date.now();
         if(entry.state==='completed')this.emit('completed',entry);
         this.emit('finished',entry);
+        if (state === 'interrupted') owner?.fail('transfer');
         this.emit('change');
       });
       attempt?.finish();
@@ -160,6 +167,7 @@ export class DownloadManager extends EventEmitter {
    */
   private uniquePath(filename: string, dir: string): string {
     fs.mkdirSync(dir, { recursive: true });
+    fs.accessSync(dir, fs.constants.W_OK);
     const ext = path.extname(filename);
     const base = path.basename(filename, ext) || 'download';
     let candidate = path.join(dir, `${base}${ext}`);

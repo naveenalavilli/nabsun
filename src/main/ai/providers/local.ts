@@ -186,7 +186,7 @@ export class LocalProvider implements Provider {
       timeout: 900_000,
       maxRetries: 0,
     });
-    yield* normalizeLocalOutput(streamChatCompletions(client, req), req.tools);
+    yield* normalizeLocalOutput(streamChatCompletions(client, req), req.jsonSchema ? [] : req.tools);
   }
 
   /** Idempotent, and concurrent callers share one startup. */
@@ -351,9 +351,7 @@ export async function* normalizeLocalOutput(
     }
     if (event.type === 'tool_use') hasToolCall = true;
     if (event.type === 'stop') {
-      const rawToolCall = /<(?:tool_call|function(?:=|>))|\[TOOL_CALLS\]|"(?:tool_calls?|function_call)"\s*:/i.test(buffered) ||
-        tools.some(tool => buffered.includes(JSON.stringify(tool.name)) &&
-          /"(?:name|tool)"\s*:/.test(buffered) && /"(?:arguments|parameters|input)"\s*:/.test(buffered));
+      const rawToolCall = tools.length > 0 && looksLikeToolCall(buffered, tools);
       if (!hasToolCall && !hasAnswer && (!buffered.trim() || rawToolCall)) {
         throw new Error('Local AI could not finish answering. Try again with a shorter request.');
       }
@@ -361,6 +359,24 @@ export async function* normalizeLocalOutput(
     }
     yield event;
   }
+}
+
+function looksLikeToolCall(text: string, tools: StreamRequest['tools']): boolean {
+  const body = text.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1');
+  if (/^(?:<tool_call(?:\s|>|$)|<function[=>]|\[TOOL_CALLS\])/i.test(body)) return true;
+  if (!/^[{\[]/.test(body)) return false;
+  let parsed: unknown;
+  try { parsed = JSON.parse(body); } catch { return false; }
+  const root = parsed as Record<string, unknown> | null;
+  const calls = root?.tool_calls ?? root?.tool_call ?? root?.function_call ?? root;
+  return (Array.isArray(calls) ? calls : [calls]).some(call => {
+    if (!call || typeof call !== 'object') return false;
+    const fn = call.function ?? call;
+    if (!fn || typeof fn !== 'object') return false;
+    const name = fn.name ?? fn.tool;
+    return tools.some(tool => tool.name === name) &&
+      (Object.hasOwn(fn, 'arguments') || Object.hasOwn(fn, 'parameters') || Object.hasOwn(fn, 'input'));
+  });
 }
 
 /**

@@ -1,4 +1,5 @@
 import { withResponsivePage } from '../pageResponsiveness';
+import type { DownloadOwner } from '../downloads';
 import { turnTimeLimit, timeLimitInterruption, interruptedTask, userStop, TaskInterruption } from './interruption';
 import type {DatasetStore} from '../data/datasets';
 import type {RecordedTask,RecordedAction,TargetDescriptor} from '../../shared/workflows';
@@ -166,6 +167,9 @@ interface Run {
   controller: AbortController;
   /** The tab this run is working in, chosen by its own tool calls. */
   tabId: string | null;
+  /** Bound browser actions that can start downloads, including in background tabs. */
+  downloadTargets?: Map<number, number>;
+  downloadTabId?: string;
   /** Calls currently inside this run, so a cancelled run is cleaned up once. */
   pending: number;
   /**
@@ -322,19 +326,27 @@ export class Agent {
     };
   }
 
-  /** A download is shared only when exactly one live chat owns its source tab. */
-  downloadScope(webContentsId:number):string|null {
-    const owners=[...this.runs.values()].filter(run=>(run.kind==='chat'||run.kind==='workflow')&&!run.controller.signal.aborted&&this.deps.tabs.byId(this.toolContext(run).getAgentTabId()??'')?.liveWc?.id===webContentsId);
-    return owners.length===1?this.fileOwner(owners[0]):null;
-  }
-
-  failDownload(scope: string) {
-    for (const run of this.runs.values()) {
-      if (this.fileOwner(run) === scope) {
-        run.controller.abort(new TaskInterruption('download_failed',
-          'Could not save the download. Check your download folder and available disk space, then try again.'));
-      }
-    }
+  /** Prefer the bound action, then a tab the task explicitly worked in. */
+  downloadOwner(contentsId: number): DownloadOwner | null {
+    const live = [...this.runs.values()].filter(run => !run.controller.signal.aborted && this.fileOwner(run));
+    const acting = live.filter(run => run.downloadTargets?.has(contentsId));
+    const owners = acting.length ? acting : live.filter(run => {
+      const tabId = run.downloadTabId ?? (run.followsUser ? null : run.tabId);
+      return tabId && this.deps.tabs.byId(tabId)?.liveWc?.id === contentsId;
+    });
+    if (owners.length !== 1) return null;
+    const [run] = owners;
+    const scope = this.fileOwner(run)!;
+    return {
+      scope,
+      fail: reason => {
+        if (this.runs.get(run.id) !== run || run.controller.signal.aborted) return;
+        const message = reason === 'save'
+          ? 'Could not save the download. Check your download folder and available disk space, then try again.'
+          : 'The download did not finish. Check your connection and download folder, then try again.';
+        run.controller.abort(new TaskInterruption('download_failed', message));
+      },
+    };
   }
 
   private startRun(id: string, kind: Run['kind']): Run {
@@ -536,10 +548,22 @@ export class Agent {
     // turn open after Stop. This is intentionally enforced at the host
     // boundary instead of relying on every tool to implement cancellation.
     const contents = tab?.liveWc;
-    const action = () => tool.handler(input, this.toolContext(run, binding));
+    const mayDownload = tool.name === 'tab_open' || (tool.name.startsWith('browser_') && tool.risk !== 'safe');
+    const action = () => tool.handler(input, this.toolContext(run, binding, mayDownload));
+    const contentsId = contents && mayDownload && this.fileOwner(run) ? contents.id : null;
+    if (contentsId !== null) {
+      const targets = run.downloadTargets ??= new Map();
+      targets.set(contentsId, (targets.get(contentsId) ?? 0) + 1);
+    }
     const raw = await stopWaiting(run.controller.signal, () =>
       contents ? withResponsivePage(contents, action, run.controller.signal) : action(),
-    );
+    ).finally(() => {
+      if (contentsId === null) return;
+      const targets = run.downloadTargets!;
+      const remaining = targets.get(contentsId)! - 1;
+      if (remaining) targets.set(contentsId, remaining);
+      else targets.delete(contentsId);
+    });
     if(run.kind==='chat'&&tool.risk!=='safe'&&tool.source==='local-files')run.recordingIssue='Tasks that change local files cannot yet be saved as browser-only workflows.';
     if(run.kind==='chat'&&tool.risk!=='safe'&&tool.source!=='local-files'){
       const record:RecordedAction={tool:tool.name,input:structuredClone(input),target:descriptor?{role:descriptor.role,name:descriptor.name,origin:descriptor.origin,placeholder:descriptor.placeholder,cssHint:descriptor.cssHint}:undefined,beforeUrl,afterUrl:tab?.url??beforeUrl};
@@ -574,7 +598,7 @@ export class Agent {
     return { tabId: chosen, url: tab ? tab.wc.getURL() : null };
   }
 
-  private toolContext(run: Run, binding?: TargetBinding): ToolContext {
+  private toolContext(run: Run, binding?: TargetBinding, mayDownload = false): ToolContext {
     return {
       tabs: this.deps.tabs,
       history: this.deps.history,
@@ -604,6 +628,7 @@ export class Agent {
       },
       setAgentTabId: (id) => {
         run.tabId = id;
+        if (mayDownload) run.downloadTabId = id ?? undefined;
         // Deliberately no activation here. Bringing the user along is the job
         // of the tool that knows whether that was asked for — `tab_open`
         // honours `background`, `tab_focus` always focuses — and doing it in

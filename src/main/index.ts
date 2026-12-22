@@ -334,8 +334,7 @@ async function boot() {
 
   const dataWorkspace=new DataWorkspace(userDataPath,files,agent,win.tabs,sessions,settings,providers as Map<string,Provider>,batch=>win.send(CH.batchChanged,batch),datasets);
 
-  bindOwnedDownloads(downloads, files, id => agent.downloadScope(id), scope => !!sessions.load(scope),
-    scope => agent.failDownload(scope));
+  bindOwnedDownloads(downloads, files, id => agent.downloadOwner(id), scope => !!sessions.load(scope));
 
   bridgeCall = (name, args, clientId) => agent.runToolForExternalAgent(name, args, clientId);
   await bridge.start().catch((err: unknown) => {

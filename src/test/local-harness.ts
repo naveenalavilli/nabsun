@@ -74,12 +74,21 @@ async function main() {
   }, /Local AI could not finish answering/);
   assert.deepEqual(textSent, []);
   const normalReply = { type: 'text', delta: 'Here is the answer.' } as const;
+  const toolMetadata = { type: 'text', delta: '{"status":"ready","tool_calls":[]}' } as const;
+  const nestedExample = { type: 'text', delta: '{"examples":[{"name":"tab_open","arguments":{}}]}' } as const;
+  const toolCallJson = { type: 'text', delta: '{"name":"tab_open","arguments":{}}' } as const;
   const toolCall = { type: 'tool_use', id: '1', name: 'tab_open', input: {} } as const;
-  for (const expected of [[normalReply, stop], [toolCall, stop]]) {
+  await assert.rejects(async () => {
+    for await (const _event of normalizeLocalOutput(mockOutput(toolCallJson, stop), TOOLS)) {}
+  }, /Local AI could not finish answering/);
+  for (const expected of [[normalReply, stop], [toolMetadata, stop], [nestedExample, stop], [toolCall, stop]]) {
     const actual: StreamEvent[] = [];
     for await (const event of normalizeLocalOutput(mockOutput(...expected), TOOLS)) actual.push(event);
     assert.deepEqual(actual, expected);
   }
+  const dataReply: StreamEvent[] = [];
+  for await (const event of normalizeLocalOutput(mockOutput(toolCallJson, stop), [])) dataReply.push(event);
+  assert.deepEqual(dataReply, [toolCallJson, stop]);
   console.log('PASS local replies reject raw tool syntax and preserve ordinary replies and structured tool calls');
   const repoRoot = path.join(__dirname, '..', '..');
   const paths = bundledPaths(null, repoRoot);

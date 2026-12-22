@@ -1,4 +1,4 @@
-import type { DownloadManager } from './downloads';
+import type { DownloadManager, DownloadOwner } from './downloads';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
@@ -307,9 +307,8 @@ export class FileStore {
 export function bindOwnedDownloads(
   downloads: DownloadManager,
   files: FileStore,
-  claim: (contentsId: number) => string | null,
+  claim: (contentsId: number) => DownloadOwner | null,
   scopeExists: (scope: string) => boolean = () => true,
-  notifySaveFailure?: (scope: string) => void,
 ) {
   const pending = new Map<string, string>();
   const unbindOwner = downloads.bindOwnerResolver(claim);
@@ -341,16 +340,11 @@ export function bindOwnedDownloads(
   downloads.on('created', created);
   downloads.on('completed', completed);
   downloads.on('finished', finished);
-  const saveFailed = (scope: string) => {
-    if (scopeExists(scope)) notifySaveFailure?.(scope);
-  };
-  downloads.on('save-failed', saveFailed);
   return () => {
     unbindOwner();
     downloads.off('created', created);
     downloads.off('completed', completed);
     downloads.off('finished', finished);
-    downloads.off('save-failed', saveFailed);
     for (const id of pending.keys()) files.noteDownload(id, null);
     pending.clear();
   };
