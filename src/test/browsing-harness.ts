@@ -1676,7 +1676,7 @@ app.whenReady().then(async () => {
     check('Windows default browser detection requires this executable for both protocols',
       await isWindowsDefaultBrowser(async () => ({ path: 'c:/apps/nabsun/NABSUN.exe' }), windowsExecutable) &&
       !await isWindowsDefaultBrowser(async url =>
-        ({ path: url === 'http://' ? windowsExecutable : 'C:\\Other\\Nabsun.exe' }), windowsExecutable) &&
+        ({ path: new URL(url).protocol === 'http:' ? windowsExecutable : 'C:\\Other\\Nabsun.exe' }), windowsExecutable) &&
       !await isWindowsDefaultBrowser(async () => { throw Error('Association unavailable'); }, windowsExecutable));
     const csvFile = path.join(tmp, 'password-export.csv');
     await writePasswordCsv(csvFile, 'First export');

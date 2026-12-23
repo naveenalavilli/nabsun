@@ -10,7 +10,7 @@ export async function isWindowsDefaultBrowser(
 ): Promise<boolean> {
   const expected = path.win32.normalize(executable).toLowerCase();
   try {
-    const handlers = await Promise.all([getHandler('http://'), getHandler('https://')]);
+    const handlers = await Promise.all([getHandler('http://example.test/'), getHandler('https://example.test/')]);
     return handlers.every(handler => path.win32.normalize(handler.path).toLowerCase() === expected);
   } catch {
     return false;
