@@ -935,7 +935,10 @@ legend { padding: 0 6px; color: var(--text-dim); font-size: 11px; text-transform
 .session-actions form { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 0; }
 .session-actions [role="status"]:empty { display: none; }
 .saved-prompts-body { overflow: auto; padding: 12px; }
-#saved-prompt-form, #saved-prompt-form label { display: grid; gap: 8px; }
+#saved-prompt-form, #saved-prompt-form label, .saved-prompt-edit form, .saved-prompt-edit label { display: grid; gap: 8px; }
+.saved-prompt-edit summary { cursor: pointer; }
+.saved-prompt-edit form { margin-block-start: 8px; }
+.saved-prompt-edit [role="status"]:empty { display: none; }
 #saved-prompt-list p { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* -------------------------------------------------------------- downloads */

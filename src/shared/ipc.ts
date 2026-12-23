@@ -448,7 +448,7 @@ export interface ShellApi {
   };
   savedPrompts: {
     list(): Promise<import('./types').SavedPrompt[]>;
-    save(name: string, text: string): Promise<void>;
+    save(name: string, text: string, id?: string): Promise<void>;
     remove(id: string): Promise<void>;
   };
 

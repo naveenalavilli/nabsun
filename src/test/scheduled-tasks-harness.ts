@@ -184,6 +184,35 @@ async function main() {
   calendar.remove(weekly.id);
   console.log('PASS weekly and weekday schedules preserve local time and only alert for opted-in scheduled results');
 
+  const originalTimezone = process.env.TZ;
+  process.env.TZ = 'America/Chicago';
+  try {
+    const hour = 60 * 60_000;
+    for (const season of [
+      { friday: new Date(2026, 2, 6, 9), monday: new Date(2026, 2, 9, 9), nextFriday: new Date(2026, 2, 13, 9), shift: -1 },
+      { friday: new Date(2026, 9, 30, 9), monday: new Date(2026, 10, 2, 9), nextFriday: new Date(2026, 10, 6, 9), shift: 1 },
+    ]) {
+      now = +season.friday - hour;
+      const clock = new ScheduledTasks({ ...deps, run: async () => ({ text: 'Done', notify: false }) });
+      clock.save({ ...input('Weekly across DST', 'weekly'), firstAt: +season.friday });
+      clock.save({ ...input('Weekdays across DST', 'weekdays'), firstAt: +season.friday });
+      now = +season.friday;
+      await clock.tick();
+      await clock.tick();
+      const [weekdays, everyWeek] = clock.list();
+      assert.equal(weekdays.nextAt, +season.monday);
+      assert.equal(everyWeek.nextAt, +season.nextFriday);
+      assert.equal(+season.monday - +season.friday, (72 + season.shift) * hour);
+      assert.equal(+season.nextFriday - +season.friday, (168 + season.shift) * hour);
+      clock.remove(weekdays.id);
+      clock.remove(everyWeek.id);
+    }
+  } finally {
+    if (originalTimezone === undefined) delete process.env.TZ;
+    else process.env.TZ = originalTimezone;
+  }
+  console.log('PASS weekly and weekday tasks retain their 9:00 start across both daylight-saving transitions');
+
   const batch = new ScheduledTasks({ ...deps, run: async () => { throw Error('Unexpected replay'); } });
   for (let index = 0; index < 50; index++) batch.save(input(`Missed ${index}`, 'daily'));
   assert.throws(() => batch.save(input('Too many')), /Remove a scheduled task/);

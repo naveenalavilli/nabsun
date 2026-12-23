@@ -154,7 +154,7 @@ const api: ShellApi = {
   },
   savedPrompts: {
     list: () => ipcRenderer.invoke(CH.savedPromptList),
-    save: (name, text) => ipcRenderer.invoke(CH.savedPromptSave, name, text),
+    save: (name, text, id) => ipcRenderer.invoke(CH.savedPromptSave, name, text, id),
     remove: id => ipcRenderer.invoke(CH.savedPromptRemove, id),
   },
 

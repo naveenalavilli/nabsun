@@ -625,8 +625,35 @@ async function renderSavedPrompts() {
         }
       });
       const actions = Object.assign(document.createElement('div'), { className: 'saved-workspace-actions' });
+      const edit = document.createElement('details');
+      edit.className = 'saved-prompt-edit';
+      edit.innerHTML = '<summary></summary><form><label>Name<input name="name" maxlength="80" required></label>' +
+        '<label>Prompt<textarea name="text" rows="4" maxlength="4000" required></textarea></label>' +
+        '<button type="submit" class="primary">Save prompt</button><p class="hint" role="status"></p></form>';
+      edit.querySelector('summary')!.textContent = t('Edit');
+      const editForm = edit.querySelector('form')!;
+      editForm.querySelector<HTMLInputElement>('input[name="name"]')!.value = prompt.name;
+      editForm.querySelector<HTMLTextAreaElement>('textarea[name="text"]')!.value = prompt.text;
+      editForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        const fields = new FormData(editForm);
+        const save = editForm.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+        const feedback = editForm.querySelector<HTMLElement>('[role="status"]')!;
+        save.disabled = true;
+        feedback.textContent = '';
+        try {
+          await window.nabsun.savedPrompts.save(String(fields.get('name') ?? ''), String(fields.get('text') ?? ''), prompt.id);
+          status.textContent = 'Prompt saved.';
+          await renderSavedPrompts();
+          $('#saved-prompt-status').focus();
+        } catch {
+          feedback.textContent = 'Could not save the prompt. Check its name and text and try again.';
+        } finally {
+          save.disabled = false;
+        }
+      });
       actions.append(use, remove);
-      item.append(name, preview, actions);
+      item.append(name, preview, actions, edit);
       list.append(item);
     }
   } catch {

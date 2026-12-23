@@ -569,11 +569,18 @@ export function registerIpc(deps: IpcDeps): void {
       prompt && typeof prompt.id === 'string' && typeof prompt.name === 'string' && typeof prompt.text === 'string') : [];
   };
   ipcMain.handle(CH.savedPromptList, listPrompts);
-  ipcMain.handle(CH.savedPromptSave, (_e, label: unknown, draft: unknown) => {
+  ipcMain.handle(CH.savedPromptSave, (_e, label: unknown, draft: unknown, id?: unknown) => {
     const name = typeof label === 'string' ? label.trim() : '';
     const text = typeof draft === 'string' ? draft.trim() : '';
     if (!name || name.length > 80 || !text || text.length > 4000) throw Error('Enter a name and a prompt.');
     const prompts = listPrompts();
+    if (id !== undefined) {
+      const index = prompts.findIndex(prompt => prompt.id === id);
+      if (index < 0) throw Error('This saved prompt no longer exists.');
+      prompts[index] = { id: prompts[index].id, name, text };
+      savedPrompts.commit({ prompts });
+      return;
+    }
     if (prompts.length >= 100) throw Error('Remove a saved prompt before adding another.');
     savedPrompts.commit({ prompts: [{ id: randomUUID(), name, text }, ...prompts] });
   });
