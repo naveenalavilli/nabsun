@@ -928,7 +928,10 @@ legend { padding: 0 6px; color: var(--text-dim); font-size: 11px; text-transform
   padding: 3px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left;
 }
 .session-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 4px; }
-.session-open .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.session-open-text { flex: 1; min-width: 0; }
+.session-open .t, .session-match { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-open .t { font-size: 12.5px; }
+.session-match { margin-top: 3px; font-size: 11px; }
 .session-search { display: grid; gap: 4px; padding: 0 0 15px; font-size: 12px; }
 .session-search input, .session-rename-input { width: 100%; min-width: 0; }
 .session-actions { flex-basis: 100%; margin-inline-start: 24px; font-size: 12px; }

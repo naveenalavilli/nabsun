@@ -57,7 +57,11 @@ export function applyInterfaceLanguage(next: InterfaceLanguage): void {
     const region = document.getElementById(id);
     if (region) region.dir = next === 'ar' ? 'rtl' : 'ltr';
   }
-  for (const selector of ['#sidebar-toggle', '#new-tab-address', '.assistant-titlebar', '.assistant-startup', '#composer', '#workspace-close', '.chat-welcome', '[data-chat-role]']) {
+  for (const selector of [
+    '#sidebar-toggle', '#new-tab-address', '.assistant-titlebar', '.assistant-startup', '#composer', '#workspace-close', '.chat-welcome', '[data-chat-role]',
+    '#saved-prompts-btn', '#view-saved-prompts .view-head', '#saved-prompt-form', '#saved-prompt-list .saved-workspace-actions', '#saved-prompt-list .saved-prompt-edit',
+    '.session-search',
+  ]) {
     for (const region of document.querySelectorAll<HTMLElement>(selector)) translateUI(region);
   }
 }

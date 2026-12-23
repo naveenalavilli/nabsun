@@ -16,7 +16,7 @@ import { applyPermissionPolicy, applyTrackerBlocking } from './security';
 import { isPrivateWebUrl, TabManager } from './tabs';
 import { isTrustedUiSender, lockUiNavigation } from './uiSecurity';
 
-const privateSessions = new Set<Session>();
+const privateSessions = new Map<Session, TabManager>();
 let networkQueue: Promise<unknown> = Promise.resolve();
 
 export function withBrowserNetworkLock<T>(operation: () => Promise<T>): Promise<T> {
@@ -26,13 +26,17 @@ export function withBrowserNetworkLock<T>(operation: () => Promise<T>): Promise<
 }
 
 export async function applyPrivateBrowserNetwork(config: NonNullable<Settings['browserNetwork']>) {
-  const results = await Promise.allSettled([...privateSessions].map(async target => {
+  const results = await Promise.allSettled([...privateSessions.keys()].map(async target => {
     await applyBrowserNetwork(target, { ...config, integratedDomains: '' });
     await target.clearAuthCache();
   }));
   if (results.some(result => result.status === 'rejected')) {
     throw new Error('Could not update the network settings for all private windows.');
   }
+}
+
+export function applyPrivatePageZoom(percent: Settings['defaultPageZoom']) {
+  for (const tabs of privateSessions.values()) tabs.setDefaultPageZoom(percent);
 }
 
 export function openPrivateWindow(getSettings: () => Settings, owner?: BaseWindow, getRegularMenu?: () => Menu | undefined,
@@ -87,9 +91,10 @@ async function createPrivateWindow(getSettings: () => Settings, owner: BaseWindo
   window.contentView.addChildView(shell);
   const tabs = new TabManager({
     window, partition, privateBrowsing: true, privacySettings: getPrivacy, homepage: 'about:blank', onFindResult: () => {},
+    defaultPageZoom: getSettings().defaultPageZoom,
     preloadPath: path.join(__dirname, '..', 'preload', 'httpsError.js'),
   });
-  privateSessions.add(privateSession);
+  privateSessions.set(privateSession, tabs);
   const removeLogin = new NetworkAuth(privateSession, undefined, false).installLogin();
   const closeWithOwner = () => { if (!window.isDestroyed()) window.destroy(); };
   owner?.once('closed', closeWithOwner);

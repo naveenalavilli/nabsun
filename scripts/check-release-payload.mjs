@@ -96,6 +96,15 @@ if (resources) {
   }
   const copilotTarget = `${process.platform}-${process.arch}`;
   const archive = path.join(resources, 'app.asar');
+  const profileWorker = 'dist/main/browser-profile-worker.js';
+  try {
+    if (!asar.statFile(archive, profileWorker).unpacked ||
+        fs.statSync(path.join(resources, 'app.asar.unpacked', profileWorker)).size === 0) {
+      problems.push('browser profile import worker must be unpacked');
+    }
+  } catch {
+    problems.push('missing browser profile import worker');
+  }
   for (const pkg of [
     '@microsoft/copilot-sdk', `@microsoft/copilot-sdk-${copilotTarget}`,
     'koffi', `@koromix/koffi-${copilotTarget}`, 'lossless-json', 'vscode-jsonrpc', 'zod',

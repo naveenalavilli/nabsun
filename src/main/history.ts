@@ -130,17 +130,46 @@ export class HistoryStore {
     return bm;
   }
 
-  importBookmarks(entries: { url: string; title: string }[]): number {
+  importBookmarks(entries: { url: string; title: string; folder?: string }[]): number {
     const existing = this.bookmarks();
     const urls = new Set(existing.map(entry => URL.parse(entry.url)?.href ?? entry.url));
     const imported: Bookmark[] = [];
     for (const entry of entries) {
       if (urls.has(entry.url)) continue;
       urls.add(entry.url);
-      imported.push({ ...entry, id: randomUUID(), createdAt: Date.now(), folder: 'Imported bookmarks', onBar: false });
+      imported.push({ ...entry, id: randomUUID(), createdAt: Date.now(),
+        folder: entry.folder ? `Imported bookmarks / ${entry.folder}` : 'Imported bookmarks', onBar: false });
     }
     if (imported.length) this.bookmarksStore.commit({ bookmarks: [...existing, ...imported] });
     return imported.length;
+  }
+
+  importVisits(visits: Omit<HistoryEntry, 'id'>[]): number {
+    if (!visits.length) return 0;
+    const prior = this.history.get();
+    const entries = new Map(prior.entries.map(entry => [entry.id, entry]));
+    const idsByUrl = new Map(prior.entries.map(entry => [URL.parse(entry.url)?.href ?? entry.url, entry.id]));
+    const changed = new Set<number>();
+    let nextId = prior.nextId;
+    for (const visit of visits) {
+      const id = idsByUrl.get(visit.url);
+      const current = id === undefined ? undefined : entries.get(id);
+      if (current && current.visitedAt >= visit.visitedAt && current.visitCount >= visit.visitCount) continue;
+      const merged = current ? {
+        ...current, title: visit.visitedAt > current.visitedAt ? visit.title : current.title,
+        visitedAt: Math.max(current.visitedAt, visit.visitedAt), visitCount: Math.max(current.visitCount, visit.visitCount),
+      } : { ...visit, id: nextId++ };
+      entries.set(merged.id, merged);
+      idsByUrl.set(visit.url, merged.id);
+      changed.add(merged.id);
+    }
+    if (!changed.size) return 0;
+    const retained = [...entries.values()].sort((a, b) => a.visitedAt - b.visitedAt).slice(-MAX_ENTRIES);
+    const count = retained.filter(entry => changed.has(entry.id)).length;
+    if (!count) return 0;
+    this.history.commit({ entries: retained, nextId });
+    this.index = new Map(retained.map(entry => [entry.url, entry]));
+    return count;
   }
 
   updateBookmark(id: string, patch: Partial<Pick<Bookmark, 'title' | 'url' | 'folder' | 'onBar'>>) {

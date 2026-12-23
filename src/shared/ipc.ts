@@ -262,6 +262,8 @@ export const CH = {
   bookmarkList: 'bookmark:list',
   bookmarkAdd: 'bookmark:add',
   bookmarkImport: 'bookmark:import',
+  browserImportProfiles: 'browser-import:profiles',
+  browserImport: 'browser-import:run',
   bookmarkExport: 'bookmark:export',
   bookmarkRemove: 'bookmark:remove',
   bookmarkUpdate: 'bookmark:update',
@@ -439,7 +441,7 @@ export interface ShellApi {
   };
 
   sessions: {
-    list(): Promise<{ id: string; title: string; updatedAt: number }[]>;
+    list(query?: string): Promise<import('./types').ChatHistoryItem[]>;
     load(id: string): Promise<ChatSession | null>;
     create(): Promise<ChatSession>;
     remove(id: string): Promise<void>;
@@ -571,6 +573,8 @@ export interface ShellApi {
     historyClear(): Promise<void>;
     bookmarks(): Promise<Bookmark[]>;
     importBookmarks(): Promise<number | null>;
+    browserImportProfiles(): Promise<import('./browserImport').BrowserImportProfile[]>;
+    importBrowserProfile(id: string | null, categories: import('./browserImport').BrowserImportCategory[]): Promise<import('./browserImport').BrowserImportResult | null>;
     exportBookmarks(): Promise<boolean>;
     addBookmark(url: string, title: string): Promise<Bookmark>;
     removeBookmark(id: string): Promise<void>;

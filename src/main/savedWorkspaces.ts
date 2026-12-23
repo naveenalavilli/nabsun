@@ -59,6 +59,27 @@ export class SavedWorkspaces {
     this.store.commit({ entries: this.list().map(item => item.id === entry.id ? { ...item, name } : item) });
   }
 
+  importTabs(name: string, pages: SavedWorkspace['pages']): { count: number; limited: boolean } {
+    const entries = this.list();
+    const added: SavedWorkspace[] = [];
+    let count = 0;
+    let limited = false;
+    for (let start = 0; start < pages.length; start += maxTabs) {
+      const chunk = pages.slice(start, start + maxTabs);
+      const label = pages.length > maxTabs ? `${name.slice(0, 72)} ${start / maxTabs + 1}` : name.slice(0, 80);
+      const urls = JSON.stringify(chunk.map(page => page.url));
+      if (entries.some(entry => entry.name === label && JSON.stringify(entry.pages.map(page => page.url)) === urls)) continue;
+      if (entries.length + added.length >= maxWorkspaces) {
+        limited = true;
+        break;
+      }
+      added.push({ id: randomUUID(), name: label, pages: chunk, activeIndex: 0 });
+      count += chunk.length;
+    }
+    if (added.length) this.store.commit({ entries: [...added, ...entries] });
+    return { count, limited };
+  }
+
   remove(id: unknown): void {
     const entry = this.get(id);
     this.store.commit({ entries: this.list().filter(item => item.id !== entry.id) });

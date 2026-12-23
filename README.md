@@ -110,6 +110,13 @@ or turn on **Ask where to save each file**. Assistant and scheduled-task
 downloads save automatically. If the selected folder is unavailable, they use
 the system Downloads folder.
 
+In **Settings → Browsing & data → Import from another browser**, select a detected
+Chrome, Edge, or Firefox profile or choose its folder. Pick which data to bring
+over. Quit the other browser before importing open tabs. Supported web tabs are
+saved under **Saved workspaces**. Passwords can be imported separately from CSV.
+In **Settings → Appearance**, set **Default page
+zoom**. Reset an individual page with **Ctrl/Cmd + 0** to return to that setting.
+
 Browsing settings also include DuckDuckGo and custom HTTPS search URLs, which
 use `{query}` for the search term. **Use HTTPS-only mode** upgrades public
 website addresses to HTTPS while allowing HTTP on localhost and private IP
@@ -126,6 +133,8 @@ detached window to hide the assistant; reopening preserves your chat and draft.
 With the assistant focused, use **Ctrl/Cmd + Plus, Minus, or 0** to zoom or
 reset it. You can also use modified scrolling or pinch on a supported device.
 The assistant’s zoom level is saved independently of website zoom.
+In **Chats**, search by chat name or by text in a saved message. Matching messages
+show an excerpt, and the search runs on your device.
 **Stop** cancels active assistant work and browser tool calls, including CLI subprocesses.
 Interactive Codex/Claude CLI chats have a 30-minute default time limit and a
 100-action limit for Nabsun tools; workflows can have shorter explicit budgets.

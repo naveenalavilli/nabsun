@@ -14,6 +14,8 @@ import path from 'node:path';
 import { BaseWindow, BrowserWindow, WebContentsView, app, dialog, ipcMain, protocol, session } from 'electron';
 import { DownloadManager } from '../main/downloads';
 import { exportBookmarkHtml, parseBookmarkExport } from '../main/bookmarkImport';
+import { readImportProfile } from '../main/browserImport';
+import { chromiumImportFixture, firefoxImportFixture } from './browserImportFixtures';
 import { SavedWorkspaces } from '../main/savedWorkspaces';
 import { ChromeExtensionManager } from '../main/integrations/extensions';
 import { HistoryStore, searchTemplateFor } from '../main/history';
@@ -22,7 +24,7 @@ import { handleCommand, suggestedFileName, type IpcDeps } from '../main/ipc';
 import { PasswordStore } from '../main/passwords';
 import { generatePassword, parsePasswordCsv, passwordCsv, passwordWasExposed, writePasswordCsv } from '../main/passwordTools';
 import { isWindowsDefaultBrowser } from '../main/windowsBrowserAssociation';
-import { applyPrivateBrowserNetwork, openPrivateWindow } from '../main/privateWindow';
+import { applyPrivateBrowserNetwork, applyPrivatePageZoom, openPrivateWindow } from '../main/privateWindow';
 import { defaultNetwork } from '../main/browserNetwork';
 import { MIGRATION_MARKER, migrateProfile, rewriteInternalUrl } from '../main/rebrand';
 import { shouldBlockRequest } from '../main/blockedHosts';
@@ -193,6 +195,71 @@ app.whenReady().then(async () => {
   tabs.setBounds({ x: 0, y: 0, width: 1200, height: 800 });
 
   try {
+    const visitedAt = Date.now() - 60_000;
+    const chromiumProfile = path.join(tmp, 'chromium-profile');
+    const sourceDb = chromiumImportFixture(chromiumProfile, visitedAt);
+    try {
+      const imported = await readImportProfile(chromiumProfile, ['bookmarks', 'history', 'tabs']);
+      check('direct Chromium profile import reads a live WAL, bookmark folders, and current open tabs',
+        !imported.failed.length && imported.bookmarks[0]?.title === 'Été' && imported.bookmarks.length === 2 &&
+        imported.bookmarks[1].url === 'https://synced-bookmark.example/' &&
+        imported.bookmarks[0].folder === 'Favorites' && imported.history.length === 1 &&
+        imported.history[0].visitedAt === visitedAt && imported.tabs.length === 1 && imported.tabs[0].title === 'Active tab');
+      check('profile import merges the original visit time and count without duplicating visits',
+        history.importVisits(imported.history) === 1 && history.importVisits(imported.history) === 0 &&
+        history.search('visited.example')[0]?.visitCount === 3);
+      history.record('https://legacy-history.example', 'Existing visit');
+      history.record('https://legacy-history.example/', 'Existing normalized visit');
+      history.importVisits([{ url: 'https://unrelated-import.example/', title: 'Another import', visitedAt, visitCount: 1 }]);
+      check('importing history preserves existing entries with distinct recorded addresses', history.search('legacy-history.example').length === 2);
+      const workspaces = new SavedWorkspaces();
+      check('imported tabs are saved once without opening websites', workspaces.importTabs('Imported profile fixture', imported.tabs).count === 1 &&
+        workspaces.importTabs('Imported profile fixture', imported.tabs).count === 0 && tabs.states.length === 0);
+      workspaces.remove(workspaces.list()[0].id);
+      history.removeEntry(history.search('visited.example')[0].id);
+      const file = path.join(chromiumProfile, 'Sessions', 'Session_1234');
+      const bytes = fs.readFileSync(file);
+      bytes.writeUInt32LE(5, 4);
+      fs.writeFileSync(file, bytes);
+      const protectedSession = await readImportProfile(chromiumProfile, ['tabs']);
+      check('encrypted tab sessions remain unavailable without affecting other categories',
+        protectedSession.tabs.length === 0 && protectedSession.unavailable.includes('tabs'));
+      fs.writeFileSync(path.join(chromiumProfile, 'AccountBookmarks'), '{invalid');
+      const partialBookmarks = await readImportProfile(chromiumProfile, ['bookmarks']);
+      check('valid local bookmarks survive a damaged account bookmark file',
+        partialBookmarks.bookmarks.length === 1 && partialBookmarks.failed.includes('bookmarks'));
+    } finally {
+      sourceDb.close();
+    }
+    const firefoxProfile = path.join(tmp, 'firefox-profile');
+    firefoxImportFixture(firefoxProfile, visitedAt);
+    const firefoxImport = await readImportProfile(firefoxProfile, ['bookmarks', 'history', 'tabs']);
+    check('direct Firefox import reads Places and the active tab entries and excludes private windows',
+      !firefoxImport.failed.length && firefoxImport.bookmarks[0]?.folder === 'Travel' && firefoxImport.history[0]?.visitedAt === visitedAt &&
+      firefoxImport.tabs.length === 1 && firefoxImport.tabs[0]?.url === 'https://firefox-tab.example/');
+
+    const zoomed = tabs.create(origin);
+    await until(() => zoomed.wc.getURL() === origin + '/' && !zoomed.wc.isLoading());
+    tabs.setDefaultPageZoom(125);
+    const zoomIs = (factor: number, tab = zoomed) => Math.abs(tab.wc.getZoomFactor() - factor) < 0.01;
+    check('default zoom updates open tabs and a manual adjustment takes priority', zoomIs(1.25));
+    tabs.zoom(zoomed.id, 'in');
+    const manual = zoomed.wc.getZoomFactor();
+    tabs.setDefaultPageZoom(150);
+    await zoomed.wc.loadURL(origin + '/page2');
+    const manualStayed = zoomIs(manual) && manual > 1.25;
+    tabs.zoom(zoomed.id, 'reset');
+    const resetToDefault = zoomIs(1.5);
+    const another = tabs.create(origin);
+    await until(() => another.wc.getURL() === origin + '/' && !another.wc.isLoading());
+    check('zoom reset returns to the preference and new tabs use it independently', manualStayed && resetToDefault && zoomIs(1.5, another));
+    await another.wc.loadURL('nabsun://home');
+    check('default page zoom leaves built-in pages at normal size', zoomIs(1, another));
+    tabs.close(another.id);
+    tabs.close(zoomed.id);
+    tabs.setDefaultPageZoom(100);
+    history.clear();
+
     const imports = parseBookmarkExport('<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><DT><A HREF="https://example.com/?a=1&amp;b=2">Example &amp; more</A><DT><A HREF="file:///example.html">Local file</A></DL>');
     check('HTML bookmark import decodes entities and skips local files',
       imports.length === 1 && imports[0].title === 'Example & more' && imports[0].url === 'https://example.com/?a=1&b=2');
@@ -403,6 +470,7 @@ app.whenReady().then(async () => {
     tabs.close(regularPrivacyTab.id);
     privacySettings.save({ hideCookieNotices: true, blockFingerprinting: true });
     const privateSettings = new SettingsStore();
+    privateSettings.save({ defaultPageZoom: 125 });
     const privateWindow = await openPrivateWindow(() => privateSettings.get());
     if (!privateWindow) throw new Error('Private window closed during startup');
     const { tabs: privateTabs, privateSession, window: privateHost } = privateWindow;
@@ -410,6 +478,16 @@ app.whenReady().then(async () => {
     try {
       await ses.cookies.set({ url: origin, name: 'regular', value: 'yes' });
       const privateTab = privateTabs.active!;
+      await until(() => !privateTab.wc.isLoading());
+      await privateTab.wc.loadURL(origin);
+      const zoomOnOpen = await until(() => zoomIs(1.25, privateTab), 2000);
+      const initialFactor = privateTab.wc.getZoomFactor();
+      applyPrivatePageZoom(150);
+      const zoomAfterChange = await until(() => zoomIs(1.5, privateTab), 2000);
+      check('private pages inherit the default and receive changes while open', zoomOnOpen && zoomAfterChange,
+        `after navigation ${initialFactor}, after Settings change ${privateTab.wc.getZoomFactor()}`);
+      applyPrivatePageZoom(100);
+      privateSettings.save({ defaultPageZoom: 100 });
       const privateChrome = privateHost.contentView.children[0] as WebContentsView;
       privateSettings.save({ httpsOnly: true });
       server.on('connect', rejectTunnel);

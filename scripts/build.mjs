@@ -53,6 +53,7 @@ const configs = [
   nodeBundle('src/test/office-harness.ts', `${out}/test/office-harness.js`),
   nodeBundle('src/main/officeWorker.ts', `${out}/main/office-worker.js`),
   nodeBundle('src/main/fileParser.ts', `${out}/main/file-parser.js`),
+  nodeBundle('src/main/browserProfileWorker.ts', `${out}/main/browser-profile-worker.js`),
   nodeBundle('src/main/integrations/pluginWorker.ts', `${out}/main/plugin-worker.js`),
   nodeBundle('src/main/index.ts', `${out}/main/index.js`),
   nodeBundle('src/preload/shell.ts', `${out}/preload/shell.js`),

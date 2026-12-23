@@ -59,6 +59,7 @@ asarUnpack:
   - dist/main/plugin-worker.js
   - dist/bin/**
   - dist/main/file-parser.js
+  - dist/main/browser-profile-worker.js
   - dist/pdf/**
 
 # Electron ships its own copies of these; dropping them saves ~40 MB.

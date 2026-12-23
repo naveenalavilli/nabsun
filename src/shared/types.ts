@@ -139,6 +139,13 @@ export interface ChatSession {
   messages: ChatMessage[];
 }
 
+export interface ChatHistoryItem {
+  id: string;
+  title: string;
+  updatedAt: number;
+  snippet?: string;
+}
+
 /* ---------------------------------------------------------------- agent --- */
 
 export type RiskLevel = 'safe' | 'write' | 'dangerous';
@@ -302,6 +309,7 @@ export interface Settings {
   searchEngine: import('./searchEngines').SearchEngine;
   customSearchUrl: string;
   startupBehavior: 'restore' | 'new-tab';
+  defaultPageZoom: import('./pageZoom').PageZoom;
   downloadDirectory: string;
   askDownloadLocation: boolean;
   interfaceLanguage: import('./interfaceLanguage').InterfaceLanguage;

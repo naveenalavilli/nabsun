@@ -11,6 +11,13 @@ are marked accordingly, and their behavior may differ from the current product.
 
 ## Unreleased
 
+## 1.0.17-rc.3 - Release candidate
+
+- Import bookmarks and browsing history from Chrome, Edge, or Firefox profiles and bring supported open tabs into Saved workspaces.
+- Set the default zoom for web pages in Appearance. Page zoom shortcuts still let you adjust individual tabs.
+- Search chat names and saved message text in Chats and see matching excerpts.
+- Use saved-prompt forms and feedback in all supported interface languages.
+
 ## 1.0.17-rc.2 - Release candidate
 
 - Try Nabsun on 64-bit Linux with a `.deb` installer or an AppImage. The Linux preview includes the engine for the optional Local AI download.

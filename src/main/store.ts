@@ -4,6 +4,7 @@ import path from 'node:path';
 import { isAssistantReplyLanguage, isInterfaceLanguage } from '../shared/interfaceLanguage';
 import type { ProviderId, Settings } from '../shared/types';
 import { isSearchEngine, validSearchTemplate } from '../shared/searchEngines';
+import { isPageZoom } from '../shared/pageZoom';
 
 /** Minimal JSON store with atomic writes and an in-memory cache. */
 export class JsonStore<T extends object> {
@@ -111,6 +112,7 @@ export const DEFAULT_SETTINGS: Settings = {
   searchEngine: 'google',
   customSearchUrl: '',
   startupBehavior: 'restore',
+  defaultPageZoom: 100,
   downloadDirectory: '',
   askDownloadLocation: false,
   // Light by default: a browser is mostly other people's pages, and most of the
@@ -188,6 +190,7 @@ export class SettingsStore {
         ? s.searchEngine : DEFAULT_SETTINGS.searchEngine,
       customSearchUrl,
       startupBehavior: s.startupBehavior === 'new-tab' ? 'new-tab' : 'restore',
+      defaultPageZoom: isPageZoom(s.defaultPageZoom) ? s.defaultPageZoom : 100,
       downloadDirectory: typeof s.downloadDirectory === 'string' && path.isAbsolute(s.downloadDirectory) ? s.downloadDirectory : '',
       askDownloadLocation: s.askDownloadLocation === true,
       models: { ...DEFAULT_SETTINGS.models, ...s.models },

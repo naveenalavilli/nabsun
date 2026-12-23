@@ -18,6 +18,7 @@ import { isDevToolsShortcut, PageDevTools } from './pageDevTools';
 import type { TabState } from '../shared/types';
 import type { InterfaceLanguage } from '../shared/interfaceLanguage';
 import type { HistoryStore } from './history';
+import type { PageZoom } from '../shared/pageZoom';
 
 /** Isolated world reserved for the agent bridge; page scripts cannot reach it. */
 const AGENT_WORLD_ID = 1729;
@@ -33,6 +34,7 @@ function loadBridgeSource(): string {
 }
 
 export class Tab {
+  manualZoomLevel?: number;
   readonly id = randomUUID();
   readonly view: WebContentsView;
   pinned = false;
@@ -193,6 +195,7 @@ export interface TabManagerOptions {
   privacySettings?: () => BrowserPrivacySettings & { httpsOnly?: boolean; interfaceLanguage?: InterfaceLanguage };
   getRegularMenu?: () => Menu | undefined;
   homepage: string;
+  defaultPageZoom?: PageZoom;
   onFindResult: (r: { activeMatch: number; matches: number }) => void;
 }
 
@@ -511,20 +514,38 @@ export class TabManager extends EventEmitter {
 
   private static readonly ZOOM_STEPS = [-3, -2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2, 2.5, 3, 4];
 
+  setDefaultPageZoom(percent: PageZoom) {
+    if (this.opts.defaultPageZoom === percent) return;
+    this.opts.defaultPageZoom = percent;
+    for (const tab of this.tabs) {
+      if (tab.manualZoomLevel === undefined && tab.liveWc) this.applyPageZoom(tab, tab.liveWc.getURL());
+    }
+  }
+
+  private applyPageZoom(tab: Tab, url: string) {
+    if (tab.manualZoomLevel !== undefined) {
+      tab.wc.setZoomLevel(tab.manualZoomLevel);
+    } else {
+      const percent = /^(?:https?|file|blob|data):/i.test(url) ? this.opts.defaultPageZoom ?? 100 : 100;
+      tab.wc.setZoomFactor(percent / 100);
+    }
+  }
+
   /** Chrome-like stepping, rather than free-running zoom levels. */
   zoom(id: string, direction: 'in' | 'out' | 'reset') {
     const tab = this.byId(id);
     if (!tab) return;
     if (direction === 'reset') {
-      tab.wc.setZoomLevel(0);
+      tab.manualZoomLevel = undefined;
     } else {
       const current = tab.wc.getZoomLevel();
       const steps = TabManager.ZOOM_STEPS;
       const nearest = steps.reduce((a, b) => (Math.abs(b - current) < Math.abs(a - current) ? b : a));
       const i = steps.indexOf(nearest);
       const next = steps[Math.max(0, Math.min(steps.length - 1, i + (direction === 'in' ? 1 : -1)))];
-      tab.wc.setZoomLevel(next);
+      tab.manualZoomLevel = next;
     }
+    this.applyPageZoom(tab, tab.wc.getURL());
     this.emitUpdate();
   }
 
@@ -611,7 +632,8 @@ export class TabManager extends EventEmitter {
         return;
       }
       const zoomModifier = process.platform === 'darwin' ? input.meta : input.control;
-      if (!this.contentVisible || this.activeId !== tab.id || input.type !== 'keyDown' || !zoomModifier || input.alt) return;
+      if (!(this.detached.has(tab.id) || (this.contentVisible && this.activeId === tab.id)) ||
+          input.type !== 'keyDown' || !zoomModifier || input.alt) return;
       const direction = input.key === '+' || input.key === '=' ? 'in' : input.key === '-' ? 'out' : input.key === '0' ? 'reset' : null;
       if (!direction) return;
       event.preventDefault();
@@ -674,6 +696,7 @@ export class TabManager extends EventEmitter {
       update();
     });
     wc.on('did-navigate', (_e, url) => {
+      this.applyPageZoom(tab, url);
       if (!isErrorDocument(url)) {
         if (failedHttpsUpgrade(wc, url)) clearHttpsUpgrade(wc);
         httpFallback = null;

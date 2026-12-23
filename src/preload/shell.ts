@@ -145,7 +145,7 @@ const api: ShellApi = {
   },
 
   sessions: {
-    list: () => ipcRenderer.invoke(CH.sessionList),
+    list: query => ipcRenderer.invoke(CH.sessionList, query),
     load: (id) => ipcRenderer.invoke(CH.sessionLoad, id),
     create: () => ipcRenderer.invoke(CH.sessionNew),
     remove: (id) => ipcRenderer.invoke(CH.sessionDelete, id),
@@ -260,6 +260,8 @@ const api: ShellApi = {
     historyClear: () => ipcRenderer.invoke(CH.historyClear),
     bookmarks: () => ipcRenderer.invoke(CH.bookmarkList),
     importBookmarks: () => ipcRenderer.invoke(CH.bookmarkImport),
+    browserImportProfiles: () => ipcRenderer.invoke(CH.browserImportProfiles),
+    importBrowserProfile: (id, categories) => ipcRenderer.invoke(CH.browserImport, id, categories),
     exportBookmarks: () => ipcRenderer.invoke(CH.bookmarkExport),
     addBookmark: (url, title) => ipcRenderer.invoke(CH.bookmarkAdd, url, title),
     removeBookmark: (id) => ipcRenderer.invoke(CH.bookmarkRemove, id),

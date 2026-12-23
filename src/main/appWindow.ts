@@ -193,6 +193,7 @@ export class AppWindow {
       privacySettings: () => settings.get(),
       getRegularMenu: () => this.browserMenu,
       homepage: config.homepage,
+      defaultPageZoom: config.defaultPageZoom,
       onFindResult: (r) => this.send(CH.findResult, r),
     });
 
@@ -654,6 +655,7 @@ export class AppWindow {
 
   applySettings(next: Settings) {
     if (this.disposed || this.window.isDestroyed()) return;
+    this.tabs.setDefaultPageZoom(next.defaultPageZoom);
     if (next.assistantDetached !== this.assistantDetached) this.setAssistantDetached(next.assistantDetached, false);
     if (!this.assistant.isDestroyed()) {
       const zoom = Number.isFinite(next.assistantZoom) ? Math.max(0.75, Math.min(2, next.assistantZoom)) : 1;

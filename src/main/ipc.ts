@@ -8,6 +8,7 @@ import type {Workflow} from '../shared/workflows';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isSearchEngine, validSearchTemplate } from '../shared/searchEngines';
+import { isPageZoom } from '../shared/pageZoom';
 import { AutomaticUpdates } from './automaticUpdates';
 import { generatePassword, parsePasswordCsv, passwordCsv, passwordWasExposed, writePasswordCsv, type LoginInput } from './passwordTools';
 import { isWindowsDefaultBrowser } from './windowsBrowserAssociation';
@@ -16,9 +17,11 @@ import { app, dialog, Menu, Notification, screen, session, shell } from 'electro
 import { pathToFileURL } from 'node:url';
 import { uiIpc } from './uiSecurity';
 import { UpdateChecker } from './updates';
-import { applyPrivateBrowserNetwork, openPrivateWindow, withBrowserNetworkLock } from './privateWindow';
+import { applyPrivateBrowserNetwork, applyPrivatePageZoom, openPrivateWindow, withBrowserNetworkLock } from './privateWindow';
 import { privacyPaused, webOrigin } from './blockedHosts';
 import { exportBookmarkHtml, parseBookmarkExport } from './bookmarkImport';
+import { discoverImportProfiles, readImportProfile, type ImportProfile } from './browserImport';
+import { browserImportCategories, type BrowserImportResult } from '../shared/browserImport';
 import { randomUUID } from 'node:crypto';
 import type { SavedPrompt } from '../shared/types';
 import { CH } from '../shared/ipc';
@@ -544,10 +547,20 @@ export function registerIpc(deps: IpcDeps): void {
 
   /* ------------------------------------------------------------ sessions */
 
-  ipcMain.handle(CH.sessionList, () => {
+  const chatSearches = new WeakMap<Electron.WebContents, AbortController>();
+  ipcMain.handle(CH.sessionList, async (event, value: unknown) => {
+    chatSearches.get(event.sender)?.abort();
     // Results with a thread link remain accessible from Scheduled tasks.
-    const scheduledChats = new Set(scheduledTasks.list().flatMap(task => task.runs.map(run => run.chatId)));
-    return sessions.list().filter(chat => !scheduledChats.has(chat.id));
+    const scheduledChats = new Set(scheduledTasks.list().flatMap(task => task.runs.flatMap(run => run.chatId ? [run.chatId] : [])));
+    const query = typeof value === 'string' ? value.slice(0, 120).trim() : '';
+    if (!query) return sessions.list().filter(chat => !scheduledChats.has(chat.id));
+    const controller = new AbortController();
+    chatSearches.set(event.sender, controller);
+    try {
+      return await sessions.search(query, scheduledChats, controller.signal);
+    } finally {
+      if (chatSearches.get(event.sender) === controller) chatSearches.delete(event.sender);
+    }
   });
   ipcMain.handle(CH.sessionLoad, (_e, id: string) => {const loaded=sessions.load(id);if(loaded&&deps.dataWorkspace&&_e.sender===win.assistant.webContents)deps.dataWorkspace.scope=id;return loaded});
   ipcMain.handle(CH.sessionNew, (_e) => {const created=sessions.create();if(deps.dataWorkspace&&_e.sender===win.assistant.webContents)deps.dataWorkspace.scope=created.id;return created});
@@ -657,6 +670,7 @@ export function registerIpc(deps: IpcDeps): void {
     if (patch.startupBehavior !== undefined && patch.startupBehavior !== 'restore' && patch.startupBehavior !== 'new-tab') {
       throw Error('Invalid startup behavior.');
     }
+    if (patch.defaultPageZoom !== undefined && !isPageZoom(patch.defaultPageZoom)) throw Error('Choose an available zoom level.');
     if (patch.askDownloadLocation !== undefined && typeof patch.askDownloadLocation !== 'boolean') {
       throw Error('Invalid download preference.');
     }
@@ -690,6 +704,7 @@ export function registerIpc(deps: IpcDeps): void {
     } else next = settings.save(patch);
     if (patch.approvalMode && patch.approvalMode !== approvalMode(before)) approvals.resetGrants();
     win.applySettings(next);
+    if (before.defaultPageZoom !== next.defaultPageZoom) applyPrivatePageZoom(next.defaultPageZoom);
     if (patch.mcpServers && JSON.stringify(before.mcpServers) !== JSON.stringify(next.mcpServers)) {
       await deps.reloadIntegrations();
     }
@@ -1160,6 +1175,56 @@ export function registerIpc(deps: IpcDeps): void {
     if (selected.canceled || !selected.filePath) return false;
     await fs.promises.writeFile(selected.filePath, exportBookmarkHtml(history.bookmarks()), { encoding: 'utf8', mode: 0o600 });
     return true;
+  });
+  const importProfiles = new WeakMap<Electron.WebContents, Map<string, ImportProfile>>();
+  let importingProfile = false;
+  ipcMain.handle(CH.browserImportProfiles, async event => {
+    const profiles = await discoverImportProfiles();
+    importProfiles.set(event.sender, new Map(profiles.map(profile => [profile.id, profile])));
+    return profiles.map(({ id, browser, name }) => ({ id, browser, name }));
+  });
+  ipcMain.handle(CH.browserImport, async (event, profileId: unknown, choices: unknown): Promise<BrowserImportResult | null> => {
+    if (importingProfile) throw new Error('An import is already running.');
+    const categories = browserImportCategories.filter(category => Array.isArray(choices) && choices.includes(category));
+    if (!categories.length) throw new Error('Choose what you want to import.');
+    const profile = typeof profileId === 'string' ? importProfiles.get(event.sender)?.get(profileId) : undefined;
+    if (profileId !== null && !profile) throw new Error('Choose a browser profile.');
+    importingProfile = true;
+    try {
+      let directory = profile?.directory;
+      if (!directory) {
+        const pick = await dialog.showOpenDialog(win.window, { title: 'Choose a browser profile folder', properties: ['openDirectory'] });
+        if (pick.canceled || !pick.filePaths[0]) return null;
+        directory = await fs.promises.realpath(pick.filePaths[0]);
+      }
+      const data = await readImportProfile(directory, categories);
+      const result: BrowserImportResult = {
+        bookmarks: 0, history: 0, tabs: 0, unavailable: data.unavailable, failed: data.failed, tabsLimited: data.tabsLimited,
+      };
+      try {
+        result.bookmarks = history.importBookmarks(data.bookmarks);
+        if (result.bookmarks) win.send(CH.bookmarksChanged, history.bookmarks());
+      } catch {
+        result.failed.push('bookmarks');
+      }
+      try {
+        result.history = history.importVisits(data.history);
+      } catch {
+        result.failed.push('history');
+      }
+      try {
+        if (data.tabs.length) {
+          const saved = savedWorkspaces.importTabs(profile ? `${profile.browser} · ${profile.name}` : 'Imported browser tabs', data.tabs);
+          result.tabs = saved.count;
+          result.tabsLimited ||= saved.limited;
+        }
+      } catch {
+        result.failed.push('tabs');
+      }
+      return result;
+    } finally {
+      importingProfile = false;
+    }
   });
   ipcMain.handle(CH.bookmarkImport, async () => {
     const selected = await dialog.showOpenDialog(win.window, {

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { app, BaseWindow, ipcMain, Menu, protocol, session, WebContentsView } from 'electron';
+import { app, BaseWindow, dialog, ipcMain, Menu, protocol, session, WebContentsView } from 'electron';
 import { detachedTabDragType } from '../shared/tabDrag';
 import { AppWindow } from '../main/appWindow';
 import { registerInternalProtocol } from '../main/internalPages';
@@ -674,6 +674,26 @@ async function main() {
         !document.querySelector('#settings-language select').disabled`));
       await until(() => win.assistant.webContents.executeJavaScript(`document.querySelector('#sidebar').dir === ${JSON.stringify(direction)} &&
         document.querySelector('#sidebar-title').textContent === ${JSON.stringify(title)}`));
+      if (locale === 'es') {
+        const assistantUI = win.assistant.webContents;
+        const prompt = await assistantUI.executeJavaScript(`(async () => {
+          await window.nabsun.savedPrompts.save('Name', 'Prompt');
+          return (await window.nabsun.savedPrompts.list())[0];
+        })()`);
+        await assistantUI.executeJavaScript('document.querySelector("#saved-prompts-btn").click()');
+        await until(() => assistantUI.executeJavaScript(`(() => {
+          const edit = document.querySelector('#saved-prompt-list .saved-prompt-edit');
+          return edit?.querySelector('summary').textContent === 'Editar' &&
+            edit.querySelector('label:has(input)').textContent === 'Nombre' &&
+            edit.querySelector('label:has(textarea)').textContent === 'Instrucción' &&
+            edit.querySelector('button').textContent === 'Guardar instrucción' &&
+            edit.querySelector('input').value === 'Name' && edit.querySelector('textarea').value === 'Prompt' &&
+            edit.closest('article').querySelector('h3').textContent === 'Name' &&
+            edit.closest('article').querySelector('p').textContent === 'Prompt';
+        })()`));
+        await assistantUI.executeJavaScript(`window.nabsun.savedPrompts.remove(${JSON.stringify(prompt.id)})`);
+        await assistantUI.executeJavaScript('document.querySelector("#view-saved-prompts .back-to-chat").click()');
+      }
       assert.equal(await languageUI.executeJavaScript(`(() => {
         const item = document.querySelector('[aria-controls=settings-language]');
         const icon = item.querySelector('svg[aria-hidden=true]');
@@ -860,6 +880,49 @@ async function main() {
     assert.equal(await settingsUI().executeJavaScript(`getComputedStyle(document.querySelector(${JSON.stringify(screenshotSwitch)})).appearance`), 'none');
     settings.set({ vision: visionBefore });
     console.log('PASS styled settings switches remain keyboard operable and persist changes');
+    await settingsUI().executeJavaScript(`(() => {
+      const search = document.querySelector('.settings-rail input');
+      search.value = '';
+      search.dispatchEvent(new Event('input'));
+      document.querySelector('[aria-controls="settings-appearance"]').click();
+      const size = document.querySelector('#default-page-zoom');
+      size.value = '125';
+      size.dispatchEvent(new Event('change'));
+    })()`);
+    await until(() => new SettingsStore().get().defaultPageZoom === 125);
+    await until(() => settingsUI().executeJavaScript('!document.querySelector("#default-page-zoom").disabled'));
+    await settingsUI().executeJavaScript(`(() => {
+      const size = document.querySelector('#default-page-zoom');
+      size.value = '100';
+      size.dispatchEvent(new Event('change'));
+      document.querySelector('[aria-controls="settings-browsing"]').click();
+    })()`);
+    await until(() => settings.get().defaultPageZoom === 100);
+    console.log('PASS Appearance saves the default page zoom');
+    const importedProfile = path.join(tmp, 'profile-import-ui');
+    fs.mkdirSync(importedProfile);
+    const importedUrl = 'https://profile-import.example/';
+    fs.writeFileSync(path.join(importedProfile, 'Bookmarks'), JSON.stringify({ roots: {
+      bookmark_bar: { type: 'folder', name: 'Favorites', children: [{ type: 'url', name: 'Imported profile', url: importedUrl }] },
+    } }));
+    ipcMain.removeHandler(CH.browserImportProfiles);
+    ipcMain.handle(CH.browserImportProfiles, () => []);
+    const pickProfile = dialog.showOpenDialog;
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [importedProfile] });
+    try {
+      await settingsUI().executeJavaScript(`document.querySelector('#browser-import').open = true`);
+      await until(() => settingsUI().executeJavaScript('!document.querySelector("#browser-import button").disabled'));
+      await settingsUI().executeJavaScript(`(() => {
+        document.querySelectorAll('#browser-import input')[1].click();
+        document.querySelector('#browser-import button').click();
+      })()`);
+      await until(() => history.isBookmarked(importedUrl));
+      await until(() => settingsUI().executeJavaScript(`document.querySelector('#browser-import [role="status"]').textContent.includes('Bookmarks imported: 1')`));
+      history.removeBookmark(history.bookmarks().find(bookmark => bookmark.url === importedUrl)!.id);
+      console.log('PASS Settings imports from the chosen browser profile through the native folder picker');
+    } finally {
+      dialog.showOpenDialog = pickProfile;
+    }
     await settingsUI().executeJavaScript(`(() => {
       const input = document.querySelector('.settings-rail input');
       input.value = ''; input.dispatchEvent(new Event('input'));
@@ -1423,11 +1486,23 @@ async function main() {
       search.dispatchEvent(new Event('input'));
     })()`);
     await until(() => win.assistant.webContents.executeJavaScript('document.querySelectorAll(".session-item").length === 1'));
+    assert.equal(await win.assistant.webContents.executeJavaScript(`(() => {
+      const search = document.querySelector('#session-search');
+      search.value = 'HISTORY LINE 42:';
+      search.dispatchEvent(new Event('input'));
+      const list = document.querySelector('#session-list');
+      return !!list.querySelector('[role="status"]') && !list.querySelector('button');
+    })()`), true, 'old search results cannot be acted on while a new query is running');
+    await until(() => win.assistant.webContents.executeJavaScript(`
+      document.querySelectorAll('.session-item').length === 1 &&
+      document.querySelector('[data-session-id="${queuedSessionId}"] .session-match')?.textContent.includes('Restored history line 42:')`));
+    console.log('PASS chat search finds text in a saved message and shows the matching excerpt');
     await win.assistant.webContents.executeJavaScript(`(() => {
       const search = document.querySelector('#session-search');
       search.value = '';
       search.dispatchEvent(new Event('input'));
     })()`);
+    await until(() => win.assistant.webContents.executeJavaScript(`!!document.querySelector('[data-session-id="${queuedSessionId}"] .session-open')`));
     await win.assistant.webContents.executeJavaScript(`document.querySelector('[data-session-id="${queuedSessionId}"] .session-open').click()`);
     await until(()=>win.assistant.webContents.executeJavaScript('document.querySelector("#transcript .notice")?.textContent.includes("pressed Stop")'));
     assert.equal(await win.assistant.webContents.executeJavaScript('document.querySelector("#transcript").textContent.includes("time limit (1 second)")'),true,'deadline explanation survives reopening the conversation');

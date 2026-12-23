@@ -2,6 +2,8 @@ import { isImeKey } from './keyboard';
 import { appendLanguageOptions, languagePicker, t, translateUI } from './i18n';
 import { isAssistantReplyLanguage } from '../../shared/interfaceLanguage';
 import { searchEngines, validSearchTemplate } from '../../shared/searchEngines';
+import { isPageZoom, pageZoomOptions } from '../../shared/pageZoom';
+import { browserImportCategories } from '../../shared/browserImport';
 import type { ProviderId, ProviderStatus, Settings } from '../../shared/types';
 import { isOnDevice } from '../../shared/types';
 import { modelPicker } from './model-picker';
@@ -263,9 +265,9 @@ export class SettingsView {
       ['overview', 'Getting started', 'A good place to begin', 'start welcome setup'],
       ['model', 'Assistant choice', 'Connect your account, use local AI, or bring your company’s AI', 'provider account connection api key local ollama codex claude github copilot token engine private enterprise work'],
       ['language', 'Language', 'Choose the language for Nabsun’s interface.', 'language English español العربية हिन्दी 日本語 한국어 简体中文 Arabic Spanish Hindi Japanese Korean Chinese'],
-      ['appearance', 'Appearance', 'Make Nabsun feel like home', 'theme color light dark style'],
+      ['appearance', 'Appearance', 'Make Nabsun feel like home', 'theme color light dark style default zoom page size'],
       ['assistant', 'Assistant & permissions', 'Decide how your assistant works', 'approval access folders revoke autopilot privacy memory soul reasoning steps screenshots'],
-      ['browsing', 'Browsing & data', 'Your everyday browser preferences', 'startup restore tabs homepage search downloads passwords clear history cookies cache ads trackers fingerprinting privacy notices'],
+      ['browsing', 'Browsing & data', 'Your everyday browser preferences', 'startup restore tabs homepage search downloads passwords clear history cookies cache ads trackers fingerprinting privacy notices import bookmarks Chrome Edge Firefox'],
       ['integrations', 'Advanced connections', 'MCP servers, plugins, and the browser bridge', 'mcp plugins bridge external agents'],
       ['updates', 'App updates', 'Keep your browser current', 'version release download'],
       ['advanced', 'Advanced settings', 'Files and advanced preferences', 'paths profile config reset'],
@@ -346,7 +348,7 @@ export class SettingsView {
     mount('overview', overview);
     mount('updates', updatesSection());
     mount('language', this.languageSection(s, filter));
-    mount('appearance', appearanceSelector(s, next => { this.settings = next; this.onChanged(next); }));
+    mount('appearance', this.appearanceSection(s));
     let model = this.modelSection(s);
     mount('model', model);
     let draftEdited = false;
@@ -1067,6 +1069,104 @@ export class SettingsView {
     body.append(apply,status);return details;
   }
 
+  private appearanceSection(s: Settings): HTMLElement {
+    const root = el('div');
+    const size = el('select', { id: 'default-page-zoom' });
+    for (const percent of pageZoomOptions) {
+      size.append(el('option', { value: String(percent), textContent: `${percent}%`, selected: percent === s.defaultPageZoom }));
+    }
+    const status = el('p', { className: 'hint', role: 'status' });
+    size.addEventListener('change', async () => {
+      const value = Number(size.value);
+      if (!isPageZoom(value)) return;
+      status.textContent = '';
+      size.disabled = true;
+      try {
+        await this.savePatch({ defaultPageZoom: value });
+      } catch {
+        size.value = String(this.settings?.defaultPageZoom ?? s.defaultPageZoom);
+        status.textContent = t('Could not save the zoom level. Try again.');
+      } finally {
+        size.disabled = false;
+      }
+    });
+    const pages = el('fieldset', {}, [
+      el('legend', { textContent: 'Web pages' }),
+      field('Default page zoom', size, 'Applies to web pages that use the default zoom. Reset a page’s zoom to use this size.'),
+      status,
+    ]);
+    root.append(appearanceSelector(s, next => { this.settings = next; this.onChanged(next); }), pages);
+    return root;
+  }
+
+  private browserImportSection(): HTMLElement {
+    const details = el('details', { id: 'browser-import' });
+    const profiles = el('select', { id: 'browser-import-profile' });
+    const folder = el('option', { value: '', textContent: 'Choose a profile folder…' });
+    profiles.add(folder);
+    const labels = { bookmarks: 'Bookmarks', history: 'Browsing history', tabs: 'Open tabs' };
+    const checks = browserImportCategories.map(category => {
+      const input = el('input', { type: 'checkbox', checked: category !== 'tabs' });
+      return { category, input, label: el('label', { className: 'check' }, [input, el('span', { textContent: labels[category] })]) };
+    });
+    const start = el('button', { type: 'button', className: 'ghost', textContent: 'Import from profile' });
+    const status = el('p', { className: 'hint', role: 'status' });
+    const tabHint = el('p', { className: 'hint', hidden: true, textContent: 'Quit the other browser before importing open tabs.' });
+    const updateControls = () => {
+      start.disabled = profiles.disabled || !checks.some(({ input }) => input.checked);
+      tabHint.hidden = !checks.some(({ category, input }) => category === 'tabs' && input.checked);
+    };
+    for (const { input } of checks) input.addEventListener('change', updateControls);
+    let loaded = false;
+    details.addEventListener('toggle', async () => {
+      if (!details.open || loaded || profiles.disabled) return;
+      profiles.disabled = true;
+      updateControls();
+      try {
+        const found = await window.nabsun.data.browserImportProfiles();
+        for (const { id, browser, name } of found) profiles.add(el('option', { value: id, textContent: `${browser} · ${name}` }), folder);
+        if (found.length) profiles.value = found[0].id;
+        loaded = true;
+      } catch {
+        status.textContent = t('Could not find browser profiles. You can choose a folder.');
+      } finally {
+        profiles.disabled = false;
+        updateControls();
+      }
+    });
+    start.addEventListener('click', async () => {
+      profiles.disabled = true;
+      for (const { input } of checks) input.disabled = true;
+      updateControls();
+      status.textContent = t('Importing browser data…');
+      try {
+        const result = await window.nabsun.data.importBrowserProfile(profiles.value || null,
+          checks.filter(({ input }) => input.checked).map(({ category }) => category));
+        if (!result) { status.textContent = ''; return; }
+        const counts = [
+          result.bookmarks ? t('Bookmarks imported: {count}').replace('{count}', result.bookmarks.toLocaleString()) : '',
+          result.history ? t('History entries imported: {count}').replace('{count}', result.history.toLocaleString()) : '',
+          result.tabs ? t('Tabs saved to workspaces: {count}').replace('{count}', result.tabs.toLocaleString()) : '',
+        ].filter(Boolean);
+        const warnings: string[] = [];
+        if (result.unavailable.length) warnings.push(t('Unavailable in this profile: {items}').replace('{items}', result.unavailable.map(item => t(labels[item])).join(', ')));
+        if (result.failed.length) warnings.push(t('Could not import {items}. Close the other browser and try again.').replace('{items}', result.failed.map(item => t(labels[item])).join(', ')));
+        if (result.tabsLimited) warnings.push(t('Some tabs exceeded the workspace limit.'));
+        status.textContent = [...(counts.length ? counts : [t('No new items were imported.')]), ...warnings].join(' ');
+      } catch {
+        status.textContent = t('Could not read this profile. Choose a Chrome, Edge, or Firefox profile folder and try again.');
+      } finally {
+        profiles.disabled = false;
+        for (const { input } of checks) input.disabled = false;
+        updateControls();
+      }
+    });
+    details.append(el('summary', { textContent: 'Import from another browser' }),
+      el('p', { className: 'hint', textContent: 'Bring data from Chrome, Edge, or Firefox. Open tabs go to Saved workspaces.' }),
+      field('Browser profile', profiles), ...checks.map(({ label }) => label), tabHint, start, status);
+    return details;
+  }
+
   private browsingSection(s: Settings): HTMLElement {
     const set = el('fieldset');
     set.append(el('legend', { textContent: 'Browsing' }));
@@ -1246,7 +1346,7 @@ export class SettingsView {
       ),
     );
 
-    set.append(this.clearDataBlock());
+    set.append(this.browserImportSection(), this.clearDataBlock());
     set.append(this.networkField(s));
     return set;
   }
