@@ -159,7 +159,7 @@ test('a public prerelease requires both Linux downloads and includes their hashe
   assert.ok(hashes.every(line => !line.endsWith('-portable.exe')));
 });
 
-test('a production release requires the marker created after notarization verification', t => {
+test('a production release requires both Linux packages and the verified signing markers', t => {
   const dir = fixture(t);
   for (const name of ARTIFACTS) fs.writeFileSync(path.join(dir, 'release', name), name);
   const noDmg = runStep(dir, installers, { PRODUCTION_RELEASE: 'true' });
@@ -167,6 +167,13 @@ test('a production release requires the marker created after notarization verifi
   assert.match(noDmg.stderr, /arm64\.dmg/);
   fs.writeFileSync(path.join(dir, 'release/Nabsun-0.0.0-arm64.dmg'), 'signed dmg');
   fs.writeFileSync(path.join(dir, 'release/Nabsun-0.0.0-x64.dmg'), 'signed Intel dmg');
+  const linux = ['Nabsun-0.0.0-linux-amd64.deb', 'Nabsun-0.0.0-linux-x86_64.AppImage'];
+  for (const name of linux) {
+    const missingPackage = runStep(dir, installers, { PRODUCTION_RELEASE: 'true' });
+    assert.equal(missingPackage.status, 1, missingPackage.stderr || String(missingPackage.error));
+    assert.ok(missingPackage.stderr.includes(name));
+    fs.writeFileSync(path.join(dir, 'release', name), name);
+  }
   const missing = runStep(dir, installers, { PRODUCTION_RELEASE: 'true' });
   assert.equal(missing.status, 1, missing.stderr || String(missing.error));
   assert.match(missing.stderr, /missing the verified macOS signing marker/);
@@ -179,6 +186,14 @@ test('a production release requires the marker created after notarization verifi
   const present = runStep(dir, installers, { PRODUCTION_RELEASE: 'true' });
   assert.equal(present.status, 0, present.stderr || String(present.error));
   assert.match(fs.readFileSync(path.join(dir, 'outputs.txt'), 'utf8'), /mac-signed=true/);
+  const hashes = fs.readFileSync(path.join(dir, 'release/SHA256SUMS.txt'), 'utf8').trim().split(/\r?\n/);
+  assert.equal(hashes.length, 8);
+  assert.match(workflow.jobs['package-linux'].if, /needs.release-status.outputs.production-release == 'true'/);
+  const publish = job.steps.find(step => step.name === 'Publish the release');
+  for (const name of linux) {
+    assert.ok(hashes.includes(`${createHash('sha256').update(name).digest('hex')}  ${name}`));
+    assert.ok(publish.with.files.includes(name.slice('Nabsun-0.0.0'.length)));
+  }
   for (const [name, assets] of [
     ['latest.yml', ['Nabsun-0.0.0-x64-setup.exe']],
     ['latest-mac.yml', ['Nabsun-0.0.0-arm64.zip', 'Nabsun-0.0.0-x64.zip']],

@@ -41,8 +41,8 @@ test('the actual workflow publishes only the verified commit and keeps prereleas
   assert.match(publish.with.files,/-x64\.zip/);
   assert.match(publish.with.files,/-linux-amd64\.deb/);
   assert.match(publish.with.files,/-linux-x86_64\.AppImage/);
-  assert.match(workflow.jobs['package-linux-candidate'].if,/inputs.branch_prerelease.*refs\/heads\/pre-release/);
-  assert.match(workflow.jobs.package.if,/needs.package-linux-candidate.result == 'success'/);
+  assert.match(workflow.jobs['package-linux'].if,/inputs.branch_prerelease.*refs\/heads\/pre-release/);
+  assert.match(workflow.jobs.package.if,/needs.package-linux.result == 'success'/);
   assert.deepEqual(workflow.jobs['package-macos'].strategy.matrix.include, [
     { runner: 'macos-latest', arch: 'arm64' }, { runner: 'macos-15-intel', arch: 'x64' },
   ]);
@@ -50,7 +50,7 @@ test('the actual workflow publishes only the verified commit and keeps prereleas
   assert.equal(publish.with.make_latest,false);
   assert.equal(publish.with.target_commitish,'${{ github.sha }}');
   assert.match(publish.if,/branch_release.outputs.tag/);
-  assert.deepEqual(workflow.jobs.package.needs,['release-status','verify','verify-macos','package-macos','package-macos-signed','package-windows-signed','verify-connections','verify-action-workflows','package-linux-candidate']);
+  assert.deepEqual(workflow.jobs.package.needs,['release-status','verify','verify-macos','package-macos','package-macos-signed','package-windows-signed','verify-connections','verify-action-workflows','package-linux']);
 });
 
 test('Windows-only test release has one installer plus checksum and does not claim Mac assets',()=>{

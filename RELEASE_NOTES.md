@@ -11,6 +11,16 @@ are marked accordingly, and their behavior may differ from the current product.
 
 ## Unreleased
 
+## 1.0.17 - Prepared for release
+
+- Import bookmarks and browsing history directly from Chrome, Edge, or Firefox. Bring supported open tabs into Saved workspaces.
+- Set a default webpage zoom in Appearance. Search saved chat messages and see a matching excerpt in the results.
+- Choose from seven interface languages and set the Assistant’s reply language independently.
+- Schedule weekly or weekday tasks, opt in to desktop notifications, and save or edit reusable prompts.
+- Choose where downloads go, restore previous tabs at startup, and use HTTPS-only browsing and site-specific tracking controls.
+- Add, edit, generate, import, export, and check saved passwords for known breaches. Export bookmarks or remove individual history entries.
+- Download the Linux x64 `.deb` or AppImage for Ubuntu 24.04. Supported signed Windows and Mac installs can stage updates and apply them on restart.
+
 ## 1.0.17-rc.3 - Release candidate
 
 - Import bookmarks and browsing history from Chrome, Edge, or Firefox profiles and bring supported open tabs into Saved workspaces.

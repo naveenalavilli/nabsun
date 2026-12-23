@@ -7,7 +7,7 @@ information, prepare forms, create a Word document, or update an Excel sheet.
 Choose the access, review the work, and use Stop whenever you need to.
 
 Get the [latest stable release](https://github.com/naveenalavilli/nabsun/releases/latest),
-with Windows x64 and Mac downloads for Apple silicon and Intel. Free and open source under the
+with Windows x64, Linux x64, and Mac downloads for Apple silicon and Intel. Free and open source under the
 MIT license. Optional online AI services may require an account and charge fees.
 
 [Website](https://nabsun.com) · [Downloads](https://github.com/naveenalavilli/nabsun/releases/latest) · [Release notes](RELEASE_NOTES.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
@@ -23,7 +23,7 @@ Get an available build for your platform from [GitHub Releases](https://github.c
 - **Mac with Apple silicon:** choose `Nabsun-<version>-arm64.dmg`.
 - **Mac with Intel:** choose `Nabsun-<version>-x64.dmg`. Both Mac builds require
   macOS 13 Ventura or later.
-- **Linux x64:** get the `.deb` installer or AppImage from the [release candidates](https://github.com/naveenalavilli/nabsun/releases). The Linux preview targets Ubuntu 24.04.
+- **Linux x64:** choose `Nabsun-<version>-linux-amd64.deb` or `Nabsun-<version>-linux-x86_64.AppImage`. Both are tested on Ubuntu 24.04.
 
 ### Windows
 
