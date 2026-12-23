@@ -659,10 +659,15 @@ jobs:
         id: linux
         run: |
           version=$(node -p "require('./package.json').version")
-          deb="release/Nabsun-$version-linux-x64.deb"
-          appimage="$PWD/release/Nabsun-$version-linux-x64.AppImage"
-          test -s "$deb"
-          test -s "$appimage"
+          deb="release/Nabsun-$version-linux-amd64.deb"
+          appimage="$PWD/release/Nabsun-$version-linux-x86_64.AppImage"
+          for artifact in "$deb" "$appimage"; do
+            if [ ! -s "$artifact" ]; then
+              echo "Expected Linux download missing or empty: $artifact" >&2
+              ls -l release >&2
+              exit 1
+            fi
+          done
           test "$(dpkg-deb --field "$deb" Architecture)" = amd64
           unpacked=$(mktemp -d "$RUNNER_TEMP/nabsun-linux.XXXXXX")
           dpkg-deb --extract "$deb" "$unpacked/deb"
@@ -692,8 +697,8 @@ jobs:
         with:
           name: nabsun-linux-x64-${{ steps.linux.outputs.version }}-${{ github.run_number }}-${{ github.run_attempt }}
           path: |
-            release/Nabsun-${{ steps.linux.outputs.version }}-linux-x64.deb
-            release/Nabsun-${{ steps.linux.outputs.version }}-linux-x64.AppImage
+            release/Nabsun-${{ steps.linux.outputs.version }}-linux-amd64.deb
+            release/Nabsun-${{ steps.linux.outputs.version }}-linux-x86_64.AppImage
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -797,8 +802,8 @@ jobs:
             $installers += $intel
           }
           if ($env:BRANCH_RELEASE -eq 'true') {
-            $deb = "release/Nabsun-$version-linux-x64.deb"
-            $appImage = "release/Nabsun-$version-linux-x64.AppImage"
+            $deb = "release/Nabsun-$version-linux-amd64.deb"
+            $appImage = "release/Nabsun-$version-linux-x86_64.AppImage"
             $installers += @($deb, $appImage)
           }
           $checksums = foreach ($installer in $installers) {
@@ -999,8 +1004,8 @@ jobs:
             release/Nabsun-${{ steps.installers.outputs.version }}-x64-setup.exe
             release/Nabsun-${{ steps.installers.outputs.version }}-arm64.zip
             release/Nabsun-${{ steps.installers.outputs.version }}-x64.zip
-            release/Nabsun-${{ steps.installers.outputs.version }}-linux-x64.deb
-            release/Nabsun-${{ steps.installers.outputs.version }}-linux-x64.AppImage
+            release/Nabsun-${{ steps.installers.outputs.version }}-linux-amd64.deb
+            release/Nabsun-${{ steps.installers.outputs.version }}-linux-x86_64.AppImage
             release/SHA256SUMS.txt
 
   windows-test:

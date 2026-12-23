@@ -18,8 +18,8 @@ function prepareBranchRelease({ event, ref, optIn, version, notes, windowsOnly =
   if (!windowsOnly) files.push(
     'Nabsun-' + version + '-arm64.zip',
     'Nabsun-' + version + '-x64.zip',
-    'Nabsun-' + version + '-linux-x64.deb',
-    'Nabsun-' + version + '-linux-x64.AppImage',
+    'Nabsun-' + version + '-linux-amd64.deb',
+    'Nabsun-' + version + '-linux-x86_64.AppImage',
   );
   files.push('SHA256SUMS.txt');
   const downloads = windowsOnly

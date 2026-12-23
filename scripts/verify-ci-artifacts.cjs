@@ -138,7 +138,7 @@ test('a missing macOS archive fails the release, like a missing installer', t =>
 test('a public prerelease requires both Linux downloads and includes their hashes', t => {
   const version = '0.0.0-rc.2';
   const dir = fixture(t, version);
-  const linux = [`Nabsun-${version}-linux-x64.deb`, `Nabsun-${version}-linux-x64.AppImage`];
+  const linux = [`Nabsun-${version}-linux-amd64.deb`, `Nabsun-${version}-linux-x86_64.AppImage`];
   for (const name of ARTIFACTS) {
     fs.writeFileSync(path.join(dir, 'release', name.replace('0.0.0', version)), name);
   }

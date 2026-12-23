@@ -43,7 +43,7 @@ Stable Mac installers are Developer ID signed and Apple-notarized.
 
 ### Linux
 
-Open the `.deb` with your package installer or install it with `sudo apt install ./Nabsun-<version>-linux-x64.deb` from the download folder. For the AppImage, allow the file to run as a program and open it. AppImage requires FUSE 2, available as `libfuse2t64` on Ubuntu 24.04.
+Open the `.deb` with your package installer or install it with `sudo apt install ./Nabsun-<version>-linux-amd64.deb` from the download folder. For the AppImage, allow the file to run as a program and open it. AppImage requires FUSE 2, available as `libfuse2t64` on Ubuntu 24.04. [AppImage instructions](https://docs.appimage.org/user-guide/troubleshooting/fuse.html)
 
 ### Local AI and download checks
 

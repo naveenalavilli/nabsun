@@ -19,7 +19,7 @@ test('notes and filenames match the exact prerelease and omit older version entr
   assert.match(release.body,/unsigned/);
   assert.deepEqual(release.files, [
     'Nabsun-1.0.1-rc.1-x64-setup.exe', 'Nabsun-1.0.1-rc.1-arm64.zip', 'Nabsun-1.0.1-rc.1-x64.zip',
-    'Nabsun-1.0.1-rc.1-linux-x64.deb', 'Nabsun-1.0.1-rc.1-linux-x64.AppImage', 'SHA256SUMS.txt',
+    'Nabsun-1.0.1-rc.1-linux-amd64.deb', 'Nabsun-1.0.1-rc.1-linux-x86_64.AppImage', 'SHA256SUMS.txt',
   ]);
   assert.doesNotMatch(release.body,/portable/);
   assert.throws(() => prepareBranchRelease({...spec,notes:'## 1.0.0 - Prior release'}), /RELEASE_NOTES/);
@@ -39,8 +39,8 @@ test('the actual workflow publishes only the verified commit and keeps prereleas
   assert.match(require('../package.json').scripts['dist:win:ci:setup'],/--win nsis --x64/);
   assert.doesNotMatch(publish.with.files,/portable/);
   assert.match(publish.with.files,/-x64\.zip/);
-  assert.match(publish.with.files,/-linux-x64\.deb/);
-  assert.match(publish.with.files,/-linux-x64\.AppImage/);
+  assert.match(publish.with.files,/-linux-amd64\.deb/);
+  assert.match(publish.with.files,/-linux-x86_64\.AppImage/);
   assert.match(workflow.jobs['package-linux-candidate'].if,/inputs.branch_prerelease.*refs\/heads\/pre-release/);
   assert.match(workflow.jobs.package.if,/needs.package-linux-candidate.result == 'success'/);
   assert.deepEqual(workflow.jobs['package-macos'].strategy.matrix.include, [
