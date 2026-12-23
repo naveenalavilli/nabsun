@@ -57,18 +57,20 @@ async function main() {
       `http://127.0.0.1:${(server.address() as { port: number }).port}`,
     );
     await tabs.waitForSettled(tab, 5000);
-    window.focus();
-    tab.wc.focus();
-    const focusDeadline = Date.now() + 5000;
-    while (!await tab.wc.executeJavaScript('document.hasFocus()')) {
-      if (Date.now() >= focusDeadline) throw new Error('The input test page did not receive keyboard focus.');
-      await delay(50);
-    }
-    // Let layout paint before the first trusted pointer gesture.
-    await Promise.race([
-      tab.wc.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))'),
-      delay(1000),
-    ]);
+    const settlePageFocus = async () => {
+      window.focus();
+      tab.wc.focus();
+      const focusDeadline = Date.now() + 5000;
+      while (!await tab.wc.executeJavaScript('document.hasFocus()')) {
+        if (Date.now() >= focusDeadline) throw new Error('The input test page did not receive keyboard focus.');
+        await delay(50);
+      }
+      await Promise.race([
+        tab.wc.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))'),
+        delay(1000),
+      ]);
+    };
+    await settlePageFocus();
     const refs = async () => {
       const snapshot = await tabs.callBridge<PageSnapshot>(
         tab,
@@ -259,8 +261,8 @@ async function main() {
     } finally {
       foreground.destroy();
       if (window.isMinimized()) window.restore();
-      window.focus();
-      tab.wc.focus();
+      // Finish the native focus transition before beginning the separate cancellation check.
+      await settlePageFocus();
     }
     settings.set({
       autoApprove: { safe: true, write: false, dangerous: false },
@@ -271,7 +273,7 @@ async function main() {
       run('browser_click', { ref: ref('Commit') }),
       /declined|Stopped/,
     );
-    assert.equal(await tab.wc.executeJavaScript('window.events.length'), 0);
+    assert.deepEqual(await tab.wc.executeJavaScript('window.events'), []);
     console.log('PASS Stop during approval emits no input');
   } finally {
     agent.abortAll();

@@ -1350,6 +1350,12 @@ legend { padding: 0 6px; color: var(--text-dim); font-size: 11px; text-transform
   .guide-navigation { margin-top:14px; padding-top:12px; }
   .guide-return { margin:12px 0 0; }
 }
+@media (min-width:601px) and (max-height:760px) {
+  .guide-control-grid { margin-block:8px; }
+  .guide-control-grid article, .guide-permission-note { padding-block:8px; }
+  .guide-control-symbol { margin-bottom:6px; }
+  .guide-navigation { margin-top:10px; padding-top:10px; }
+}
 @media(max-width:600px) {
   .guide-duration { display:none; }
   .local-model-card { grid-template-columns:auto minmax(0,1fr); padding:17px; }
