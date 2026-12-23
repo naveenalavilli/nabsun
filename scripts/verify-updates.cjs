@@ -79,6 +79,24 @@ async function main() {
   }), Date.now, 20);
   assert.equal((await timeout.check()).state, 'error');
   console.log('PASS stable versions, validation, coalescing, cache, failures, retry and timeout');
+  const updaterBundle = await build({
+    entryPoints: ['src/main/automaticUpdates.ts'], bundle: true, write: false,
+    platform: 'node', format: 'cjs', external: ['electron', 'electron-updater'],
+  });
+  const updaterModule = { exports: {} };
+  new Function('module', 'exports', 'require', updaterBundle.outputFiles[0].text)(updaterModule, updaterModule.exports, require);
+  const { validUpdateFeed, expectedUpdateAssets } = updaterModule.exports;
+  const feed = { provider: 'github', owner: 'naveenalavilli', repo: 'nabsun' };
+  assert.equal(validUpdateFeed(feed, 'win32'), false);
+  assert.equal(validUpdateFeed({ ...feed, publisherName: ['Nabsun'] }, 'win32'), true);
+  assert.equal(validUpdateFeed({ ...feed, publisherName: [' '] }, 'win32'), false);
+  assert.equal(validUpdateFeed(feed, 'darwin'), true);
+  for (const untrusted of [{ ...feed, host: 'example.test' }, { ...feed, token: 'fixture' }, { ...feed, repo: 'other' }]) {
+    assert.equal(validUpdateFeed(untrusted, 'darwin'), false);
+  }
+  assert.deepEqual(expectedUpdateAssets('1.0.17-rc.1', 'win32'), []);
+  assert.deepEqual(expectedUpdateAssets('1.0.17', 'darwin'), ['Nabsun-1.0.17-arm64.zip', 'Nabsun-1.0.17-x64.zip']);
+  console.log('PASS automatic updates require a stable version, the fixed feed, and a Windows signing publisher');
 
   const ui = await build({ entryPoints: ['src/renderer/shell/updates.ts'], bundle: true, write: false, format: 'iife', globalName: 'Updates' });
   const settingsUi = await build({ entryPoints: ['src/renderer/shell/settings.ts'], bundle: true, write: false, format: 'iife', globalName: 'SettingsUi' });
@@ -92,8 +110,11 @@ async function main() {
       const tick = () => new Promise(r => setTimeout(r, 0));
       let reply = { state: 'current', currentVersion: '0.1.8' }, requested = 0, failDownload = false, settingsOpened = false, downloadsOpened = 0;
       let manualCheck = false;
+      let publishAutomatic, restarts = 0;
       window.nabsun = {
-        updates: { check: async manual => { manualCheck = manual; return reply; }, download: async () => { if (failDownload) throw Error('offline'); requested++; } },
+        updates: { check: async manual => { manualCheck = manual; return reply; }, download: async () => { if (failDownload) throw Error('offline'); requested++; },
+          onAutomaticChanged: callback => { publishAutomatic = callback; return () => {}; },
+          automaticStatus: async () => ({ state: 'manual' }), restart: async () => { restarts++; } },
         window: { openWorkspace: (name, target) => { settingsOpened = name === 'settings' && target === 'updates'; } },
         localModel: { onStatus: () => () => {} },
       };
@@ -111,6 +132,12 @@ async function main() {
       check('starting a download blocks duplicate clicks and opens Downloads', requested === 1 && downloadsOpened === 1);
       document.querySelector('[data-update-download]').click(); await tick();
       check('Settings also starts the download inside Nabsun', requested === 2 && downloadsOpened === 2);
+      publishAutomatic({ state: 'downloading', version: '0.2.0' });
+      check('background downloads display progress without enabling restart', text().includes('background') && document.querySelector('#update-btn').disabled);
+      publishAutomatic({ state: 'ready', version: '0.2.0' });
+      document.querySelector('#update-btn').click(); await tick();
+      check('ready updates offer restart and keep the installer fallback', restarts === 1 && !document.querySelector('[data-update-download]').hidden);
+      publishAutomatic({ state: 'manual' });
       reply = { state: 'error', currentVersion: '0.1.8' };
       await Updates.checkForUpdates();
       check('failure allows retry and preserves known update', text().includes('Could not check') && !document.querySelector('[data-update-check]').disabled && !document.querySelector('#update-btn').hidden);

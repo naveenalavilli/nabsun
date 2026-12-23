@@ -1,10 +1,26 @@
 import type { Session } from 'electron';
-import { isBlockedHost } from './blockedHosts';
+import { privacyPaused, shouldBlockRequest } from './blockedHosts';
+import { requireHttps } from './httpsNavigation';
 import type { Settings } from '../shared/types';
 
 export function applyTrackerBlocking(ses: Session, getSettings: () => Settings): void {
-  ses.webRequest.onBeforeRequest((details, callback) =>
-    callback({ cancel: getSettings().blockAds && isBlockedHost(details.url) }));
+  ses.webRequest.onBeforeRequest((details, callback) => {
+    const settings = getSettings();
+    if (details.resourceType === 'mainFrame') {
+      const url = URL.parse(details.url);
+      callback(settings.httpsOnly && url ? requireHttps(details.webContents, details.id, url, details.method) : {});
+      return;
+    }
+    let site = '';
+    try { site = details.frame?.top?.url ?? ''; } catch { /* The frame has closed. */ }
+    // Workers can have an origin without a frame. Use Chromium's initiator
+    // metadata, then the owning tab when Chromium did not supply an initiator.
+    if (!site) {
+      site = details.initiatorOrigin ??
+        (details.webContents && !details.webContents.isDestroyed() ? details.webContents.getURL() : '');
+    }
+    callback({ cancel: shouldBlockRequest(details.url, settings) && !privacyPaused(site, settings) });
+  });
 }
 import type {SitePermissions,SiteCapability} from './sitePermissions';
 

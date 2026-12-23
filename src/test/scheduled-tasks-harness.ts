@@ -137,6 +137,82 @@ async function main() {
   alerts.remove(notified.id);
   console.log('PASS quiet results stay in history, alerts persist and reading an older result leaves newer alerts unread');
 
+  let releasePreview!: () => void;
+  const preview = new ScheduledTasks({
+    ...deps,
+    run: async (_task, _signal, _linkChat, readOnly) => {
+      assert.equal(readOnly, true);
+      await new Promise<void>(resolve => { releasePreview = resolve; });
+      return { text: 'Preview result', notify: false };
+    },
+  });
+  preview.save(input('Preview', 'hourly'));
+  const planned = preview.list()[0];
+  const previewPromise = preview.runNow(planned.id);
+  assert.equal(preview.list()[0].runs[0].manual, true);
+  assert.throws(() => preview.runNow(planned.id), /Wait for the current/);
+  releasePreview();
+  await previewPromise;
+  const checked = preview.list()[0];
+  assert.equal(checked.nextAt, planned.nextAt);
+  assert.equal(checked.enabled, planned.enabled);
+  assert.equal(checked.runs[0].unread, true);
+  assert.equal(checked.runs[0].result, 'Preview result');
+  preview.remove(planned.id);
+  console.log('PASS an immediate read-only preview preserves the schedule and prevents overlapping runs');
+
+  now = +new Date(2026, 11, 18, 8);
+  const desktopAlerts: string[] = [];
+  const calendar = new ScheduledTasks({
+    ...deps,
+    run: async task => ({ text: task.name, notify: task.cadence === 'weekly' }),
+    notify: state => { desktopAlerts.push(state); },
+  });
+  calendar.save({ ...input('Weekly', 'weekly'), firstAt: +new Date(2026, 11, 18, 9), desktopNotification: true });
+  calendar.save({ ...input('Weekday', 'weekdays'), firstAt: +new Date(2026, 11, 19, 9), desktopNotification: true });
+  const [weekday, weekly] = calendar.list();
+  assert.equal(weekday.nextAt, +new Date(2026, 11, 21, 9));
+  now = weekly.nextAt!;
+  await calendar.tick();
+  assert.equal(calendar.list().find(task => task.id === weekly.id)?.nextAt, +new Date(2026, 11, 25, 9));
+  now = weekday.nextAt!;
+  await calendar.tick();
+  assert.equal(calendar.list().find(task => task.id === weekday.id)?.nextAt, +new Date(2026, 11, 22, 9));
+  await calendar.runNow(weekly.id);
+  assert.deepEqual(desktopAlerts, ['finished'], 'quiet results and previews never send desktop alerts');
+  calendar.remove(weekday.id);
+  calendar.remove(weekly.id);
+  console.log('PASS weekly and weekday schedules preserve local time and only alert for opted-in scheduled results');
+
+  const originalTimezone = process.env.TZ;
+  process.env.TZ = 'America/Chicago';
+  try {
+    const hour = 60 * 60_000;
+    for (const season of [
+      { friday: new Date(2026, 2, 6, 9), monday: new Date(2026, 2, 9, 9), nextFriday: new Date(2026, 2, 13, 9), shift: -1 },
+      { friday: new Date(2026, 9, 30, 9), monday: new Date(2026, 10, 2, 9), nextFriday: new Date(2026, 10, 6, 9), shift: 1 },
+    ]) {
+      now = +season.friday - hour;
+      const clock = new ScheduledTasks({ ...deps, run: async () => ({ text: 'Done', notify: false }) });
+      clock.save({ ...input('Weekly across DST', 'weekly'), firstAt: +season.friday });
+      clock.save({ ...input('Weekdays across DST', 'weekdays'), firstAt: +season.friday });
+      now = +season.friday;
+      await clock.tick();
+      await clock.tick();
+      const [weekdays, everyWeek] = clock.list();
+      assert.equal(weekdays.nextAt, +season.monday);
+      assert.equal(everyWeek.nextAt, +season.nextFriday);
+      assert.equal(+season.monday - +season.friday, (72 + season.shift) * hour);
+      assert.equal(+season.nextFriday - +season.friday, (168 + season.shift) * hour);
+      clock.remove(weekdays.id);
+      clock.remove(everyWeek.id);
+    }
+  } finally {
+    if (originalTimezone === undefined) delete process.env.TZ;
+    else process.env.TZ = originalTimezone;
+  }
+  console.log('PASS weekly and weekday tasks retain their 9:00 start across both daylight-saving transitions');
+
   const batch = new ScheduledTasks({ ...deps, run: async () => { throw Error('Unexpected replay'); } });
   for (let index = 0; index < 50; index++) batch.save(input(`Missed ${index}`, 'daily'));
   assert.throws(() => batch.save(input('Too many')), /Remove a scheduled task/);

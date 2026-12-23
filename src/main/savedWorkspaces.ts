@@ -37,7 +37,7 @@ export class SavedWorkspaces {
     return tabs.states.filter(tab => webUrl(tab.url));
   }
 
-  save(value: unknown, ids: unknown, tabs: TabManager): SavedWorkspace {
+  save(value: unknown, ids: unknown, tabs: TabManager, chatId?: string): SavedWorkspace {
     const name = workspaceName(value);
     if (!Array.isArray(ids) || !ids.length || ids.length > maxTabs || ids.some(id => typeof id !== 'string')) {
       throw new Error('Select between 1 and 30 website tabs.');
@@ -48,7 +48,7 @@ export class SavedWorkspaces {
     const entries = this.list();
     if (entries.length >= maxWorkspaces) throw new Error('Remove a saved workspace before adding another.');
     const pages = selected.map(tab => ({ url: tab.url, title: tab.title.slice(0, 240) }));
-    const entry = { id: randomUUID(), name, pages, activeIndex: Math.max(0, selected.findIndex(tab => tab.id === tabs.active?.id)) };
+    const entry = { id: randomUUID(), name, pages, ...(chatId ? { chatId } : {}), activeIndex: Math.max(0, selected.findIndex(tab => tab.id === tabs.active?.id)) };
     this.store.commit({ entries: [entry, ...entries] });
     return entry;
   }
@@ -57,6 +57,27 @@ export class SavedWorkspaces {
     const name = workspaceName(value);
     const entry = this.get(id);
     this.store.commit({ entries: this.list().map(item => item.id === entry.id ? { ...item, name } : item) });
+  }
+
+  importTabs(name: string, pages: SavedWorkspace['pages']): { count: number; limited: boolean } {
+    const entries = this.list();
+    const added: SavedWorkspace[] = [];
+    let count = 0;
+    let limited = false;
+    for (let start = 0; start < pages.length; start += maxTabs) {
+      const chunk = pages.slice(start, start + maxTabs);
+      const label = pages.length > maxTabs ? `${name.slice(0, 72)} ${start / maxTabs + 1}` : name.slice(0, 80);
+      const urls = JSON.stringify(chunk.map(page => page.url));
+      if (entries.some(entry => entry.name === label && JSON.stringify(entry.pages.map(page => page.url)) === urls)) continue;
+      if (entries.length + added.length >= maxWorkspaces) {
+        limited = true;
+        break;
+      }
+      added.push({ id: randomUUID(), name: label, pages: chunk, activeIndex: 0 });
+      count += chunk.length;
+    }
+    if (added.length) this.store.commit({ entries: [...added, ...entries] });
+    return { count, limited };
   }
 
   remove(id: unknown): void {

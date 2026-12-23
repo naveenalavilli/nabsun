@@ -17,7 +17,10 @@ test('notes and filenames match the exact prerelease and omit older version entr
   assert.match(release.body,/New chat screen/);
   assert.doesNotMatch(release.body,/Older changes/);
   assert.match(release.body,/unsigned/);
-  assert.deepEqual(release.files,['Nabsun-1.0.1-rc.1-x64-setup.exe','Nabsun-1.0.1-rc.1-arm64.zip','Nabsun-1.0.1-rc.1-x64.zip','SHA256SUMS.txt']);
+  assert.deepEqual(release.files, [
+    'Nabsun-1.0.1-rc.1-x64-setup.exe', 'Nabsun-1.0.1-rc.1-arm64.zip', 'Nabsun-1.0.1-rc.1-x64.zip',
+    'Nabsun-1.0.1-rc.1-linux-amd64.deb', 'Nabsun-1.0.1-rc.1-linux-x86_64.AppImage', 'SHA256SUMS.txt',
+  ]);
   assert.doesNotMatch(release.body,/portable/);
   assert.throws(() => prepareBranchRelease({...spec,notes:'## 1.0.0 - Prior release'}), /RELEASE_NOTES/);
 });
@@ -36,6 +39,10 @@ test('the actual workflow publishes only the verified commit and keeps prereleas
   assert.match(require('../package.json').scripts['dist:win:ci:setup'],/--win nsis --x64/);
   assert.doesNotMatch(publish.with.files,/portable/);
   assert.match(publish.with.files,/-x64\.zip/);
+  assert.match(publish.with.files,/-linux-amd64\.deb/);
+  assert.match(publish.with.files,/-linux-x86_64\.AppImage/);
+  assert.match(workflow.jobs['package-linux'].if,/inputs.branch_prerelease.*refs\/heads\/pre-release/);
+  assert.match(workflow.jobs.package.if,/needs.package-linux.result == 'success'/);
   assert.deepEqual(workflow.jobs['package-macos'].strategy.matrix.include, [
     { runner: 'macos-latest', arch: 'arm64' }, { runner: 'macos-15-intel', arch: 'x64' },
   ]);
@@ -43,7 +50,7 @@ test('the actual workflow publishes only the verified commit and keeps prereleas
   assert.equal(publish.with.make_latest,false);
   assert.equal(publish.with.target_commitish,'${{ github.sha }}');
   assert.match(publish.if,/branch_release.outputs.tag/);
-  assert.deepEqual(workflow.jobs.package.needs,['release-status','verify','verify-macos','package-macos','package-macos-signed','package-windows-signed','verify-connections','verify-action-workflows']);
+  assert.deepEqual(workflow.jobs.package.needs,['release-status','verify','verify-macos','package-macos','package-macos-signed','package-windows-signed','verify-connections','verify-action-workflows','package-linux']);
 });
 
 test('Windows-only test release has one installer plus checksum and does not claim Mac assets',()=>{

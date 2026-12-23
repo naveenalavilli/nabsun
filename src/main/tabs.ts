@@ -1,16 +1,24 @@
+import { withResponsivePage } from './pageResponsiveness';
+import type { BrowserPrivacySettings } from './blockedHosts';
+import { protectPage } from './pagePrivacy';
+import { allowHttpSite, clearHttpsUpgrade, failedHttpsUpgrade } from './httpsNavigation';
 import { bindWheelZoom } from './viewZoom';
 import { FrameBridge } from './frameBridge';
 import type { PageSnapshot } from '../shared/types';
+import { interfaceText } from '../shared/interfaceMessages';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { BaseWindow, Menu, screen, WebContentsView, type Point, type WebContents, type WebContentsViewConstructorOptions } from 'electron';
+import { BaseWindow, dialog, Menu, screen, WebContentsView, type Point, type WebContents, type WebContentsViewConstructorOptions } from 'electron';
+import { CH } from '../shared/ipc';
 import { lockUiNavigation } from './uiSecurity';
 import { requestExternalLink } from './externalLinks';
 import { isDevToolsShortcut, PageDevTools } from './pageDevTools';
 import type { TabState } from '../shared/types';
+import type { InterfaceLanguage } from '../shared/interfaceLanguage';
 import type { HistoryStore } from './history';
+import type { PageZoom } from '../shared/pageZoom';
 
 /** Isolated world reserved for the agent bridge; page scripts cannot reach it. */
 const AGENT_WORLD_ID = 1729;
@@ -26,6 +34,7 @@ function loadBridgeSource(): string {
 }
 
 export class Tab {
+  manualZoomLevel?: number;
   readonly id = randomUUID();
   readonly view: WebContentsView;
   pinned = false;
@@ -40,7 +49,8 @@ export class Tab {
   /** Set when the tab was created by the agent, so it can be cleaned up. */
   createdByAgent = false;
 
-  constructor(preloadPath: string | undefined, partition: string, popupOptions?: WebContentsViewConstructorOptions) {
+  constructor(preloadPath: string | undefined, partition: string, popupOptions?: WebContentsViewConstructorOptions,
+    preloadInSubframes = Boolean(preloadPath)) {
     this.view = new WebContentsView({
       ...(popupOptions?.webContents ? { webContents: popupOptions.webContents } : {}),
       webPreferences: {
@@ -48,7 +58,7 @@ export class Tab {
         preload: preloadPath,
         contextIsolation: true,
         nodeIntegration: false,
-        nodeIntegrationInSubFrames: Boolean(preloadPath),
+        nodeIntegrationInSubFrames: preloadInSubframes,
         sandbox: true,
         partition,
         // Pages get the standard web security model; the agent reaches them
@@ -182,7 +192,10 @@ export interface TabManagerOptions {
   partition: string;
   history?: HistoryStore;
   privateBrowsing?: boolean;
+  privacySettings?: () => BrowserPrivacySettings & { httpsOnly?: boolean; interfaceLanguage?: InterfaceLanguage };
+  getRegularMenu?: () => Menu | undefined;
   homepage: string;
+  defaultPageZoom?: PageZoom;
   onFindResult: (r: { activeMatch: number; matches: number }) => void;
 }
 
@@ -275,7 +288,8 @@ export class TabManager extends EventEmitter {
   }
 
   private createTab(url: string | undefined, opts: { background?: boolean; byAgent?: boolean; focus?: boolean }, popupOptions?: WebContentsViewConstructorOptions): Tab {
-    const tab = new Tab(this.opts.preloadPath, this.opts.partition, popupOptions);
+    const tab = new Tab(this.opts.preloadPath, this.opts.partition, popupOptions,
+      Boolean(this.opts.preloadPath) && !this.opts.privateBrowsing);
     tab.createdByAgent = Boolean(opts.byAgent);
     this.wire(tab);
     this.tabs.push(tab);
@@ -410,7 +424,9 @@ export class TabManager extends EventEmitter {
     void stripContents.loadFile(path.join(__dirname, '..', 'renderer', 'detached', 'index.html'), { hash: id }).catch(() => {});
     const regularMenu = Menu.getApplicationMenu();
     const restoreMenu = () => {
-      if (process.platform === 'darwin' && Menu.getApplicationMenu() === menu) Menu.setApplicationMenu(regularMenu);
+      if (process.platform === 'darwin' && Menu.getApplicationMenu() === menu) {
+        Menu.setApplicationMenu(this.opts.getRegularMenu ? this.opts.getRegularMenu() ?? null : regularMenu);
+      }
     };
     const menu = Menu.buildFromTemplate([
       ...(process.platform === 'darwin' ? [{ role: 'appMenu' as const }] : []),
@@ -498,20 +514,38 @@ export class TabManager extends EventEmitter {
 
   private static readonly ZOOM_STEPS = [-3, -2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2, 2.5, 3, 4];
 
+  setDefaultPageZoom(percent: PageZoom) {
+    if (this.opts.defaultPageZoom === percent) return;
+    this.opts.defaultPageZoom = percent;
+    for (const tab of this.tabs) {
+      if (tab.manualZoomLevel === undefined && tab.liveWc) this.applyPageZoom(tab, tab.liveWc.getURL());
+    }
+  }
+
+  private applyPageZoom(tab: Tab, url: string) {
+    if (tab.manualZoomLevel !== undefined) {
+      tab.wc.setZoomLevel(tab.manualZoomLevel);
+    } else {
+      const percent = /^(?:https?|file|blob|data):/i.test(url) ? this.opts.defaultPageZoom ?? 100 : 100;
+      tab.wc.setZoomFactor(percent / 100);
+    }
+  }
+
   /** Chrome-like stepping, rather than free-running zoom levels. */
   zoom(id: string, direction: 'in' | 'out' | 'reset') {
     const tab = this.byId(id);
     if (!tab) return;
     if (direction === 'reset') {
-      tab.wc.setZoomLevel(0);
+      tab.manualZoomLevel = undefined;
     } else {
       const current = tab.wc.getZoomLevel();
       const steps = TabManager.ZOOM_STEPS;
       const nearest = steps.reduce((a, b) => (Math.abs(b - current) < Math.abs(a - current) ? b : a));
       const i = steps.indexOf(nearest);
       const next = steps[Math.max(0, Math.min(steps.length - 1, i + (direction === 'in' ? 1 : -1)))];
-      tab.wc.setZoomLevel(next);
+      tab.manualZoomLevel = next;
     }
+    this.applyPageZoom(tab, tab.wc.getURL());
     this.emitUpdate();
   }
 
@@ -581,6 +615,7 @@ export class TabManager extends EventEmitter {
 
   private wire(tab: Tab) {
     const wc = tab.wc;
+    if (this.opts.privacySettings) protectPage(wc, this.opts.privacySettings);
     const update = () => this.emitUpdate();
     // Isolated mode applies zoom without affecting other tabs on the same site.
     wc.setZoomMode('isolated');
@@ -597,7 +632,8 @@ export class TabManager extends EventEmitter {
         return;
       }
       const zoomModifier = process.platform === 'darwin' ? input.meta : input.control;
-      if (!this.contentVisible || this.activeId !== tab.id || input.type !== 'keyDown' || !zoomModifier || input.alt) return;
+      if (!(this.detached.has(tab.id) || (this.contentVisible && this.activeId === tab.id)) ||
+          input.type !== 'keyDown' || !zoomModifier || input.alt) return;
       const direction = input.key === '+' || input.key === '=' ? 'in' : input.key === '-' ? 'out' : input.key === '0' ? 'reset' : null;
       if (!direction) return;
       event.preventDefault();
@@ -618,20 +654,52 @@ export class TabManager extends EventEmitter {
       if (!this.opts.privateBrowsing && this.contentVisible && this.activeId === tab.id) void this.capturePreview(tab);
     });
     let navigationVersion = 0;
+    let httpFallback: { page: string; target: URL; version: number } | null = null;
+    let confirmingHttp = false;
+    wc.ipc.handle(CH.continueHttp, async event => {
+      const fallback = httpFallback;
+      const isCurrent = () => fallback && fallback === httpFallback && !wc.isDestroyed() &&
+        navigationVersion === fallback.version && wc.getURL() === fallback.page && this.opts.privacySettings?.().httpsOnly;
+      if (!fallback || confirmingHttp || event.senderFrame !== wc.mainFrame || !isCurrent()) return;
+      const owner = this.hostWindow(tab.id);
+      if (owner.isDestroyed()) return;
+      confirmingHttp = true;
+      try {
+        const language = this.opts.privacySettings?.().interfaceLanguage ?? 'en';
+        const localize = (message: string) => interfaceText(language, message);
+        const answer = await dialog.showMessageBox(owner, {
+          type: 'warning',
+          message: localize('Continue without a secure connection?'),
+          detail: fallback.target.origin + '\n\n' +
+            localize('People on your network may be able to read or change what you send. Avoid entering passwords or payment details.'),
+          buttons: [localize('Cancel'), localize('Continue to HTTP site')],
+          defaultId: 0, cancelId: 0, noLink: true,
+        });
+        if (answer.response !== 1 || !isCurrent()) return;
+        httpFallback = null;
+        allowHttpSite(wc, fallback.target.origin);
+        void wc.loadURL(fallback.target.href).catch(() => {});
+      } finally {
+        confirmingHttp = false;
+      }
+    });
     wc.on('did-start-navigation', (details) => {
-      if (!details.isMainFrame) return;
-      // A failed load produces extra navigations of its own — Chromium's error
-      // commit, and ours replacing it. Neither is a fresh attempt, so neither
-      // may clear the failure they exist to report.
-      if (!isErrorArtefact(details.url, tab.failedUrl)) {
+      if (!details.isMainFrame || details.isSameDocument) return;
+      if (details.url && !isErrorDocument(details.url)) {
         navigationVersion++;
-        tab.error = null;
-        tab.failedUrl = null;
+        httpFallback = null;
+        if (details.url !== tab.failedUrl) {
+          tab.error = null;
+          tab.failedUrl = null;
+        }
       }
       update();
     });
     wc.on('did-navigate', (_e, url) => {
+      this.applyPageZoom(tab, url);
       if (!isErrorDocument(url)) {
+        if (failedHttpsUpgrade(wc, url)) clearHttpsUpgrade(wc);
+        httpFallback = null;
         tab.error = null;
         tab.failedUrl = null;
       }
@@ -648,11 +716,17 @@ export class TabManager extends EventEmitter {
       // -3 is ERR_ABORTED, emitted on ordinary navigation cancellation.
       if (!isMainFrame || code === -3 || url.startsWith('nabsun://error')) return;
       tab.error = `${desc} (${code}) while loading ${url}`;
-      tab.failedUrl = url;
+      const upgrade = this.opts.privacySettings?.().httpsOnly ? failedHttpsUpgrade(wc, url) : null;
+      if (upgrade) clearHttpsUpgrade(wc);
+      const retryUrl = upgrade?.original ?? url;
+      tab.failedUrl = retryUrl;
       const failedVersion = navigationVersion;
       // `desc` is the symbolic name, e.g. ERR_NAME_NOT_RESOLVED.
-      renderErrorPage(wc, { url, code: desc, desc: `${desc} (${code})` },
-        () => navigationVersion === failedVersion && tab.failedUrl === url);
+      const query = new URLSearchParams({ url: retryUrl, code: upgrade ? 'NABSUN_HTTPS_ONLY' : desc,
+        desc: `${desc} (${code})`, ...(upgrade?.canContinue ? { allowHttp: '1' } : {}) });
+      const page = `nabsun://error/?${query}`;
+      httpFallback = upgrade?.canContinue ? { page, target: new URL(upgrade.original), version: failedVersion } : null;
+      renderErrorPage(wc, page, () => navigationVersion === failedVersion && tab.failedUrl === retryUrl);
       update();
     });
     wc.on('media-started-playing', update);
@@ -780,6 +854,10 @@ export class TabManager extends EventEmitter {
   }
 
   async callBridge<T>(tab: Tab, expression: string, signal?: AbortSignal): Promise<T> {
+    return withResponsivePage(tab.wc, () => this.runBridge<T>(tab, expression, signal), signal);
+  }
+
+  private async runBridge<T>(tab: Tab, expression: string, signal?: AbortSignal): Promise<T> {
     const routed=await frameBridge.route(tab.wc,expression,signal);
     if(routed.handled)return routed.value as T;
     const result=await this.callMainBridge<T>(tab,expression,signal);
@@ -839,19 +917,25 @@ export class TabManager extends EventEmitter {
   }
 
   /** Waits until the document is complete and the network has gone quiet. */
-  async waitForSettled(tab: Tab, timeoutMs = 15_000): Promise<void> {
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-      if (!tab.wc.isLoading()) {
-        try {
-          const r = await this.callBridge<{ ready: boolean }>(tab, 'window.__nabsunAgent.readyState()');
-          if (r.ready) return;
-        } catch {
-          // Mid-navigation the world is torn down; retry on the next tick.
+  async waitForSettled(tab: Tab, timeoutMs = 15_000, signal?: AbortSignal): Promise<void> {
+    const contents = tab.liveWc;
+    if (!contents) return;
+    await withResponsivePage(contents, async () => {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline && !contents.isDestroyed()) {
+        signal?.throwIfAborted();
+        if (!contents.isLoading()) {
+          try {
+            const result = await this.callBridge<{ ready: boolean }>(tab, 'window.__nabsunAgent.readyState()', signal);
+            if (result.ready) return;
+          } catch {
+            signal?.throwIfAborted();
+            // Mid-navigation the world is torn down; retry on the next tick.
+          }
         }
+        await delay(150);
       }
-      await delay(150);
-    }
+    }, signal);
   }
 
   async screenshot(tab: Tab, maxWidth = 1200): Promise<{ data: string; mediaType: string }> {
@@ -905,27 +989,14 @@ export function isPrivateWebUrl(url: string): boolean {
  * A failed first navigation commits no entry, so `getURL()` stays empty
  * afterwards. `Tab.failedUrl` records the address for the omnibox.
  */
-function renderErrorPage(
-  wc: WebContents, params: { url: string; code: string; desc: string }, stillFailed: () => boolean,
-): void {
-  const query = new URLSearchParams(params).toString();
+function renderErrorPage(wc: WebContents, page: string, stillFailed: () => boolean): void {
   setTimeout(() => {
     if (wc.isDestroyed() || !stillFailed()) return;
-    void wc.loadURL(`nabsun://error?${query}`).catch(() => {});
+    void wc.loadURL(page).catch(() => {});
   }, 0);
 }
 
-/**
- * True for the URLs a failed navigation leaves behind: nothing committed, the
- * address that failed, Chromium's internal error document, or our replacement.
- */
 function isErrorDocument(url: string): boolean {
   return url.startsWith('chrome-error://') || url.startsWith('nabsun://error');
-}
-
-function isErrorArtefact(url: string, failedUrl: string | null): boolean {
-  if (!url) return true;
-  if (isErrorDocument(url)) return true;
-  return failedUrl !== null && url === failedUrl;
 }
 

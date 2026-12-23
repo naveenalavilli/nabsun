@@ -34,7 +34,7 @@ function renderSnapshot(snap: PageSnapshot): string {
  */
 async function settle(ctx: ToolContext, tab: Tab, ms = 600) {
   await delay(ms);
-  await ctx.tabs.waitForSettled(tab, 8_000);
+  await ctx.tabs.waitForSettled(tab, 8_000, ctx.signal);
 }
 
 interface InputTarget { x:number; y:number; role:string; name:string; type:string; multiline?:boolean; value?:string }
@@ -106,7 +106,7 @@ export function browserTools(): Tool[] {
       },
       async (input, ctx) => {
         const tab = target(ctx, input);
-        await ctx.tabs.waitForSettled(tab, 8_000);
+        await ctx.tabs.waitForSettled(tab, 8_000, ctx.signal);
         const snap = await ctx.tabs.callBridge<PageSnapshot>(
           tab,
           `window.__nabsunAgent.snapshot({ viewportOnly: ${bool(input.viewportOnly)}, maxChars: ${Math.max(1000, Math.min(24000, num(input.maxChars, 8000)))} })`,
@@ -131,7 +131,7 @@ export function browserTools(): Tool[] {
       },
       async (input, ctx) => {
         const tab = target(ctx, input);
-        const url = resolveNavigationInput(str(input.url), ctx.settings.get().searchEngine);
+        const url = resolveNavigationInput(str(input.url), ctx.settings.get());
         ctx.status(`Navigating to ${url}`);
         assertLive(ctx, 'this navigation');
         ctx.tabs.navigate(tab.id, url);
@@ -388,7 +388,7 @@ export function browserTools(): Tool[] {
       },
       async (input, ctx) => {
         const tab = target(ctx, input);
-        await ctx.tabs.waitForSettled(tab, 8_000);
+        await ctx.tabs.waitForSettled(tab, 8_000, ctx.signal);
         const selector = input.selector === undefined ? 'undefined' : JSON.stringify(str(input.selector));
         const offset = Math.max(0, Math.floor(num(input.offset, 0)));
         const res = await ctx.tabs.callBridge<{ text: string; truncated: boolean }>(
@@ -550,7 +550,7 @@ export function browserTools(): Tool[] {
         while (Date.now() < deadline) {
           if (ctx.signal.aborted) return 'Wait aborted.';
           if (!wanted) {
-            await ctx.tabs.waitForSettled(tab, maxMs);
+            await ctx.tabs.waitForSettled(tab, maxMs, ctx.signal);
             return 'Page settled.';
           }
           const hits = await ctx.tabs

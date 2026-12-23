@@ -19,7 +19,7 @@ async function main() {
       const results = [];
       const check = (name, ok) => { if (!ok) throw Error(name); results.push(name); };
       const tick = () => new Promise(r => setTimeout(r, 20));
-      let settings = { provider: 'codex-cli', models: { 'codex-cli': '', 'claude-cli': 'opus', local: 'local-model' }, onboardingCompleted: false };
+      let settings = { interfaceLanguage: 'en', provider: 'codex-cli', models: { 'codex-cli': '', 'claude-cli': 'opus', local: 'local-model' }, onboardingCompleted: false };
       let fail = false, finished, modelChanged = () => {}, downloadCalls = 0, cancelCalls = 0;
       let modelStatus = { state:'ready', source:'bundled', downloadedBytes:1282439264, totalBytes:1282439264, displayName:'Qwen3 1.7B' };
       window.nabsun = { settings: {
@@ -165,40 +165,98 @@ async function main() {
       welcome.render(settings);
       check('accepted agreement does not repeat when the guide is reopened', !main.querySelector('#usage-agreement-heading'));
       welcome.openGuide();
+      main.id = 'workspace';
+      const pickLanguage = async value => {
+        const select = main.querySelector('.interface-language select');
+        select.value = value;
+        select.dispatchEvent(new Event('change'));
+        await tick();
+      };
+      settings.usageAgreementVersion = 0;
+      welcome.render(settings);
+      await pickLanguage('ar');
+      check('Arabic is saved before consent without accepting it', settings.interfaceLanguage === 'ar' && settings.usageAgreementVersion === 0);
+      check('Arabic agreement translates and uses right-to-left layout', main.dir === 'rtl' && document.documentElement.lang === 'ar' && main.querySelector('#usage-agreement-heading').textContent === 'قبل استخدام المساعد');
+      fail = true;
+      await pickLanguage('es');
+      check('language save errors leave the previous language in use', settings.interfaceLanguage === 'ar' && main.querySelector('select').value === 'ar');
+      fail = false;
+      await pickLanguage('es');
+      check('Spanish switches the existing agreement back to left-to-right', main.dir === 'ltr' && main.querySelector('#usage-agreement-heading').textContent === 'Antes de usar el asistente');
+      for (const [locale, heading] of [
+        ['hi', 'सहायक इस्तेमाल करने से पहले'], ['ja', 'アシスタントを使う前に'],
+        ['ko', '어시스턴트를 사용하기 전에'], ['zh-CN', '使用助手之前'],
+      ]) {
+        await pickLanguage(locale);
+        check(locale + ' translates consent before accepting it', settings.interfaceLanguage === locale &&
+          document.documentElement.lang === locale && main.dir === 'ltr' && settings.usageAgreementVersion === 0 &&
+          main.querySelector('#usage-agreement-heading').textContent === heading);
+      }
+      await pickLanguage('es');
+      settings.usageAgreementVersion = 1;
+      welcome.render(settings);
+      await tick();
+      check('language survives remount and translates account and download choices', main.querySelector('select').value === 'es' && main.querySelector('[data-model-action=codex-cli]').textContent === 'Iniciar sesión con ChatGPT');
+      await pickLanguage('en');
+      check('switching back restores the English copy', main.querySelector('h1').textContent === 'Choose your assistant' && main.querySelector('[data-model-action=codex-cli]').textContent === 'Sign in with ChatGPT');
       return results;
     })()`);
     results.forEach(name => console.log('PASS ' + name));
     await win.webContents.insertCSS(fs.readFileSync(path.join(__dirname, '../src/renderer/shell/styles.css'), 'utf8'));
+    const divider = await win.webContents.executeJavaScript(`(() => {
+      const chrome = document.documentElement;
+      chrome.classList.add('browser-window', 'assistant-attached');
+      const resizer = document.createElement('div');
+      resizer.id = 'sidebar-resizer';
+      resizer.classList.add('dragging');
+      document.body.append(resizer);
+      const shownDuringBrowsing = getComputedStyle(resizer).display === 'block';
+      chrome.classList.add('workspace-open');
+      const hiddenDuringSetup = getComputedStyle(resizer).display === 'none';
+      chrome.classList.remove('workspace-open', 'assistant-attached', 'browser-window');
+      resizer.remove();
+      return shownDuringBrowsing && hiddenDuringSetup;
+    })()`);
+    if (!divider) throw Error('Assistant divider must appear only while browsing');
+    console.log('PASS assistant divider stays hidden over full-width setup');
     await win.webContents.executeJavaScript(`document.querySelector('main').className = 'welcome'; document.querySelector('main').style.height = '100vh';`);
-    for (const width of [320, 420, 900, 1280]) {
-      win.setContentSize(width, 700);
-      for (const theme of ['light', 'dark']) {
-        await win.webContents.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`);
-        const fits = await win.webContents.executeJavaScript(`(async () => {
-          document.querySelector('#guide-tab-0').click();
-          const root = document.querySelector('main');
-          root.querySelector('.guide-tour').open = false;
-          await new Promise(resolve => setTimeout(resolve, 20));
-          root.querySelector('[data-model-action=skip]').scrollIntoView({ block: 'center' });
-          const skip = root.querySelector('[data-model-action=skip]').getBoundingClientRect();
-          return root.scrollWidth <= root.clientWidth && skip.bottom <= innerHeight && skip.top >= 0;
-        })()`);
-        if (!fits) throw Error('Welcome layout overflow: ' + width + ' ' + theme);
-        console.log('PASS welcome fits and skip is reachable: ' + width + ' ' + theme);
-        await win.webContents.executeJavaScript(`document.querySelector('.guide-tour').open = true; new Promise(resolve => setTimeout(resolve, 20))`);
-        for (const step of [0,1,2]) {
-          const fitsPanel = await win.webContents.executeJavaScript(`(() => {
-            document.querySelector('[data-guide-step="${step}"]').click();
+    for (const locale of ['en', 'es', 'ar', 'hi', 'ja', 'ko', 'zh-CN']) {
+      await win.webContents.executeJavaScript(`(async () => {
+        const picker = document.querySelector('.interface-language select');
+        picker.value = '${locale}';
+        picker.dispatchEvent(new Event('change'));
+        await new Promise(resolve => setTimeout(resolve, 20));
+      })()`);
+      for (const width of [320, 420, 900, 1280]) {
+        win.setContentSize(width, 700);
+        for (const theme of ['light', 'dark']) {
+          await win.webContents.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`);
+          const fits = await win.webContents.executeJavaScript(`(async () => {
+            document.querySelector('#guide-tab-0').click();
             const root = document.querySelector('main');
-            const panels = [...document.querySelectorAll('.guide-panel')];
-            const needsVerticalScroll = root.scrollHeight > root.clientHeight + 1;
-            return root.scrollWidth <= root.clientWidth && panels.filter(panel => !panel.hidden).length === 1
-              && (innerWidth < 900 || !needsVerticalScroll);
+            root.querySelector('.guide-tour').open = false;
+            await new Promise(resolve => setTimeout(resolve, 20));
+            root.querySelector('[data-model-action=skip]').scrollIntoView({ block: 'center' });
+            const skip = root.querySelector('[data-model-action=skip]').getBoundingClientRect();
+            return root.scrollWidth <= root.clientWidth && skip.bottom <= innerHeight && skip.top >= 0;
           })()`);
-          if (!fitsPanel) throw Error('Guide section overflow: ' + step + ' ' + width + ' ' + theme);
-        }
-        console.log('PASS all guide sections fit: ' + width + ' ' + theme);
+          if (!fits) throw Error('Welcome layout overflow: ' + locale + ' ' + width + ' ' + theme);
+          console.log('PASS welcome fits and skip is reachable: ' + locale + ' ' + width + ' ' + theme);
+          await win.webContents.executeJavaScript(`document.querySelector('.guide-tour').open = true; new Promise(resolve => setTimeout(resolve, 20))`);
+          for (const step of [0,1,2]) {
+            const fitsPanel = await win.webContents.executeJavaScript(`(() => {
+              document.querySelector('[data-guide-step="${step}"]').click();
+              const root = document.querySelector('main');
+              const panels = [...document.querySelectorAll('.guide-panel')];
+              const needsVerticalScroll = root.scrollHeight > root.clientHeight + 1;
+              return { fits: root.scrollWidth <= root.clientWidth && panels.filter(panel => !panel.hidden).length === 1
+                && (innerWidth < 900 || !needsVerticalScroll), scrollHeight: root.scrollHeight, height: root.clientHeight };
+            })()`);
+            if (!fitsPanel.fits) throw Error('Guide section overflow: ' + step + ' ' + locale + ' ' + width + ' ' + theme + ' ' + JSON.stringify(fitsPanel));
+          }
+          console.log('PASS all guide sections fit: ' + locale + ' ' + width + ' ' + theme);
 
+        }
       }
     }
   } finally { win.destroy(); }

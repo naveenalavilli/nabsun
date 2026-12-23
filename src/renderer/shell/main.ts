@@ -1,3 +1,5 @@
+import { isImeKey } from './keyboard';
+import { applyInterfaceLanguage, t, translateUI } from './i18n';
 import { APPROVAL_MODES, approvalMode, needsSetupPrompt, needsUsageAgreement } from '../../shared/assistantSettings';
 import type { DownloadEntry, ExtensionStatus, ProviderId, Settings, TabState, WindowState } from '../../shared/types';
 import { WorkflowsView } from './workflows';
@@ -186,6 +188,7 @@ function renderToolbar(next: WindowState) {
   reload.title = active?.loading ? 'Stop loading' : 'Reload (Ctrl+R)';
 
   const url = active?.url ?? '';
+  $('#site-controls').hidden = !!active?.error || !/^https?:\/\//i.test(url);
   if (/^nabsun:\/\/settings\/?$/.test(url)) {
     omnibox.classList.remove('placeholder');
     omniboxScheme.textContent = '';
@@ -241,7 +244,7 @@ function wireToolbar() {
   omnibox.addEventListener('click', () => openOmnibox());
   newTabAddress.addEventListener('blur', closeNewTabAddress);
   newTabAddress.addEventListener('keydown', event => {
-    if (event.isComposing) return;
+    if (isImeKey(event)) return;
     if (event.key === 'Escape') closeNewTabAddress();
     if (event.key !== 'Enter' || !addressTabId || !newTabAddress.value.trim()) return;
     event.preventDefault();
@@ -263,6 +266,10 @@ function wireToolbar() {
 
   $('#win-min').addEventListener('click', () => window.nabsun.window.minimize());
   $('#browser-menu').addEventListener('click', () => window.nabsun.window.showMenu());
+  $('#site-controls').addEventListener('click', () => {
+    const bounds = $('#site-controls').getBoundingClientRect();
+    window.nabsun.window.showSiteControls(Math.round(bounds.left), Math.round(bounds.bottom));
+  });
   $('#win-max').addEventListener('click', () => window.nabsun.window.maximize());
   $('#win-close').addEventListener('click', () => window.nabsun.window.close());
 }
@@ -322,21 +329,28 @@ function wireSidebarResize() {
   const resizer = $('#sidebar-resizer');
   let dragging = false;
 
+  const finishResize = () => {
+    dragging = false;
+    resizer.classList.remove('dragging');
+  };
+
   resizer.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || document.documentElement.classList.contains('workspace-open')) return;
     dragging = true;
     resizer.classList.add('dragging');
     e.preventDefault();
   });
   window.addEventListener('mousemove', (e) => {
     if (!dragging) return;
+    if (!(e.buttons & 1) || document.documentElement.classList.contains('workspace-open')) {
+      finishResize();
+      return;
+    }
     // The sidebar is anchored right, so its width is the distance to the edge.
     window.nabsun.window.resizeSidebar(Math.round(window.innerWidth - e.clientX));
   });
-  window.addEventListener('mouseup', () => {
-    if (!dragging) return;
-    dragging = false;
-    resizer.classList.remove('dragging');
-  });
+  window.addEventListener('mouseup', finishResize);
+  window.addEventListener('blur', finishResize);
 }
 
 /* ------------------------------------------------------------- downloads -- */
@@ -539,10 +553,26 @@ type ViewName =
   | 'bookmarks'
   | 'saved-workspaces'
   | 'scheduled-tasks'
+  | 'saved-prompts'
   | 'passwords';
 
 const selectedSessionIds = new Set<string>();
 let bulkDeleteArmed = false;
+let sessionsRevision = 0;
+const sessionSearch = $<HTMLInputElement>('#session-search');
+let sessionSearchTimer: ReturnType<typeof setTimeout>;
+sessionSearch.addEventListener('input', () => {
+  selectedSessionIds.clear();
+  bulkDeleteArmed = false;
+  sessionsRevision++;
+  const status = document.createElement('p');
+  status.className = 'muted';
+  status.setAttribute('role', 'status');
+  status.textContent = t('Searching chats…');
+  $('#session-list').replaceChildren(status);
+  clearTimeout(sessionSearchTimer);
+  sessionSearchTimer = setTimeout(() => void renderSessions(true), 120);
+});
 
 function showView(name: ViewName) {
   if (name !== 'history') {
@@ -550,6 +580,7 @@ function showView(name: ViewName) {
     bulkDeleteArmed = false;
   }
   if (!assistantWindow && settings && needsUsageAgreement(settings)) name = 'onboarding';
+  if (assistantWindow && name !== 'passwords') passwordsView.clear();
   if (name === 'settings' || name === 'onboarding') {
     window.nabsun.window.openWorkspace(name);
     return;
@@ -565,8 +596,76 @@ function showView(name: ViewName) {
   if (name === 'bookmarks') void bookmarksView.render();
   if (name === 'saved-workspaces') void savedWorkspacesView.render();
   if (name === 'scheduled-tasks') void scheduledTasksView.render();
+  if (name === 'saved-prompts') void renderSavedPrompts();
   if (name === 'passwords') void passwordsView.render();
   if (name === 'history') void renderSessions();
+}
+
+async function renderSavedPrompts() {
+  const list = $('#saved-prompt-list');
+  const status = $('#saved-prompt-status');
+  try {
+    const prompts = await window.nabsun.savedPrompts.list();
+    list.replaceChildren();
+    if (!prompts.length) list.textContent = t('No saved prompts yet.');
+    for (const prompt of prompts) {
+      const item = document.createElement('article');
+      item.className = 'saved-workspace-card';
+      const name = Object.assign(document.createElement('h3'), { textContent: prompt.name });
+      const preview = Object.assign(document.createElement('p'), { textContent: prompt.text, dir: 'auto' });
+      const use = Object.assign(document.createElement('button'), { type: 'button', className: 'primary', textContent: 'Add to draft' });
+      use.addEventListener('click', () => {
+        const existing = $<HTMLTextAreaElement>('#prompt').value;
+        showView('chat');
+        chat.ask(existing.trim() ? `${existing}\n\n${prompt.text}` : prompt.text);
+      });
+      const remove = Object.assign(document.createElement('button'), { type: 'button', className: 'ghost', textContent: 'Remove' });
+      remove.addEventListener('click', async () => {
+        remove.disabled = true;
+        try {
+          await window.nabsun.savedPrompts.remove(prompt.id);
+          await renderSavedPrompts();
+        } catch {
+          status.textContent = t('Could not remove the prompt. Try again.');
+          remove.disabled = false;
+        }
+      });
+      const actions = Object.assign(document.createElement('div'), { className: 'saved-workspace-actions' });
+      const edit = document.createElement('details');
+      edit.className = 'saved-prompt-edit';
+      edit.innerHTML = '<summary>Edit</summary><form><label>Name<input name="name" maxlength="80" required></label>' +
+        '<label>Prompt<textarea name="text" rows="4" maxlength="4000" required></textarea></label>' +
+        '<button type="submit" class="primary">Save prompt</button><p class="hint" role="status"></p></form>';
+      const editForm = edit.querySelector('form')!;
+      editForm.querySelector<HTMLInputElement>('input[name="name"]')!.value = prompt.name;
+      editForm.querySelector<HTMLTextAreaElement>('textarea[name="text"]')!.value = prompt.text;
+      editForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        const fields = new FormData(editForm);
+        const save = editForm.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+        const feedback = editForm.querySelector<HTMLElement>('[role="status"]')!;
+        save.disabled = true;
+        feedback.textContent = '';
+        try {
+          await window.nabsun.savedPrompts.save(String(fields.get('name') ?? ''), String(fields.get('text') ?? ''), prompt.id);
+          status.textContent = t('Prompt saved.');
+          await renderSavedPrompts();
+          $('#saved-prompt-status').focus();
+        } catch {
+          feedback.textContent = t('Could not save the prompt. Check its name and text and try again.');
+        } finally {
+          save.disabled = false;
+        }
+      });
+      actions.append(use, remove);
+      translateUI(actions);
+      translateUI(edit);
+      item.append(name, preview, actions, edit);
+      list.append(item);
+    }
+  } catch {
+    status.textContent = t('Could not load saved prompts.');
+  }
 }
 
 function closeWorkspace() {
@@ -576,9 +675,19 @@ function closeWorkspace() {
   window.nabsun.window.openWorkspace(null);
 }
 
-async function renderSessions() {
-  const list = await window.nabsun.sessions.list();
+async function renderSessions(force = false) {
+  if (!$('#view-history').classList.contains('active')) return;
   const container = $('#session-list');
+  if (!force && container.querySelector('.session-rename-input:focus')) return;
+  const revision = ++sessionsRevision;
+  const query = sessionSearch.value.trim();
+  const list = await window.nabsun.sessions.list(query).catch(() => null);
+  if (revision !== sessionsRevision || query !== sessionSearch.value.trim() || !$('#view-history').classList.contains('active')) return;
+  if (!force && container.querySelector('.session-rename-input:focus')) return;
+  if (!list) {
+    container.textContent = t('Could not load chats. Try again.');
+    return;
+  }
   container.textContent = '';
   const availableIds = new Set(list.map((item) => item.id));
   let selectionPruned = false;
@@ -595,7 +704,7 @@ async function renderSessions() {
     container.append(
       Object.assign(document.createElement('div'), {
         className: 'muted',
-        textContent: 'No previous chats yet.',
+        textContent: query ? t('No chats match your search.') : t('No previous chats yet.'),
       }),
     );
     return;
@@ -704,6 +813,17 @@ async function renderSessions() {
     const title = document.createElement('span');
     title.className = 't';
     title.textContent = item.title;
+    const text = document.createElement('span');
+    text.className = 'session-open-text';
+    text.append(title);
+    if (item.snippet) {
+      const snippet = document.createElement('span');
+      snippet.className = 'session-match muted';
+      snippet.dir = 'auto';
+      snippet.textContent = item.snippet;
+      text.append(snippet);
+      open.setAttribute('aria-description', item.snippet);
+    }
 
     const when = document.createElement('span');
     when.className = 'muted';
@@ -719,12 +839,60 @@ async function renderSessions() {
       await renderSessions();
     });
 
-    open.append(title, when);
+    open.append(text, when);
     open.addEventListener('click', async () => {
       await chat.open(item.id);
       showView('chat');
     });
-    row.append(select, open, del);
+    const actions = document.createElement('details');
+    actions.className = 'session-actions';
+    const more = document.createElement('summary');
+    more.textContent = 'Chat options';
+    const form = document.createElement('form');
+    const name = document.createElement('input');
+    name.type = 'text';
+    name.required = true;
+    name.maxLength = 120;
+    name.value = item.title;
+    name.className = 'session-rename-input';
+    name.setAttribute('aria-label', 'Chat name');
+    const rename = document.createElement('button');
+    rename.type = 'submit';
+    rename.className = 'ghost';
+    rename.textContent = 'Rename';
+    const saveTranscript = document.createElement('button');
+    saveTranscript.type = 'button';
+    saveTranscript.className = 'ghost';
+    saveTranscript.textContent = 'Export transcript';
+    const status = document.createElement('p');
+    status.className = 'hint';
+    status.setAttribute('role', 'status');
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      rename.disabled = true;
+      try {
+        await window.nabsun.sessions.rename(item.id, name.value);
+        await renderSessions(true);
+      } catch {
+        status.textContent = 'Could not rename the chat. Enter a name and try again.';
+      } finally {
+        rename.disabled = false;
+      }
+    });
+    saveTranscript.addEventListener('click', async () => {
+      saveTranscript.disabled = true;
+      status.textContent = '';
+      try {
+        if (await window.nabsun.sessions.export(item.id)) status.textContent = 'Transcript saved.';
+      } catch {
+        status.textContent = 'Could not save the transcript. Try again.';
+      } finally {
+        saveTranscript.disabled = false;
+      }
+    });
+    form.append(name, rename, saveTranscript, status);
+    actions.append(more, form);
+    row.append(select, open, del, actions);
     items.append(row);
   }
   updateSelection();
@@ -741,7 +909,7 @@ const savedWorkspacesView = new SavedWorkspacesView($('#saved-workspaces-body'),
   showView('chat');
   chat.ask(text);
   return true;
-});
+}, () => chat.currentSessionId);
 const scheduledTasksView = new ScheduledTasksView($('#scheduled-tasks-body'), async id => {
   if ($<HTMLTextAreaElement>('#prompt').value.trim()) return false;
   await chat.open(id);
@@ -754,20 +922,27 @@ const extensionsView = new ExtensionsView();
 const workflowsView = assistantWindow ? null : new WorkflowsView($('#workflows-body'));
 const activityView = assistantWindow ? null : new ActivityView($('#activity-body'));
 let setupAccount: ProviderId | undefined;
-const settingsView = new SettingsView((next) => {
-  settings = next;
-  applyTheme(next.theme);
-}, provider => {
-  if (setupAccount !== provider) return;
-  setupAccount = undefined;
-  window.nabsun.window.openWorkspace('settings', 'assistant-choice');
-}, async () => {
+async function openPracticeTask() {
   await chat.start();
   await window.nabsun.tabs.create('nabsun://practice');
-  window.nabsun.window.prefillAssistant(
+  window.nabsun.window.prefillAssistant(t(
     'Fill out the practice return form using the sample order details on this page. Stop before submitting.',
-  );
-});
+  ));
+}
+
+const settingsView = new SettingsView((next) => {
+  settings = next;
+  applyInterfaceLanguage(next.interfaceLanguage);
+  applyTheme(next.theme);
+}, (provider, connected) => {
+  if (setupAccount !== provider) return;
+  if (!connected) {
+    window.nabsun.window.openWorkspace('settings', 'assistant-choice');
+    return;
+  }
+  setupAccount = undefined;
+  void openPracticeTask().catch(() => window.nabsun.window.openWorkspace('settings', 'assistant-choice'));
+}, openPracticeTask);
 let settingsRender: Promise<void> = Promise.resolve();
 let openOnboardingGuide = false;
 const onboarding = new OnboardingView($('#onboarding-body'), (next, destination, prompt, account) => {
@@ -838,6 +1013,24 @@ function wireSidebarButtons() {
   $('#saved-workspaces-btn').addEventListener('click', () => showView('saved-workspaces'));
   $('#assistant-saved-workspaces').addEventListener('click', () => showView('saved-workspaces'));
   $('#scheduled-tasks-btn').addEventListener('click', () => showView('scheduled-tasks'));
+  $('#saved-prompts-btn').addEventListener('click', () => showView('saved-prompts'));
+  const promptForm = $<HTMLFormElement>('#saved-prompt-form');
+  promptForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const form = new FormData(promptForm);
+    const button = promptForm.querySelector<HTMLButtonElement>('[type=submit]')!;
+    button.disabled = true;
+    try {
+      await window.nabsun.savedPrompts.save(String(form.get('name') ?? ''), String(form.get('text') ?? ''));
+      promptForm.reset();
+      $('#saved-prompt-status').textContent = t('Prompt saved.');
+      await renderSavedPrompts();
+    } catch {
+      $('#saved-prompt-status').textContent = t('Could not save the prompt. Check its name and text and try again.');
+    } finally {
+      button.disabled = false;
+    }
+  });
   $('#workspace-schedules-btn').addEventListener('click', () => showView('scheduled-tasks'));
   $('#passwords-btn').addEventListener('click', () => showView('passwords'));
   $('#browser-settings-btn').addEventListener('click', () => showView('settings'));
@@ -850,6 +1043,7 @@ function wireSidebarButtons() {
 
 function wireShortcuts() {
   window.addEventListener('keydown', (e) => {
+    if (isImeKey(e)) return;
     const ctrl = e.ctrlKey || e.metaKey;
     if (e.key === 'F12' || (e.key.toLowerCase() === 'i' && (window.nabsun.platform === 'darwin' ? e.metaKey && e.altKey : e.ctrlKey && e.shiftKey))) {
       e.preventDefault();
@@ -881,7 +1075,7 @@ window.nabsun.onWindowState((next) => {
   if (!assistantWindow) $('#sidebar').style.width = `${next.sidebarWidth}px`;
   $('#sidebar-toggle').classList.toggle('on', next.sidebarOpen);
   $('#sidebar-toggle').setAttribute('aria-pressed', String(next.sidebarOpen));
-  $('#sidebar-toggle').title = `${next.sidebarOpen ? 'Hide' : 'Show'} assistant (Ctrl+Shift+A)`;
+  $('#sidebar-toggle').title = t(next.sidebarOpen ? 'Hide assistant (Ctrl+Shift+A)' : 'Show assistant (Ctrl+Shift+A)');
   if (next.findOpen && findbar.hidden) openFind();
   if (!next.findOpen && !findbar.hidden) closeFind();
   renderTabs(next);
@@ -890,6 +1084,7 @@ window.nabsun.onWindowState((next) => {
 
 window.nabsun.onSettingsChanged((next) => {
   settings = next;
+  applyInterfaceLanguage(next.interfaceLanguage);
   applyTheme(next.theme);
   applyVerbose(next.verbose);
   $('#workspace-close').hidden = needsUsageAgreement(next);
@@ -923,11 +1118,12 @@ function applyTheme(theme: Settings['theme']): void {
 function applyVerbose(verbose: boolean): void {
   document.documentElement.classList.toggle('verbose', verbose);
   document.documentElement.classList.toggle('show-approval-messages', settings?.showApprovalMessages === true);
-  const button = document.querySelector('#approval-mode-button');
+  const button = document.querySelector<HTMLButtonElement>('#approval-mode-button');
   if (button && settings) {
     const { chip } = APPROVAL_MODES[approvalMode(settings)];
     button.textContent = chip;
-    button.setAttribute('aria-label', `Action approvals. ${chip}. Open settings.`);
+    translateUI(button);
+    button.setAttribute('aria-label', `${t('Action approvals')}. ${t(chip)}. ${t('Open settings')}.`);
   }
 }
 
@@ -961,6 +1157,11 @@ window.nabsun.onCommand((command, arg) => {
       if (arg === 'activity') void activityView?.render();
       $('#workspace-close').hidden = !!settings && needsUsageAgreement(settings);
       if (arg !== null && !$('#workspace-close').hidden) $('#workspace-close').focus();
+      break;
+    case 'continue-workspace-chat':
+      if (typeof arg === 'string' && !$<HTMLTextAreaElement>('#prompt').value.trim()) {
+        void chat.open(arg).then(() => showView('chat'));
+      }
       break;
     case 'prefill-prompt':
       showView('chat');
@@ -1060,6 +1261,7 @@ async function boot() {
 
   const finishStartup = async () => {
     settings = await window.nabsun.settings.get();
+    applyInterfaceLanguage(settings.interfaceLanguage);
     applyTheme(settings.theme);
     applyVerbose(settings.verbose);
     if (assistantWindow) {

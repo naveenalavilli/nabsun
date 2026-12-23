@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ChatMessage, ChatSession } from '../../shared/types';
+import type { ChatHistoryItem, ChatMessage, ChatSession } from '../../shared/types';
 
 /**
  * Attempts, spaced 10/20/40ms - about 70ms in total.
@@ -215,8 +215,8 @@ export class SessionStore {
     return session;
   }
 
-  list(): { id: string; title: string; updatedAt: number }[] {
-    const out: { id: string; title: string; updatedAt: number }[] = [];
+  list(): ChatHistoryItem[] {
+    const out: ChatHistoryItem[] = [];
     for (const name of fs.readdirSync(this.dir)) {
       if (!name.endsWith('.json')) continue;
       try {
@@ -233,6 +233,33 @@ export class SessionStore {
     return [...latest.values()].sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
+  async search(query: string, excluded: Set<string>, signal: AbortSignal): Promise<ChatHistoryItem[]> {
+    const text = query.trim().replace(/\s+/g, ' ');
+    const match = new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu');
+    const names = await fs.promises.readdir(this.dir, { withFileTypes: true });
+    const files = new Set(names.filter(name => name.isFile() && /^[a-zA-Z0-9-]+\.json$/.test(name.name))
+      .map(name => name.name.slice(0, -5)));
+    const results: ChatHistoryItem[] = [];
+    for (const id of new Set([...files, ...this.unsaved.keys()])) {
+      if (signal.aborted) return [];
+      if (excluded.has(id) || this.removed.has(id)) continue;
+      try {
+        const disk = !this.unsaved.has(id) && files.has(id)
+          ? JSON.parse(await fs.promises.readFile(this.file(id), { encoding: 'utf8', signal })) as ChatSession
+          : null;
+        const session = this.unsaved.get(id) ?? disk;
+        if (this.removed.has(id) || !session?.messages.length || session.kind === 'batch-row') continue;
+        const snippet = messageSnippet(session.messages, match);
+        if (match.test(session.title) || snippet) {
+          results.push({ id, title: session.title, updatedAt: session.updatedAt, snippet });
+        }
+      } catch {
+        // A missing, cancelled, or unreadable chat must not stop the search.
+      }
+    }
+    return signal.aborted ? [] : results.filter(chat => !this.removed.has(chat.id)).sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
   remove(id: string) {
     const file = this.file(id);
     try {
@@ -245,9 +272,26 @@ export class SessionStore {
   }
 
   rename(id: string, title: string) {
+    if (typeof title !== 'string' || !title.trim() || title.trim().length > 120) {
+      throw Error('Enter a chat name of up to 120 characters.');
+    }
     const s = this.load(id);
     if (!s) return;
-    s.title = title.slice(0, 120);
+    s.title = title.trim();
     this.save(s);
+  }
+}
+
+function messageSnippet(messages: ChatMessage[], match: RegExp): string | undefined {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    for (const block of messages[i].blocks) {
+      if (block.type !== 'text') continue;
+      const text = block.text.replace(/\s+/g, ' ').trim();
+      const found = match.exec(text);
+      if (!found) continue;
+      const start = Math.max(0, found.index - 45);
+      const end = Math.min(text.length, Math.max(start + 145, found.index + found[0].length));
+      return `${start ? '…' : ''}${text.slice(start, end).trim()}${end < text.length ? '…' : ''}`;
+    }
   }
 }

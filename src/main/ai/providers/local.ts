@@ -186,7 +186,7 @@ export class LocalProvider implements Provider {
       timeout: 900_000,
       maxRetries: 0,
     });
-    yield* streamChatCompletions(client, req);
+    yield* normalizeLocalOutput(streamChatCompletions(client, req), req.jsonSchema ? [] : req.tools);
   }
 
   /** Idempotent, and concurrent callers share one startup. */
@@ -328,6 +328,55 @@ export class LocalProvider implements Provider {
     this.port = 0;
     this.active = null;
   }
+}
+
+export async function* normalizeLocalOutput(
+  events: AsyncIterable<StreamEvent>,
+  tools: StreamRequest['tools'],
+): AsyncGenerator<StreamEvent> {
+  let buffered = '';
+  let hasAnswer = false;
+  let hasToolCall = false;
+  for await (const event of events) {
+    if (event.type === 'text' && !hasAnswer) {
+      buffered += event.delta;
+      const start = buffered.trimStart();
+      // Some local models put tool syntax in content instead of tool_calls.
+      // Hold a markup or JSON opening until we know what the model returned.
+      if (!start || (tools.length && /^[{\[<`]/.test(start))) continue;
+      hasAnswer = true;
+      yield { type: 'text', delta: buffered };
+      buffered = '';
+      continue;
+    }
+    if (event.type === 'tool_use') hasToolCall = true;
+    if (event.type === 'stop') {
+      const rawToolCall = tools.length > 0 && looksLikeToolCall(buffered, tools);
+      if (!hasToolCall && !hasAnswer && (!buffered.trim() || rawToolCall)) {
+        throw new Error('Local AI could not finish answering. Try again with a shorter request.');
+      }
+      if (buffered.trim() && !rawToolCall) yield { type: 'text', delta: buffered };
+    }
+    yield event;
+  }
+}
+
+function looksLikeToolCall(text: string, tools: StreamRequest['tools']): boolean {
+  const body = text.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1');
+  if (/^(?:<tool_call(?:\s|>|$)|<function[=>]|\[TOOL_CALLS\])/i.test(body)) return true;
+  if (!/^[{\[]/.test(body)) return false;
+  let parsed: unknown;
+  try { parsed = JSON.parse(body); } catch { return false; }
+  const root = parsed as Record<string, unknown> | null;
+  const calls = root?.tool_calls ?? root?.tool_call ?? root?.function_call ?? root;
+  return (Array.isArray(calls) ? calls : [calls]).some(call => {
+    if (!call || typeof call !== 'object') return false;
+    const fn = call.function ?? call;
+    if (!fn || typeof fn !== 'object') return false;
+    const name = fn.name ?? fn.tool;
+    return tools.some(tool => tool.name === name) &&
+      (Object.hasOwn(fn, 'arguments') || Object.hasOwn(fn, 'parameters') || Object.hasOwn(fn, 'input'));
+  });
 }
 
 /**

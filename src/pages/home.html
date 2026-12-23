@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="{{THEME}}" data-appearance="{{APPEARANCE}}">
+<html lang="{{INTERFACE_LANGUAGE}}" data-theme="{{THEME}}" data-appearance="{{APPEARANCE}}">
   <head>
     <meta charset="utf-8" />
     <title>New Tab</title>
@@ -198,6 +198,14 @@
       #search:focus-within { box-shadow: 0 0 0 3px var(--accent-tint), var(--glass-depth); }
       .assistant-tip { background: linear-gradient(135deg, var(--accent-tint), transparent 70%), var(--glass-surface); }
       .quick-tools a:hover, .tile:hover { background: linear-gradient(var(--accent-tint), var(--accent-tint)), var(--glass-surface); }
+      #recent-workspaces { width: 100%; max-width: 680px; }
+      #recent-workspaces h2 { font-size: 14px; margin: 0 0 8px; }
+      .workspace-shortcuts { display: flex; flex-wrap: wrap; gap: 8px; }
+      .workspace-shortcuts button {
+        max-inline-size: 100%; overflow-wrap: anywhere; padding: 8px 13px; border-radius: 10px;
+        color: inherit; font: inherit; cursor: pointer; background: var(--card, transparent);
+        border: 1px solid var(--border, currentColor);
+      }
     </style>
   </head>
   <body>
@@ -217,6 +225,12 @@
         <h2 id="top-sites-heading">Quick links</h2>
         <div id="tiles"></div>
       </section>
+
+      <section id="recent-workspaces" aria-labelledby="recent-workspaces-heading" hidden>
+        <h2 id="recent-workspaces-heading">Continue a workspace</h2>
+        <div class="workspace-shortcuts"></div>
+      </section>
+      <script id="recent-workspaces-data" type="application/json">{{WORKSPACES_JSON}}</script>
 
       <div class="assistant-tip">
         <em>Do more with <strong>Assistant</strong>:</em>
@@ -281,6 +295,23 @@
     </nav>
 
     <!-- Substituted by the internal-page handler; this page has no IPC bridge. -->
+    <script id="page-messages" type="application/json">{{PAGE_MESSAGES}}</script>
+    <script>
+      const messages = JSON.parse(document.querySelector('#page-messages').textContent);
+      document.documentElement.dir = document.documentElement.lang === 'ar' ? 'rtl' : 'ltr';
+      for (const selector of ['title', '.search-button', '#top-sites-heading', '#recent-workspaces-heading', '.assistant-tip strong']) {
+        const node = document.querySelector(selector);
+        if (node && Object.hasOwn(messages, node.textContent)) node.textContent = messages[node.textContent];
+      }
+      for (const node of document.querySelectorAll('[aria-label], [placeholder], [title]')) {
+        for (const attribute of ['aria-label', 'placeholder', 'title']) {
+          const source = node.getAttribute(attribute);
+          if (source && Object.hasOwn(messages, source)) node.setAttribute(attribute, messages[source]);
+        }
+      }
+      const lead = document.querySelector('.assistant-tip em')?.firstChild;
+      if (lead && messages['Do more with']) lead.textContent = messages['Do more with'] + ' ';
+    </script>
     <script id="tiles-data" type="application/json">{{TOP_SITES_JSON}}</script>
     <!-- HOME_TIP_SCRIPT -->
     <script>
@@ -339,7 +370,7 @@
 
       // The new tab page is a plain document with no bridge to the browser, so
       // search navigates directly rather than going through the omnibox.
-      const searchUrl = '{{HOME_SEARCH_URL}}';
+      const searchUrl = {{HOME_SEARCH_URL}};
       document.getElementById('search').addEventListener('submit', (e) => {
         e.preventDefault();
         const q = document.getElementById('q').value.trim();
@@ -351,7 +382,8 @@
         const looksLikeUrl = /^[\w-]+(\.[\w-]+)+(:\d+)?(\/.*)?$/.test(q) && !/\s/.test(q);
         location.href = looksLikeUrl
           ? `https://${q}`
-          : (searchUrl.startsWith('https://') ? searchUrl : 'https://www.google.com/search?q=') + encodeURIComponent(q);
+          : (URL.parse(searchUrl)?.protocol === 'https:' ? searchUrl : 'https://www.google.com/search?q={query}')
+            .replace('{query}', encodeURIComponent(q));
       });
     </script>
   </body>

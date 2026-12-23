@@ -18,6 +18,9 @@ const api: ShellApi = {
   updates: {
     check: manual => ipcRenderer.invoke(CH.updateCheck, manual),
     download: () => ipcRenderer.invoke(CH.updateDownload),
+    automaticStatus: () => ipcRenderer.invoke(CH.automaticUpdateStatus),
+    onAutomaticChanged: cb => on(CH.automaticUpdateChanged, cb),
+    restart: () => ipcRenderer.invoke(CH.updateRestart),
   },
   onWindowState: (cb) => on(CH.windowState, cb),
   onAgentEvent: (cb) => on(CH.agentEvent, cb),
@@ -37,12 +40,13 @@ const api: ShellApi = {
     setEnabled: (id, enabled) => ipcRenderer.invoke(CH.scheduledTaskEnable, id, enabled),
     remove: (id) => ipcRenderer.invoke(CH.scheduledTaskRemove, id),
     stop: (id) => ipcRenderer.invoke(CH.scheduledTaskStop, id),
+    runNow: (id) => ipcRenderer.invoke(CH.scheduledTaskRunNow, id),
     onChanged: cb => on(CH.scheduledTasksChanged, cb),
   },
   savedWorkspaces: {
     list: () => ipcRenderer.invoke(CH.savedWorkspaceList),
     candidates: () => ipcRenderer.invoke(CH.savedWorkspaceCandidates),
-    save: (name, ids) => ipcRenderer.invoke(CH.savedWorkspaceSave, name, ids),
+    save: (name, ids, chatId) => ipcRenderer.invoke(CH.savedWorkspaceSave, name, ids, chatId),
     rename: (id, name) => ipcRenderer.invoke(CH.savedWorkspaceRename, id, name),
     remove: (id) => ipcRenderer.invoke(CH.savedWorkspaceRemove, id),
     removePage: (id, index, pages) => ipcRenderer.invoke(CH.savedWorkspaceRemovePage, id, index, pages),
@@ -69,6 +73,7 @@ const api: ShellApi = {
   window: {
     minimize: () => ipcRenderer.send(CH.winMinimize),
     showMenu: () => ipcRenderer.send(CH.winMenu),
+    showSiteControls: (x, y) => ipcRenderer.send(CH.siteControlsMenu, x, y),
     maximize: () => ipcRenderer.send(CH.winMaximize),
     close: () => ipcRenderer.send(CH.winClose),
     toggleSidebar: (open) => ipcRenderer.send(CH.sidebarToggle, open),
@@ -140,14 +145,25 @@ const api: ShellApi = {
   },
 
   sessions: {
-    list: () => ipcRenderer.invoke(CH.sessionList),
+    list: query => ipcRenderer.invoke(CH.sessionList, query),
     load: (id) => ipcRenderer.invoke(CH.sessionLoad, id),
     create: () => ipcRenderer.invoke(CH.sessionNew),
     remove: (id) => ipcRenderer.invoke(CH.sessionDelete, id),
     rename: (id, title) => ipcRenderer.invoke(CH.sessionRename, id, title),
+    export: id => ipcRenderer.invoke(CH.sessionExport, id),
+  },
+  savedPrompts: {
+    list: () => ipcRenderer.invoke(CH.savedPromptList),
+    save: (name, text, id) => ipcRenderer.invoke(CH.savedPromptSave, name, text, id),
+    remove: id => ipcRenderer.invoke(CH.savedPromptRemove, id),
   },
 
   settings: {
+    pickDownloadDirectory: () => ipcRenderer.invoke(CH.pickDownloadDirectory),
+    loginItemStatus: () => ipcRenderer.invoke(CH.loginItemStatus),
+    setLoginItem: enabled => ipcRenderer.invoke(CH.loginItemSet, enabled),
+    defaultBrowserStatus: () => ipcRenderer.invoke(CH.defaultBrowserStatus),
+    setDefaultBrowser: () => ipcRenderer.invoke(CH.setDefaultBrowser),
     get: () => ipcRenderer.invoke(CH.settingsGet),
     set: (patch) => ipcRenderer.invoke(CH.settingsSet, patch),
     credentialStatus: () => ipcRenderer.invoke(CH.credsStatus),
@@ -226,6 +242,11 @@ const api: ShellApi = {
   onNotice: (cb) => on(CH.notice, cb),
 
   passwords: {
+    edit: (input, id) => ipcRenderer.invoke(CH.pwEdit, input, id),
+    importCsv: () => ipcRenderer.invoke(CH.pwImport),
+    exportCsv: () => ipcRenderer.invoke(CH.pwExport),
+    generate: () => ipcRenderer.invoke(CH.pwGenerate),
+    checkBreach: id => ipcRenderer.invoke(CH.pwBreachCheck, id),
     onPrompt: (cb) => on(CH.pwPrompt, cb),
     list: () => ipcRenderer.invoke(CH.pwList),
     reveal: (id) => ipcRenderer.invoke(CH.pwReveal, id),
@@ -238,6 +259,10 @@ const api: ShellApi = {
     historySearch: (q, limit) => ipcRenderer.invoke(CH.historySearch, q, limit),
     historyClear: () => ipcRenderer.invoke(CH.historyClear),
     bookmarks: () => ipcRenderer.invoke(CH.bookmarkList),
+    importBookmarks: () => ipcRenderer.invoke(CH.bookmarkImport),
+    browserImportProfiles: () => ipcRenderer.invoke(CH.browserImportProfiles),
+    importBrowserProfile: (id, categories) => ipcRenderer.invoke(CH.browserImport, id, categories),
+    exportBookmarks: () => ipcRenderer.invoke(CH.bookmarkExport),
     addBookmark: (url, title) => ipcRenderer.invoke(CH.bookmarkAdd, url, title),
     removeBookmark: (id) => ipcRenderer.invoke(CH.bookmarkRemove, id),
     updateBookmark: (id, patch) => ipcRenderer.invoke(CH.bookmarkUpdate, id, patch),

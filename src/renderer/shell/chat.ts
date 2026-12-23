@@ -1,3 +1,5 @@
+import { isImeKey } from './keyboard';
+import { t, translateUI } from './i18n';
 import type {
   AgentEvent,
   AgentQuestion,
@@ -6,6 +8,7 @@ import type {
   ChatMessage,
   ChatSession,
   ContentBlock,
+  RiskLevel,
   ToolCallStatus,
   TokenUsage,
   PromptQueueState,
@@ -250,7 +253,7 @@ export class ChatView {
     });
     this.prompt.addEventListener('keydown', (e) => {
       // Enter sends; Shift+Enter is a newline, the convention everywhere else.
-      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      if (e.key === 'Enter' && !e.shiftKey && !isImeKey(e)) {
         e.preventDefault();
         this.submit();
       }
@@ -287,6 +290,7 @@ export class ChatView {
     const sendLabel = this.sendBtn.querySelector('.send-label') ?? this.sendBtn;
     sendLabel.textContent = state?.active ? 'Send next' : 'Send';
     this.sendBtn.setAttribute('aria-label', state?.active ? 'Send after the current reply' : 'Send');
+    translateUI(this.sendBtn);
     this.sendBtn.title = state?.active ? 'Your message will wait until the current reply is finished.' : 'Send your message';
     this.stopBtn.title = 'Stop active work and cancel all queued prompts';
     if (!this.queuePanel) return;
@@ -394,7 +398,7 @@ export class ChatView {
         this.setActivity(humanizeTool(event.name));
         // A tool call ends the current paragraph; later prose starts a new one.
         this.flushText();
-        const card = this.renderToolCard(event.name, event.input);
+        const card = this.renderToolCard(event.name, event.input, event.risk, event.source);
         this.live.tools.set(event.toolCallId, card);
         this.live.body.appendChild(card);
         this.scrollToEnd();
@@ -414,6 +418,7 @@ export class ChatView {
         this.flushText();
         this.clearActivity();
         if(event.message)this.appendNotice(event.message,'muted');
+        this.finishActionSummary(event.stopReason !== 'end_turn');
         this.live = null;
         this.setBusy(false);
         this.onSessionChanged();
@@ -425,7 +430,8 @@ export class ChatView {
         // Stop cancels the question too, so the card must go with it — leaving
         // it on screen invited an answer to a task that no longer exists.
         this.dropQuestions(event.sessionId);
-        this.appendNotice(event.message ?? 'The task was interrupted. You can ask me to continue.', 'muted');
+        this.appendNotice(event.message ?? 'The task was interrupted.', 'muted');
+        this.finishActionSummary(true);
         this.live = null;
         this.setBusy(false);
         break;
@@ -439,6 +445,7 @@ export class ChatView {
         this.flushText();
         this.clearActivity();
         this.appendNotice(event.message, 'error');
+        this.finishActionSummary(true);
         this.live = null;
         this.setBusy(false);
         break;
@@ -454,9 +461,12 @@ export class ChatView {
     root.className = 'msg assistant';
     const who = document.createElement('div');
     who.className = 'who';
+    who.dataset.chatRole = '';
     who.textContent = 'Assistant';
+    translateUI(who);
     const body = document.createElement('div');
     body.className = 'bubble';
+    body.dir = 'auto';
     root.append(who, body);
     this.transcript.appendChild(root);
     this.scrollToEnd();
@@ -470,26 +480,29 @@ export class ChatView {
    */
   private queueTextRender() {
     if (!this.live || this.live.renderQueued) return;
-    this.live.renderQueued = true;
+    const turn = this.live;
+    turn.renderQueued = true;
     requestAnimationFrame(() => {
-      if (!this.live) return;
-      this.live.renderQueued = false;
-      if (!this.live.textEl) {
-        this.live.textEl = document.createElement('div');
-        this.live.body.appendChild(this.live.textEl);
-      }
-      this.live.textEl.textContent = '';
-      this.live.textEl.appendChild(renderMarkdown(this.live.textBuffer));
+      if (this.live !== turn) return;
+      turn.renderQueued = false;
+      this.renderBufferedText();
       this.scrollToEnd();
     });
   }
 
+  private renderBufferedText() {
+    const turn = this.live;
+    if (!turn?.textBuffer) return;
+    if (!turn.textEl) {
+      turn.textEl = document.createElement('div');
+      turn.body.appendChild(turn.textEl);
+    }
+    turn.textEl.replaceChildren(renderMarkdown(turn.textBuffer));
+  }
+
   private flushText() {
     if (!this.live) return;
-    if (this.live.textBuffer && this.live.textEl) {
-      this.live.textEl.textContent = '';
-      this.live.textEl.appendChild(renderMarkdown(this.live.textBuffer));
-    }
+    this.renderBufferedText();
     this.live.textBuffer = '';
     this.live.textEl = null;
     this.live.thinkingEl = null;
@@ -531,9 +544,12 @@ export class ChatView {
 
   /* --------------------------------------------------------------- cards -- */
 
-  private renderToolCard(name: string, input: unknown): HTMLElement {
+  private renderToolCard(name: string, input: unknown, risk?: RiskLevel, source?: string): HTMLElement {
     const card = document.createElement('div');
     card.className = 'tool running';
+    card.dataset.action = name;
+    if (risk) card.dataset.risk = risk;
+    if (source) card.dataset.source = source;
 
     const head = document.createElement('div');
     head.className = 'tool-head';
@@ -569,6 +585,12 @@ export class ChatView {
 
   private updateToolCard(card: HTMLElement, status: ToolCallStatus, result: string, ms: number) {
     card.className = `tool ${status}`;
+    card.dataset.outcome = status === 'denied' ? 'declined'
+      : status === 'ok' && !result.startsWith('Navigation failed:') ? 'completed' : 'review';
+    if (card.dataset.action === 'tab_open' && card.dataset.outcome === 'completed') {
+      const match = /^Opened tab \[([0-9a-f-]{36})\] at /i.exec(result);
+      if (match) card.dataset.openedTab = match[1];
+    }
     const time = card.querySelector<HTMLElement>('.tool-time');
     if (time) time.textContent = ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`;
     const body = card.querySelector<HTMLElement>('.tool-body');
@@ -743,7 +765,7 @@ export class ChatView {
     actions.appendChild(button('Skip', 'ghost', () => answer(null)));
 
     input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && input.value.trim()) {
+      if (e.key === 'Enter' && !isImeKey(e) && input.value.trim()) {
         e.preventDefault();
         answer(input.value.trim());
       }
@@ -772,17 +794,113 @@ export class ChatView {
 
     const who = document.createElement('div');
     who.className = 'who';
+    who.dataset.chatRole = '';
     who.textContent = msg.role === 'user' ? 'You' : 'Assistant';
+    translateUI(who);
 
     const body = document.createElement('div');
     body.className = 'bubble';
+    body.dir = 'auto';
 
     for (const block of msg.blocks) this.appendBlock(body, block);
 
     root.append(who, body);
+    if (msg.role === 'assistant') this.appendActionSummary(root, !!msg.stopReason && msg.stopReason !== 'end_turn');
     if (msg.stopMessage) root.appendChild(this.createNotice(msg.stopMessage, msg.stopReason === 'error' ? 'error' : 'muted'));
     if (msg.usage) this.renderUsage(root, msg.usage);
     return root;
+  }
+
+  private finishActionSummary(interrupted: boolean): void {
+    if (!this.live) return;
+    this.appendActionSummary(this.live.root, interrupted);
+    this.scrollToEnd();
+  }
+
+  private appendActionSummary(root: HTMLElement, interrupted: boolean): void {
+    const labels = new Map([
+      ['browser_click', 'Clicked a page control'],
+      ['browser_type', 'Entered text on a page'],
+      ['browser_select', 'Selected a form option'],
+      ['browser_set_checked', 'Changed a checkbox'],
+      ['browser_press_key', 'Pressed a key on a page'],
+      ['browser_upload', 'Attached a file to a page'],
+      ['browser_drag', 'Dragged a page element'],
+      ['browser_hover', 'Hovered over a page element'],
+      ['browser_evaluate', 'Ran a script on a page'],
+      ['browser_navigate', 'Opened a page'],
+      ['browser_back', 'Went back to a previous page'],
+      ['tab_open', 'Opened a tab'],
+      ['tab_close', 'Closed a tab'],
+      ['tab_focus', 'Switched tabs'],
+      ['bookmark_add', 'Saved a bookmark'],
+      ['local_write', 'Saved a file'],
+      ['local_edit', 'Edited a file'],
+      ['local_move', 'Moved a file'],
+      ['local_copy', 'Copied a file'],
+      ['local_mkdir', 'Created a folder'],
+      ['local_append', 'Appended to a file'],
+      ['local_trash', 'Moved a file to Trash'],
+      ['local_save_attachment', 'Saved an attachment'],
+      ['local_word_create', 'Created a Word document'],
+      ['local_excel_create', 'Created an Excel workbook'],
+      ['local_word_edit', 'Edited a Word document'],
+      ['local_excel_edit', 'Edited an Excel workbook'],
+      ['memory_write', 'Saved a note'],
+      ['memory_delete', 'Deleted a saved note'],
+    ]);
+    const actions = [...root.querySelectorAll<HTMLElement>('.tool[data-action]')]
+      .filter(card => labels.has(card.dataset.action ?? '') ||
+        card.dataset.risk === 'write' || card.dataset.risk === 'dangerous');
+    if (!actions.length) return;
+    const summary = document.createElement('section');
+    summary.className = 'task-result';
+    const title = document.createElement('strong');
+    title.textContent = 'What happened';
+    summary.append(title);
+    const completed = actions.filter(card => card.dataset.outcome === 'completed');
+    if (completed.length) {
+      const list = document.createElement('ul');
+      const completedLabels = completed.map(({ dataset }) => {
+        const action = dataset.action!;
+        const label = labels.get(action);
+        if (label) return label;
+        const integration = /^(mcp|plugin):(.+)$/.exec(dataset.source ?? '');
+        if (!integration) return action;
+        const [, kind, source] = integration;
+        const prefix = `${kind}_${source.replace(/[^a-zA-Z0-9_]/g, '_').slice(0, 40)}_`;
+        const tool = action.startsWith(prefix) ? action.slice(prefix.length) : action;
+        return t('Used {tool} from {source}').replace(/\{(tool|source)\}/g, (_, key) =>
+          key === 'tool' ? tool.replace(/_+/g, ' ') : source);
+      });
+      for (const label of new Set(completedLabels)) {
+        const item = document.createElement('li');
+        item.textContent = label;
+        list.append(item);
+      }
+      summary.append(list);
+      const openedTabs = new Set(completed.map(card => card.dataset.openedTab).filter((id): id is string => !!id));
+      for (const id of openedTabs) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'ghost';
+        button.textContent = 'Show opened tab';
+        button.addEventListener('click', () => window.nabsun.tabs.activate(id));
+        summary.append(button);
+      }
+    }
+    if (actions.some(card => card.dataset.outcome === 'declined')) {
+      const declined = document.createElement('p');
+      declined.textContent = 'Some actions were declined.';
+      summary.append(declined);
+    }
+    if (interrupted || actions.some(card => card.dataset.outcome !== 'completed' && card.dataset.outcome !== 'declined')) {
+      const note = document.createElement('p');
+      note.textContent = 'Review the page or file before continuing. An unfinished action may already have made a change.';
+      summary.append(note);
+    }
+    translateUI(summary);
+    root.append(summary);
   }
 
   private renderUsage(root: HTMLElement, usage: TokenUsage) {
@@ -814,7 +932,7 @@ export class ChatView {
         break;
       }
       case 'tool_call': {
-        const card = this.renderToolCard(block.name, block.input);
+        const card = this.renderToolCard(block.name, block.input, block.risk, block.source);
         this.updateToolCard(card, block.status, block.result ?? '', block.durationMs ?? 0);
         parent.appendChild(card);
         break;
@@ -853,6 +971,7 @@ export class ChatView {
       repair.addEventListener('click', () => window.nabsun.window.openWorkspace('settings', 'assistant-choice'));
       el.append(document.createElement('br'), repair);
     }
+    translateUI(el);
     return el;
   }
 
@@ -877,7 +996,7 @@ export class ChatView {
       card.querySelector('strong')!.textContent = task.title;
       card.querySelector('.starter-copy > span')!.textContent = task.detail;
       card.addEventListener('click', () => {
-        this.ask(task.prompt);
+        this.ask(t(task.prompt));
         for (const other of examples.querySelectorAll('button')) other.removeAttribute('aria-pressed');
         card.setAttribute('aria-pressed', 'true');
       });
@@ -895,6 +1014,7 @@ export class ChatView {
     tour.addEventListener('click', () => window.dispatchEvent(new CustomEvent('nabsun:welcome', { detail: { guide: true } })));
     footer.append(hint, tour);
     el.append(examples, footer);
+    translateUI(el);
     this.transcript.appendChild(el);
   }
 

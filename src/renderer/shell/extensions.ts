@@ -1,3 +1,4 @@
+import { t, translateUI } from './i18n';
 import type { AccountStatus, AgentExtension, ExtensionStatus, ProviderId } from '../../shared/types';
 import { ASSISTANT_ACCOUNT_NAMES } from '../../shared/assistantSettings';
 
@@ -24,7 +25,7 @@ export class AssistantsView {
   constructor(
     private readonly onProviderChanged: () => void,
     root?: HTMLElement | null,
-    private readonly onConnectionFinished?: (provider: ProviderId) => void,
+    private readonly onConnectionFinished?: (provider: ProviderId, connected: boolean) => void,
     private readonly onPractice?: () => Promise<void>,
   ) {
     this.root = root ?? document.querySelector<HTMLElement>('#assistants-body');
@@ -54,7 +55,7 @@ export class AssistantsView {
       }
       this.connections.set(event.provider, state);
       this.paint();
-      if (event.done && !state.signingOut) this.onConnectionFinished?.(event.provider);
+      if (event.done && !state.signingOut) this.onConnectionFinished?.(event.provider, event.ok === true);
     });
   }
 
@@ -138,7 +139,9 @@ export class AssistantsView {
   private paint() {
     if (!this.root) return;
     this.root.textContent = '';
-    this.root.append(this.assistantsSection());
+    const section = this.assistantsSection();
+    translateUI(section);
+    this.root.append(section);
   }
 
   /* ------------------------------------------------------ AI assistants -- */
@@ -173,7 +176,7 @@ export class AssistantsView {
       textContent: agent.id === 'codex-cli' ? 'GPT' : accountName.charAt(0),
     });
     const titles = el('div', { className: 'ext-titles' });
-    titles.append(el('div', { className: 'ext-name', textContent: `${accountName} account` }));
+    titles.append(el('div', { className: 'ext-name', textContent: t('{name} account').replace('{name}', accountName) }));
     head.append(icon, titles);
 
     if (active) {

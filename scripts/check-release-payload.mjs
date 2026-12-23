@@ -53,9 +53,11 @@ const REQUIRED = [
   },
   ] : [
     { file: 'vendor/llama/llama-server', why: 'the native inference engine launcher', minBytes: 1_000 },
+  ]),
+  ...(process.platform === 'darwin' ? [
     { file: 'vendor/llama/libllama-server-impl.dylib', why: 'the native server implementation', minBytes: 1_000_000 },
     { file: 'vendor/llama/libggml-base.dylib', why: 'the native ggml runtime', minBytes: 100_000 },
-  ]),
+  ] : []),
   ...(!resources ? [{
     file: `vendor/models/${modelPin.file}`,
     why: 'the default model weights',
@@ -94,6 +96,15 @@ if (resources) {
   }
   const copilotTarget = `${process.platform}-${process.arch}`;
   const archive = path.join(resources, 'app.asar');
+  const profileWorker = path.join('dist', 'main', 'browser-profile-worker.js');
+  try {
+    const workerFile = fs.statSync(path.join(resources, 'app.asar.unpacked', profileWorker));
+    if (!asar.statFile(archive, profileWorker).unpacked || !workerFile.isFile() || !workerFile.size) {
+      problems.push('browser profile import worker must be unpacked');
+    }
+  } catch {
+    problems.push('missing browser profile import worker');
+  }
   for (const pkg of [
     '@microsoft/copilot-sdk', `@microsoft/copilot-sdk-${copilotTarget}`,
     'koffi', `@koromix/koffi-${copilotTarget}`, 'lossless-json', 'vscode-jsonrpc', 'zod',

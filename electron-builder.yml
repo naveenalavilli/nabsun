@@ -59,6 +59,7 @@ asarUnpack:
   - dist/main/plugin-worker.js
   - dist/bin/**
   - dist/main/file-parser.js
+  - dist/main/browser-profile-worker.js
   - dist/pdf/**
 
 # Electron ships its own copies of these; dropping them saves ~40 MB.
@@ -75,6 +76,7 @@ win:
   artifactName: Nabsun-${version}-${arch}-setup.${ext}
 
 nsis:
+  include: build/default-browser.nsh
   license: build/installer-notice.txt
   oneClick: false
   perMachine: false
@@ -104,6 +106,10 @@ mac:
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
   extendInfo:
+    CFBundleURLTypes:
+      - CFBundleURLName: com.nabsun.app.web
+        CFBundleTypeRole: Viewer
+        CFBundleURLSchemes: [http, https]
     NSCameraUsageDescription: Nabsun lets websites use your camera only after you allow access.
     NSMicrophoneUsageDescription: Nabsun lets websites use your microphone only after you allow access.
   gatekeeperAssess: false
@@ -120,6 +126,10 @@ dmg:
       path: /Applications
 
 linux:
-  target: [AppImage]
+  target: [AppImage, deb]
   icon: build/icon.png
   category: Network
+  artifactName: Nabsun-${version}-linux-${arch}.${ext}
+
+deb:
+  maintainer: Nabsun <feedback@nabsun.com>

@@ -138,7 +138,7 @@ function buildTemplate(
       { label: 'Copy', role: 'copy' },
       {
         label: `Search for “${truncate(text)}”`,
-        click: () => tabs.create(searchUrlFor(deps.getSettings().searchEngine, text)),
+        click: () => tabs.create(searchUrlFor(deps.getSettings(), text)),
       },
       ...(deps.askAssistant ? [{
         label: `Ask the assistant about “${truncate(text, 24)}”`,

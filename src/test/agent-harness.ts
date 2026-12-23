@@ -991,6 +991,9 @@ app.whenReady().then(async () => {
       const controller = new AbortController();
       const fakeTab = {
         wc: {
+          isDestroyed: () => false,
+          getBackgroundThrottling: () => true,
+          setBackgroundThrottling: () => {},
           async executeJavaScriptInIsolatedWorld(_world: number, scripts: { code: string }[]) {
             const code = scripts[0]?.code ?? '';
             if (code.includes('__nabsunAgent !== "undefined"')) {

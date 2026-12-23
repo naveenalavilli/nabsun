@@ -13,7 +13,7 @@ export class SavedWorkspacesView {
   private loadingTabs = 0;
   private renderGeneration = 0;
 
-  constructor(root: HTMLElement, private readonly draft: (text: string) => boolean) {
+  constructor(root: HTMLElement, private readonly draft: (text: string) => boolean, currentChat: () => string | null) {
     this.disclosure = root.querySelector<HTMLDetailsElement>('#save-workspace')!;
     this.form = root.querySelector<HTMLFormElement>('#save-workspace-form')!;
     this.name = root.querySelector<HTMLInputElement>('#workspace-name')!;
@@ -35,7 +35,7 @@ export class SavedWorkspacesView {
           this.status.textContent = 'Select between 1 and 30 tabs.';
           return;
         }
-        await this.api.save(this.name.value, ids);
+        await this.api.save(this.name.value, ids, currentChat() ?? undefined);
         this.form.reset();
         this.picker.replaceChildren();
         this.disclosure.open = false;

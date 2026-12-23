@@ -7,6 +7,7 @@ const { createHash } = require('node:crypto');
 const { test } = require('node:test');
 const yaml = require('js-yaml');
 const { windowsSigningConfig } = require('./windows-signing-config.cjs');
+const { verifyPackagedUpdateFeed } = require('./verify-packaged-update-feed.cjs');
 
 const root = path.resolve(__dirname, '..');
 const settings = {
@@ -34,7 +35,7 @@ test('signed configuration validates against installed builder and preserves bot
   const previous = {};
   let config;
   try {
-    for (const [key, value] of Object.entries(settings)) {
+    for (const [key, value] of Object.entries({ ...settings, NABSUN_PRODUCTION_UPDATE_FEED: 'true' })) {
       previous[key] = process.env[key]; process.env[key] = value;
     }
     config = await getConfig(root, 'electron-builder.windows-signed.cjs', null);
@@ -45,8 +46,13 @@ test('signed configuration validates against installed builder and preserves bot
   }
   await validateConfiguration(config, new DebugLogger(false));
   assert.equal(config.forceCodeSigning, true);
+  const feed = { provider: 'github', owner: 'naveenalavilli', repo: 'nabsun' };
   assert.equal(config.publish, null);
-  assert.equal(config.win.publish, null);
+  assert.deepEqual(config.win.publish, feed);
+  assert.deepEqual(config.nsis.publish, feed);
+  assert.equal(config.portable.publish, null);
+  assert.equal(windowsSigningConfig(settings).win.publish, null);
+  assert.equal(windowsSigningConfig(settings).nsis.publish, null);
   assert.deepEqual(config.win.target.map(target => target.target), ['nsis', 'portable']);
   assert.deepEqual(config.win.signExts, ['.dll']);
   assert.equal(config.win.azureSignOptions.publisherName, settings.WINDOWS_SIGNING_PUBLISHER);
@@ -88,6 +94,7 @@ test('production releases consume verified signed Windows installers and cannot 
   const upload = signed.steps.find(step => step.name === 'Upload verified signed Windows installers');
   assert.match(build.run, /electron-builder\.windows-signed\.cjs/);
   assert.match(verify.run, /verify-windows-signatures\.ps1/);
+  assert.match(verify.run, /verify-packaged-update-feed\.cjs release\/win-unpacked\/resources/);
   assert.match(verify.run, /WINDOWS-SIGNING\.txt/);
   assert.match(upload.with.path, /x64-setup\.exe/);
   assert.match(upload.with.path, /portable\.exe/);
@@ -121,6 +128,20 @@ function fixture(t) {
     'win-unpacked/resources/vendor/llama/ggml.dll']) fs.writeFileSync(path.join(directory, name), name);
   return directory;
 }
+
+test('packaged update gate requires the GitHub feed and the release signing publisher', t => {
+  const resources = path.join(fixture(t), 'win-unpacked', 'resources');
+  const publisher = settings.WINDOWS_SIGNING_PUBLISHER;
+  assert.throws(() => verifyPackagedUpdateFeed(resources, publisher), /ENOENT/);
+  const config = path.join(resources, 'app-update.yml');
+  const feed = { provider: 'github', owner: 'naveenalavilli', repo: 'nabsun', publisherName: [publisher] };
+  fs.writeFileSync(config, yaml.dump(feed));
+  assert.doesNotThrow(() => verifyPackagedUpdateFeed(resources, publisher));
+  for (const change of [{ host: 'example.com' }, { repo: 'another-project' }, { publisherName: ['Another Publisher'] }]) {
+    fs.writeFileSync(config, yaml.dump({ ...feed, ...change }));
+    assert.throws(() => verifyPackagedUpdateFeed(resources, publisher), /does not match/);
+  }
+});
 function run(directory, scenario) {
   const script = `
     $ErrorActionPreference = 'Stop'

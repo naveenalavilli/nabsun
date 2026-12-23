@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Bookmark, HistoryEntry, OmniboxSuggestion, Settings } from '../shared/types';
 import { JsonStore } from './store';
+import { searchEngines, validSearchTemplate } from '../shared/searchEngines';
 
 interface HistoryFile {
   entries: HistoryEntry[];
@@ -86,6 +87,26 @@ export class HistoryStore {
     this.history.flush();
   }
 
+  removeEntry(id: number) {
+    if (!Number.isSafeInteger(id) || id <= 0) throw Error('Invalid history entry.');
+    this.removeEntries(entry => entry.id === id);
+  }
+
+  removeRange(from: number, through: number) {
+    if (!Number.isFinite(from) || !Number.isFinite(through) || from < 0 || from > through) {
+      throw Error('Invalid history range.');
+    }
+    this.removeEntries(entry => entry.visitedAt >= from && entry.visitedAt <= through);
+  }
+
+  private removeEntries(matches: (entry: HistoryEntry) => boolean) {
+    const prior = this.history.get();
+    const entries = prior.entries.filter(entry => !matches(entry));
+    if (entries.length === prior.entries.length) return;
+    this.history.commit({ ...prior, entries });
+    this.index = new Map(entries.map(entry => [entry.url, entry]));
+  }
+
   bookmarks(): Bookmark[] {
     return this.bookmarksStore.get().bookmarks;
   }
@@ -107,6 +128,48 @@ export class HistoryStore {
     this.bookmarksStore.set({});
     this.bookmarksStore.flush();
     return bm;
+  }
+
+  importBookmarks(entries: { url: string; title: string; folder?: string }[]): number {
+    const existing = this.bookmarks();
+    const urls = new Set(existing.map(entry => URL.parse(entry.url)?.href ?? entry.url));
+    const imported: Bookmark[] = [];
+    for (const entry of entries) {
+      if (urls.has(entry.url)) continue;
+      urls.add(entry.url);
+      imported.push({ ...entry, id: randomUUID(), createdAt: Date.now(),
+        folder: entry.folder ? `Imported bookmarks / ${entry.folder}` : 'Imported bookmarks', onBar: false });
+    }
+    if (imported.length) this.bookmarksStore.commit({ bookmarks: [...existing, ...imported] });
+    return imported.length;
+  }
+
+  importVisits(visits: Omit<HistoryEntry, 'id'>[]): number {
+    if (!visits.length) return 0;
+    const prior = this.history.get();
+    const entries = new Map(prior.entries.map(entry => [entry.id, entry]));
+    const idsByUrl = new Map(prior.entries.map(entry => [URL.parse(entry.url)?.href ?? entry.url, entry.id]));
+    const changed = new Set<number>();
+    let nextId = prior.nextId;
+    for (const visit of visits) {
+      const id = idsByUrl.get(visit.url);
+      const current = id === undefined ? undefined : entries.get(id);
+      if (current && current.visitedAt >= visit.visitedAt && current.visitCount >= visit.visitCount) continue;
+      const merged = current ? {
+        ...current, title: visit.visitedAt > current.visitedAt ? visit.title : current.title,
+        visitedAt: Math.max(current.visitedAt, visit.visitedAt), visitCount: Math.max(current.visitCount, visit.visitCount),
+      } : { ...visit, id: nextId++ };
+      entries.set(merged.id, merged);
+      idsByUrl.set(visit.url, merged.id);
+      changed.add(merged.id);
+    }
+    if (!changed.size) return 0;
+    const retained = [...entries.values()].sort((a, b) => a.visitedAt - b.visitedAt).slice(-MAX_ENTRIES);
+    const count = retained.filter(entry => changed.has(entry.id)).length;
+    if (!count) return 0;
+    this.history.commit({ entries: retained, nextId });
+    this.index = new Map(retained.map(entry => [entry.url, entry]));
+    return count;
   }
 
   updateBookmark(id: string, patch: Partial<Pick<Bookmark, 'title' | 'url' | 'folder' | 'onBar'>>) {
@@ -204,20 +267,28 @@ function scoreMatch(
   return score;
 }
 
-const SEARCH_URLS: Record<Settings['searchEngine'], string> = {
-  google: 'https://www.google.com/search?q=',
-  bing: 'https://www.bing.com/search?q=',
+const SEARCH_URLS: Record<Exclude<Settings['searchEngine'], 'custom'>, string> = {
+  google: 'https://www.google.com/search?q={query}',
+  bing: 'https://www.bing.com/search?q={query}',
+  duckduckgo: 'https://duckduckgo.com/?q={query}',
 };
 
-export function searchUrlFor(engine: Settings['searchEngine'], query: string): string {
-  return SEARCH_URLS[engine] + encodeURIComponent(query);
+type SearchPreferences = Pick<Settings, 'searchEngine' | 'customSearchUrl'>;
+
+export function searchTemplateFor(settings: SearchPreferences): string {
+  if (settings.searchEngine !== 'custom') return SEARCH_URLS[settings.searchEngine];
+  return validSearchTemplate(settings.customSearchUrl) ? settings.customSearchUrl : SEARCH_URLS.google;
+}
+
+export function searchUrlFor(settings: SearchPreferences, query: string): string {
+  return searchTemplateFor(settings).replace('{query}', encodeURIComponent(query));
 }
 
 /**
  * Turns omnibox text into a URL. Anything that parses as a host, a known scheme
  * or a localhost/port form navigates; everything else searches.
  */
-export function resolveNavigationInput(input: string, engine: Settings['searchEngine']): string {
+export function resolveNavigationInput(input: string, settings: SearchPreferences): string {
   const raw = input.trim();
   if (!raw) return 'about:blank';
   if (/^(https?|file|about|data|chrome|nabsun|smart|view-source):/i.test(raw)) return raw;
@@ -225,7 +296,7 @@ export function resolveNavigationInput(input: string, engine: Settings['searchEn
   if (/^\d{1,3}(\.\d{1,3}){3}(:\d+)?(\/.*)?$/.test(raw)) return `http://${raw}`;
   // A bare domain: at least one dot, no spaces, plausible TLD.
   if (!/\s/.test(raw) && /^[\w-]+(\.[\w-]+)+(:\d+)?(\/.*)?$/.test(raw)) return `https://${raw}`;
-  return searchUrlFor(engine, raw);
+  return searchUrlFor(settings, raw);
 }
 
 export function buildSuggestions(
@@ -237,22 +308,22 @@ export function buildSuggestions(
   const out: OmniboxSuggestion[] = [];
   if (!q) return out;
 
-  const looksLikeUrl = resolveNavigationInput(q, settings.searchEngine) !== searchUrlFor(settings.searchEngine, q);
+  const looksLikeUrl = resolveNavigationInput(q, settings) !== searchUrlFor(settings, q);
 
   if (looksLikeUrl) {
     out.push({
       kind: 'url',
       title: q,
       subtitle: 'Open site',
-      value: resolveNavigationInput(q, settings.searchEngine),
+      value: resolveNavigationInput(q, settings),
     });
   }
 
   out.push({
     kind: 'search',
     title: q,
-    subtitle: `Search with ${settings.searchEngine}`,
-    value: searchUrlFor(settings.searchEngine, q),
+    subtitle: `Search with ${searchEngines[settings.searchEngine]}`,
+    value: searchUrlFor(settings, q),
   });
 
   out.push({

@@ -1,3 +1,9 @@
+import { isImeKey } from './keyboard';
+import { appendLanguageOptions, languagePicker, t, translateUI } from './i18n';
+import { isAssistantReplyLanguage } from '../../shared/interfaceLanguage';
+import { searchEngines, validSearchTemplate } from '../../shared/searchEngines';
+import { isPageZoom, pageZoomOptions } from '../../shared/pageZoom';
+import { browserImportCategories } from '../../shared/browserImport';
 import type { ProviderId, ProviderStatus, Settings } from '../../shared/types';
 import { isOnDevice } from '../../shared/types';
 import { modelPicker } from './model-picker';
@@ -19,6 +25,33 @@ const el = <K extends keyof HTMLElementTagNameMap>(
   for (const child of children) node.append(child);
   return node;
 };
+
+const categoryIcons: Record<string, string> = {
+  overview: 'M12 3v4m0 10v4M3 12h4m10 0h4m-9-5 1.5 3.5L17 12l-3.5 1.5L12 17l-1.5-3.5L7 12l3.5-1.5Z',
+  model: 'M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm3 6h8',
+  language: 'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0Zm0 0h18M12 3a17 17 0 0 1 0 18 17 17 0 0 1 0-18Z',
+  appearance: 'M4 5h16v14H4Zm0 4h16m-9 0v10',
+  assistant: 'M12 3l8 4v5c0 4-3 7-8 9-5-2-8-5-8-9V7Zm-3 9 2 2 4-4',
+  browsing: 'M3 5h18v14H3Zm0 4h18m-14 5h6m-6 3h9',
+  integrations: 'M9 4v5m6-5v5M7 9h10v3a5 5 0 0 1-10 0Zm5 8v4',
+  updates: 'M3 12a9 9 0 0 1 15-6l3 3m0-5v5h-5M21 12a9 9 0 0 1-15 6l-3-3m0 5v-5h5',
+  advanced: 'M4 6h7m4 0h5M4 12h2m4 0h10M4 18h11m4 0h1M11 4v4m4 8v4m-9-10v4',
+  activity: 'M3 12h4l3-7 4 14 3-7h4',
+  feedback: 'M4 5h16v12h-9l-5 4v-4H4Zm4 5h8m-8 3h5',
+  about: 'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0Zm9-1v6m0-10h.01',
+};
+
+function categoryIcon(id: string): SVGSVGElement {
+  const namespace = 'http://www.w3.org/2000/svg';
+  const icon = document.createElementNS(namespace, 'svg');
+  icon.setAttribute('viewBox', '0 0 24 24');
+  icon.setAttribute('aria-hidden', 'true');
+  icon.setAttribute('class', 'settings-category-icon');
+  const path = document.createElementNS(namespace, 'path');
+  path.setAttribute('d', categoryIcons[id]);
+  icon.append(path);
+  return icon;
+}
 
 let fieldId = 0;
 function field(label: string, control: HTMLElement, hint?: string): HTMLElement {
@@ -85,7 +118,7 @@ export class SettingsView {
 
   constructor(
     private readonly onChanged: (s: Settings) => void,
-    private readonly onConnectionFinished?: (provider: ProviderId) => void,
+    private readonly onConnectionFinished?: (provider: ProviderId, connected: boolean) => void,
     private readonly onPractice?: () => Promise<void>,
   ) {
     window.nabsun.localModel.onStatus(status => {
@@ -134,18 +167,77 @@ export class SettingsView {
     }
   }
 
+  private async savePatch(patch: Partial<Settings>) {
+    this.settings = await window.nabsun.settings.set(patch);
+    const summary = this.root.querySelector('.assistant-selection-summary');
+    if (summary) summary.textContent = `In use · ${assistantSelection(this.settings)}`;
+    this.saveError = '';
+    this.root.querySelector('.settings-save-error')?.remove();
+    this.onChanged(this.settings);
+  }
+
   private async patch(patch: Partial<Settings>) {
     try {
-      this.settings = await window.nabsun.settings.set(patch);
-      const summary = this.root.querySelector('.assistant-selection-summary');
-      if (summary) summary.textContent = `In use · ${assistantSelection(this.settings)}`;
-      this.saveError = '';
-      this.root.querySelector('.settings-save-error')?.remove();
-      this.onChanged(this.settings);
+      await this.savePatch(patch);
     } catch {
       this.saveError = 'Could not save settings. Your previous settings are still active. Please try again.';
       this.paint();
     }
+  }
+
+  private languageSection(s: Settings, refreshSearch: () => void): HTMLElement {
+    const preview = el('div', { className: 'language-preview' }, [
+      el('strong', { textContent: 'Assistant' }),
+      el('div', { className: 'language-preview-message' }, [
+        el('span', { textContent: 'Tell me what you need help with...' }),
+        el('span', { className: 'language-preview-send', textContent: 'Send' }),
+      ]),
+    ]);
+    const interfaceCard = el('fieldset', { className: 'language-card' }, [
+      el('legend', { textContent: 'Interface language' }),
+      languagePicker(s.interfaceLanguage, next => {
+        this.settings = next;
+        this.onChanged(next);
+        translateUI(this.root);
+        refreshSearch();
+      }),
+      el('p', { className: 'hint', textContent: 'Live preview' }),
+      preview,
+    ]);
+
+    const select = el('select', { id: 'assistant-reply-language' });
+    select.add(new Option('Match my message', 'match'));
+    select.add(new Option('Use the interface language', 'interface'));
+    appendLanguageOptions(select);
+    select.value = s.assistantReplyLanguage;
+    const status = el('p', { className: 'hint language-save-status' });
+    status.setAttribute('role', 'status');
+    select.addEventListener('change', async () => {
+      const value = select.value;
+      if (!isAssistantReplyLanguage(value)) return;
+      const hadFocus = document.activeElement === select;
+      select.disabled = true;
+      status.textContent = '';
+      try {
+        const next = await window.nabsun.settings.set({ assistantReplyLanguage: value });
+        this.settings = next;
+        this.onChanged(next);
+      } catch {
+        select.value = this.settings?.assistantReplyLanguage ?? 'match';
+        status.textContent = 'Could not save your choice. Please try again.';
+        translateUI(status);
+      } finally {
+        select.disabled = false;
+        if (hadFocus && document.activeElement === document.body) select.focus();
+      }
+    });
+    const replyCard = el('fieldset', { className: 'language-card' }, [
+      el('legend', { textContent: 'Assistant replies' }),
+      field('Preferred reply language', select, 'Applies to new replies. You can still ask for a different language in a message.'),
+      el('p', { className: 'hint', textContent: 'Language quality depends on the AI model you use.' }),
+      status,
+    ]);
+    return el('div', { className: 'language-settings' }, [interfaceCard, replyCard]);
   }
 
   private paint() {
@@ -172,9 +264,10 @@ export class SettingsView {
     const categories: [string, string, string, string][] = [
       ['overview', 'Getting started', 'A good place to begin', 'start welcome setup'],
       ['model', 'Assistant choice', 'Connect your account, use local AI, or bring your company’s AI', 'provider account connection api key local ollama codex claude github copilot token engine private enterprise work'],
-      ['appearance', 'Appearance', 'Make Nabsun feel like home', 'theme color light dark style'],
+      ['language', 'Language', 'Choose the language for Nabsun’s interface.', 'language English español العربية हिन्दी 日本語 한국어 简体中文 Arabic Spanish Hindi Japanese Korean Chinese'],
+      ['appearance', 'Appearance', 'Make Nabsun feel like home', 'theme color light dark style default zoom page size'],
       ['assistant', 'Assistant & permissions', 'Decide how your assistant works', 'approval access folders revoke autopilot privacy memory soul reasoning steps screenshots'],
-      ['browsing', 'Browsing & data', 'Your everyday browser preferences', 'homepage search downloads passwords clear history cookies cache'],
+      ['browsing', 'Browsing & data', 'Your everyday browser preferences', 'startup restore tabs homepage search downloads passwords clear history cookies cache ads trackers fingerprinting privacy notices import bookmarks Chrome Edge Firefox'],
       ['integrations', 'Advanced connections', 'MCP servers, plugins, and the browser bridge', 'mcp plugins bridge external agents'],
       ['updates', 'App updates', 'Keep your browser current', 'version release download'],
       ['advanced', 'Advanced settings', 'Files and advanced preferences', 'paths profile config reset'],
@@ -218,12 +311,13 @@ export class SettingsView {
       panel.setAttribute('aria-label', info[1]);
       if (id !== 'overview') panel.append(el('h2', { textContent: info[1] }), el('p', { className: 'settings-lead', textContent: info[2] }));
       panel.append(node);
+      translateUI(panel);
       panels.set(id, panel);
       content.append(panel);
       panel.hidden = this.activeCategory !== id;
     };
     for (const [id, title, description] of categories) {
-      const button = el('button', { textContent: title });
+      const button = el('button', { type: 'button' }, [categoryIcon(id), el('span', { textContent: title })]);
       button.setAttribute('aria-controls', `settings-${id}`);
       button.addEventListener('click', () => select(id, true));
       buttons.set(id, button); rail.append(button);
@@ -239,7 +333,7 @@ export class SettingsView {
       const query = search.value.trim().toLowerCase();
       let matches = 0;
       for (const [id, title, description, keywords] of categories) {
-        const match = `${title} ${description} ${keywords}`.toLowerCase().includes(query);
+        const match = `${title} ${description} ${t(title)} ${t(description)} ${keywords}`.toLowerCase().includes(query);
         buttons.get(id)!.hidden = !match;
         if (match) matches++;
       }
@@ -247,12 +341,14 @@ export class SettingsView {
     };
     search.addEventListener('input', filter);
     search.addEventListener('keydown', e => {
+      if (isImeKey(e)) return;
       if (e.key === 'Enter') { const first = [...buttons].find(([, b]) => !b.hidden); if (first) select(first[0], true); }
     });
     overview.append(cards);
     mount('overview', overview);
     mount('updates', updatesSection());
-    mount('appearance', appearanceSelector(s, next => { this.settings = next; this.onChanged(next); }));
+    mount('language', this.languageSection(s, filter));
+    mount('appearance', this.appearanceSection(s));
     let model = this.modelSection(s);
     mount('model', model);
     let draftEdited = false;
@@ -275,6 +371,7 @@ export class SettingsView {
     this.refreshReadiness = () => {
       if (!this.settings) return;
       const nextReadiness = this.readiness(this.settings, () => select('model', true));
+      translateUI(nextReadiness);
       readiness.replaceWith(nextReadiness);
       readiness = nextReadiness;
     };
@@ -284,13 +381,14 @@ export class SettingsView {
       const focused = document.activeElement instanceof HTMLElement && model.contains(document.activeElement)
         ? document.activeElement : null;
       const warning = model.querySelector<HTMLElement>('#assistant-options-warning');
-      if (warning) warning.hidden = !this.credentialsCheckFailed;
+      if (warning) warning.hidden = !this.credentialsCheckFailed || !this.credentials;
       if (draftEdited || focused?.matches('input, textarea, select, button')) {
         refreshPending = true;
         return;
       }
       refreshPending = false;
       const nextModel = this.modelSection(this.settings, this.assistantsRoot ?? undefined);
+      translateUI(nextModel);
       model.replaceWith(nextModel);
       model = nextModel;
       trackModelEdits();
@@ -302,6 +400,7 @@ export class SettingsView {
     mount('about', this.aboutSection(() => select('updates', true), () => openActivity('about'), () => select('feedback', true)));
     mount('activity', el('div', {}, [activityBack, activityBody]));
     mount('feedback', this.feedbackSection(() => select('about', true)));
+    translateUI(rail);
     layout.append(rail, content); this.root.append(layout);
     // Expose category selection for commands such as Clear browsing data.
     this.root.addEventListener('settings:reveal', event => select((event as CustomEvent<string>).detail, true), { signal: this.paintAbort.signal });
@@ -970,30 +1069,265 @@ export class SettingsView {
     body.append(apply,status);return details;
   }
 
+  private appearanceSection(s: Settings): HTMLElement {
+    const root = el('div');
+    const size = el('select', { id: 'default-page-zoom' });
+    for (const percent of pageZoomOptions) {
+      size.append(el('option', { value: String(percent), textContent: `${percent}%`, selected: percent === s.defaultPageZoom }));
+    }
+    const status = el('p', { className: 'hint', role: 'status' });
+    size.addEventListener('change', async () => {
+      const value = Number(size.value);
+      if (!isPageZoom(value)) return;
+      status.textContent = '';
+      size.disabled = true;
+      try {
+        await this.savePatch({ defaultPageZoom: value });
+      } catch {
+        size.value = String(this.settings?.defaultPageZoom ?? s.defaultPageZoom);
+        status.textContent = t('Could not save the zoom level. Try again.');
+      } finally {
+        size.disabled = false;
+      }
+    });
+    const pages = el('fieldset', {}, [
+      el('legend', { textContent: 'Web pages' }),
+      field('Default page zoom', size, 'Applies to web pages that use the default zoom. Reset a page’s zoom to use this size.'),
+      status,
+    ]);
+    root.append(appearanceSelector(s, next => { this.settings = next; this.onChanged(next); }), pages);
+    return root;
+  }
+
+  private browserImportSection(): HTMLElement {
+    const details = el('details', { id: 'browser-import' });
+    const profiles = el('select', { id: 'browser-import-profile' });
+    const folder = el('option', { value: '', textContent: 'Choose a profile folder…' });
+    profiles.add(folder);
+    const labels = { bookmarks: 'Bookmarks', history: 'Browsing history', tabs: 'Open tabs' };
+    const checks = browserImportCategories.map(category => {
+      const input = el('input', { type: 'checkbox', checked: category !== 'tabs' });
+      return { category, input, label: el('label', { className: 'check' }, [input, el('span', { textContent: labels[category] })]) };
+    });
+    const start = el('button', { type: 'button', className: 'ghost', textContent: 'Import from profile' });
+    const status = el('p', { className: 'hint', role: 'status' });
+    const tabHint = el('p', { className: 'hint', hidden: true, textContent: 'Quit the other browser before importing open tabs.' });
+    const updateControls = () => {
+      start.disabled = profiles.disabled || !checks.some(({ input }) => input.checked);
+      tabHint.hidden = !checks.some(({ category, input }) => category === 'tabs' && input.checked);
+    };
+    for (const { input } of checks) input.addEventListener('change', updateControls);
+    let loaded = false;
+    details.addEventListener('toggle', async () => {
+      if (!details.open || loaded || profiles.disabled) return;
+      profiles.disabled = true;
+      updateControls();
+      try {
+        const found = await window.nabsun.data.browserImportProfiles();
+        for (const { id, browser, name } of found) profiles.add(el('option', { value: id, textContent: `${browser} · ${name}` }), folder);
+        if (found.length) profiles.value = found[0].id;
+        loaded = true;
+      } catch {
+        status.textContent = t('Could not find browser profiles. You can choose a folder.');
+      } finally {
+        profiles.disabled = false;
+        updateControls();
+      }
+    });
+    start.addEventListener('click', async () => {
+      profiles.disabled = true;
+      for (const { input } of checks) input.disabled = true;
+      updateControls();
+      status.textContent = t('Importing browser data…');
+      try {
+        const result = await window.nabsun.data.importBrowserProfile(profiles.value || null,
+          checks.filter(({ input }) => input.checked).map(({ category }) => category));
+        if (!result) { status.textContent = ''; return; }
+        const counts = [
+          result.bookmarks ? t('Bookmarks imported: {count}').replace('{count}', result.bookmarks.toLocaleString()) : '',
+          result.history ? t('History entries imported: {count}').replace('{count}', result.history.toLocaleString()) : '',
+          result.tabs ? t('Tabs saved to workspaces: {count}').replace('{count}', result.tabs.toLocaleString()) : '',
+        ].filter(Boolean);
+        const warnings: string[] = [];
+        if (result.unavailable.length) warnings.push(t('Unavailable in this profile: {items}').replace('{items}', result.unavailable.map(item => t(labels[item])).join(', ')));
+        if (result.failed.length) warnings.push(t('Could not import {items}. Close the other browser and try again.').replace('{items}', result.failed.map(item => t(labels[item])).join(', ')));
+        if (result.tabsLimited) warnings.push(t('Some tabs exceeded the workspace limit.'));
+        status.textContent = [...(counts.length ? counts : [t('No new items were imported.')]), ...warnings].join(' ');
+      } catch {
+        status.textContent = t('Could not read this profile. Choose a Chrome, Edge, or Firefox profile folder and try again.');
+      } finally {
+        profiles.disabled = false;
+        for (const { input } of checks) input.disabled = false;
+        updateControls();
+      }
+    });
+    details.append(el('summary', { textContent: 'Import from another browser' }),
+      el('p', { className: 'hint', textContent: 'Bring data from Chrome, Edge, or Firefox. Open tabs go to Saved workspaces.' }),
+      field('Browser profile', profiles), ...checks.map(({ label }) => label), tabHint, start, status);
+    return details;
+  }
+
   private browsingSection(s: Settings): HTMLElement {
     const set = el('fieldset');
     set.append(el('legend', { textContent: 'Browsing' }));
+
+    const startup = el('select', { id: 'browser-startup-behavior' });
+    for (const [value, label] of [['restore', 'Restore previous tabs'], ['new-tab', 'Open a new tab']] as const) {
+      startup.append(el('option', { value, textContent: label, selected: s.startupBehavior === value }));
+    }
+    startup.addEventListener('change', () => void this.patch({ startupBehavior: startup.value as Settings['startupBehavior'] }));
+    set.append(field('On startup', startup));
+    const login = el('input', { type: 'checkbox', disabled: true });
+    const loginStatus = el('p', { className: 'hint', role: 'status' });
+    const loginControl = el('div', { hidden: true }, [
+      el('label', { className: 'check' }, [login, el('span', { textContent: 'Open Nabsun when I sign in' })]),
+      loginStatus,
+    ]);
+    void window.nabsun.settings.loginItemStatus().then(enabled => {
+      if (enabled === null) return;
+      login.checked = enabled;
+      login.disabled = false;
+      loginControl.hidden = false;
+    }).catch(() => {});
+    login.addEventListener('change', async () => {
+      const requested = login.checked;
+      login.disabled = true;
+      loginStatus.textContent = '';
+      try {
+        login.checked = await window.nabsun.settings.setLoginItem(requested);
+        if (login.checked !== requested) loginStatus.textContent = 'Check your system startup settings to allow this change.';
+      } catch {
+        login.checked = !requested;
+        loginStatus.textContent = 'Could not change startup at sign-in. Try again.';
+      } finally {
+        login.disabled = false;
+      }
+    });
+    set.append(loginControl);
+    const defaultBrowserStatus = el('p', { className: 'hint', role: 'status' });
+    const makeDefault = el('button', { type: 'button', className: 'ghost', textContent: 'Make Nabsun my default browser' });
+    const browserControl = el('div', { hidden: true }, [makeDefault, defaultBrowserStatus]);
+    const showDefault = (current: boolean) => {
+      makeDefault.disabled = current;
+      defaultBrowserStatus.textContent = current ? 'Nabsun is your default browser.' : '';
+    };
+    const refreshDefault = async () => {
+      const current = await window.nabsun.settings.defaultBrowserStatus().catch(() => null);
+      if (current === null) return;
+      browserControl.hidden = false;
+      showDefault(current);
+    };
+    void refreshDefault();
+    window.addEventListener('focus', () => void refreshDefault(), { signal: this.paintAbort.signal });
+    makeDefault.addEventListener('click', async () => {
+      makeDefault.disabled = true;
+      try {
+        const current = await window.nabsun.settings.setDefaultBrowser();
+        showDefault(current);
+        if (!current) defaultBrowserStatus.textContent = 'Select Nabsun in your system’s default browser settings.';
+      } catch {
+        makeDefault.disabled = false;
+        defaultBrowserStatus.textContent = 'Could not change your default browser. Try again in system settings.';
+      }
+    });
+    set.append(browserControl);
 
     const home = el('input', { type: 'text', value: s.homepage });
     home.addEventListener('change', () => void this.patch({ homepage: home.value.trim() }));
     set.append(field('Homepage', home));
 
     const engine = el('select');
-    for (const [name, label] of [['google', 'Google'], ['bing', 'Bing']] as const) {
+    for (const [name, label] of Object.entries(searchEngines)) {
       engine.append(el('option', { value: name, textContent: label, selected: s.searchEngine === name }));
     }
+    const searchUrl = el('input', { type: 'url', value: s.customSearchUrl, maxLength: 2048, placeholder: 'https://example.com/search?q={query}' });
+    const saveEngine = el('button', { type: 'button', className: 'ghost', textContent: 'Save search engine' });
+    const searchStatus = el('p', { className: 'hint', role: 'status' });
+    const custom = el('div', { hidden: s.searchEngine !== 'custom' }, [field('Custom search URL', searchUrl), saveEngine, searchStatus]);
     engine.addEventListener('change', () => {
-      void this.patch({ searchEngine: engine.value as Settings['searchEngine'] });
+      custom.hidden = engine.value !== 'custom';
+      if (custom.hidden) void this.patch({ searchEngine: engine.value as Settings['searchEngine'] });
+      else searchUrl.focus();
     });
-    set.append(field('Search engine', engine));
+    saveEngine.addEventListener('click', async () => {
+      const template = searchUrl.value.trim();
+      if (!validSearchTemplate(template)) {
+        searchStatus.textContent = 'Enter an HTTPS search URL with {query} in a query parameter.';
+        return;
+      }
+      saveEngine.disabled = true;
+      try {
+        await this.savePatch({ searchEngine: 'custom', customSearchUrl: template });
+        searchStatus.textContent = 'Search engine saved.';
+      } catch {
+        searchStatus.textContent = 'Could not save the search engine. Try again.';
+      } finally {
+        saveEngine.disabled = false;
+      }
+    });
+    set.append(field('Search engine', engine), custom);
+    set.append(checkbox('Use HTTPS-only mode', s.httpsOnly,
+      'Upgrade website addresses to HTTPS. Nabsun warns if it cannot open a secure page.',
+      value => void this.patch({ httpsOnly: value })));
 
+    const downloadPath = el('input', { type: 'text', readOnly: true, value: s.downloadDirectory, placeholder: 'System Downloads folder' });
+    const chooseFolder = el('button', { type: 'button', className: 'ghost', textContent: 'Choose folder' });
+    const resetFolder = el('button', { type: 'button', className: 'ghost', textContent: 'Use system folder', disabled: !s.downloadDirectory });
+    const folderStatus = el('p', { className: 'hint', role: 'status' });
+    const saveDirectory = async (choose: boolean) => {
+      chooseFolder.disabled = resetFolder.disabled = true;
+      folderStatus.textContent = '';
+      let saving = false;
+      try {
+        const value = choose ? await window.nabsun.settings.pickDownloadDirectory() : '';
+        if (value === null) return;
+        saving = true;
+        await this.savePatch({ downloadDirectory: value });
+        downloadPath.value = this.settings?.downloadDirectory ?? '';
+      } catch {
+        folderStatus.textContent = saving
+          ? 'Could not use that folder. Choose another.'
+          : 'Could not open the folder picker. Try again.';
+        translateUI(folderStatus);
+      } finally {
+        chooseFolder.disabled = false;
+        resetFolder.disabled = !downloadPath.value;
+      }
+    };
+    chooseFolder.addEventListener('click', () => void saveDirectory(true));
+    resetFolder.addEventListener('click', () => void saveDirectory(false));
     set.append(
+      field('Download folder', downloadPath),
+      el('div', { className: 'download-folder-actions' }, [chooseFolder, resetFolder]),
+      folderStatus,
+      checkbox('Ask where to save each file', s.askDownloadLocation, '', value => void this.patch({ askDownloadLocation: value })),
+    );
+
+    const privacy = el('fieldset');
+    privacy.append(
+      el('legend', { textContent: 'Tracking protection' }),
       checkbox(
-        'Block common trackers',
+        'Block ads and trackers',
         s.blockAds,
-        'Blocks requests to a small list of well-known ad and analytics hosts.',
-        (v) => void this.patch({ blockAds: v }),
+        'Blocks requests to known advertising and tracking services.',
+        v => void this.patch({ blockAds: v }),
       ),
+      checkbox(
+        'Limit fingerprinting',
+        s.blockFingerprinting,
+        'Blocks known fingerprinting scripts and limits access to local network addresses through WebRTC.',
+        v => void this.patch({ blockFingerprinting: v }),
+      ),
+      checkbox(
+        'Hide common cookie notices',
+        s.hideCookieNotices,
+        'Hides supported notices without accepting or rejecting cookies for you.',
+        v => void this.patch({ hideCookieNotices: v }),
+      ),
+      el('p', { className: 'hint', textContent: 'Applies in regular and private windows. Reload a page after changing these settings.' }),
+    );
+    set.append(privacy);
+    set.append(
       checkbox(
         'Offer to save passwords',
         s.savePasswords,
@@ -1012,7 +1346,7 @@ export class SettingsView {
       ),
     );
 
-    set.append(this.clearDataBlock());
+    set.append(this.browserImportSection(), this.clearDataBlock());
     set.append(this.networkField(s));
     return set;
   }
@@ -1262,7 +1596,7 @@ export class SettingsView {
       }
     });
     bridgeSection.append(
-      el('p', { className: 'hint', textContent: 'Connect an external MCP client to Nabsun?s browser tools. The client launches the Nabsun MCP wrapper, which connects to the local bridge.' }),
+      el('p', { className: 'hint', textContent: 'Connect an external MCP client to Nabsun’s browser tools. The client launches the Nabsun MCP wrapper, which connects to the local bridge.' }),
       bridgeStatus,
     );
     if (bridge.running) {

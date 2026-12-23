@@ -8,3 +8,7 @@ export interface UpdateInstaller {
   url: string;
   filename: string;
 }
+
+export type AutomaticUpdateStatus =
+  | { state: 'manual' }
+  | { state: 'downloading' | 'ready'; version: string };

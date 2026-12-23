@@ -7,7 +7,7 @@ information, prepare forms, create a Word document, or update an Excel sheet.
 Choose the access, review the work, and use Stop whenever you need to.
 
 Get the [latest stable release](https://github.com/naveenalavilli/nabsun/releases/latest),
-with Windows x64 and Mac downloads for Apple silicon and Intel. Free and open source under the
+with Windows x64, Linux x64, and Mac downloads for Apple silicon and Intel. Free and open source under the
 MIT license. Optional online AI services may require an account and charge fees.
 
 [Website](https://nabsun.com) · [Downloads](https://github.com/naveenalavilli/nabsun/releases/latest) · [Release notes](RELEASE_NOTES.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
@@ -23,7 +23,7 @@ Get an available build for your platform from [GitHub Releases](https://github.c
 - **Mac with Apple silicon:** choose `Nabsun-<version>-arm64.dmg`.
 - **Mac with Intel:** choose `Nabsun-<version>-x64.dmg`. Both Mac builds require
   macOS 13 Ventura or later.
-- **Linux:** no published installer; source builds require manual engine setup.
+- **Linux x64:** choose `Nabsun-<version>-linux-amd64.deb` or `Nabsun-<version>-linux-x86_64.AppImage`. Both are tested on Ubuntu 24.04.
 
 ### Windows
 
@@ -40,6 +40,10 @@ installation, contact your administrator.
 3. Open **Nabsun** from **Applications**.
 
 Stable Mac installers are Developer ID signed and Apple-notarized.
+
+### Linux
+
+Open the `.deb` with your package installer or install it with `sudo apt install ./Nabsun-<version>-linux-amd64.deb` from the download folder. For the AppImage, allow the file to run as a program and open it. AppImage requires FUSE 2, available as `libfuse2t64` on Ubuntu 24.04. [AppImage instructions](https://docs.appimage.org/user-guide/troubleshooting/fuse.html)
 
 ### Local AI and download checks
 
@@ -82,10 +86,11 @@ Try "Find this store's return policy," "Compare these open tabs," or "Prepare
 this form and let me review it before submitting." The video above shows an
 earlier version; current releases also work with approved local folders.
 
-Nabsun checks for new releases at startup and every 24 hours. Click **Update
-available** in the toolbar to download the installer inside Nabsun. You can
-watch it in Downloads. When it finishes, choose **Open installer** and follow
-the prompts. To check manually, open **Settings > App updates**.
+Nabsun checks for new releases at startup and every 24 hours. Signed stable
+installations with automatic updates enabled download releases in the background
+and offer **Restart to update**. If an automatic update is unavailable, use
+**Settings → App updates → Download update**, then open the installer from Downloads.
+Portable and release-candidate builds use the manual path.
 
 Reopen the setup tour from **Settings → Getting started**. It explains the
 toolbar, gives examples of tasks, and shows how action approvals work.
@@ -98,6 +103,28 @@ stay collapsed until requested. Preferences save as you change them. Use **Back 
 browser** or Escape to return to the same tab; your chat and assistant layout
 are preserved. The setup tour is available from **Getting started**.
 
+In **Settings → Browsing & data**, use **On startup** to restore previous tabs
+or open Nabsun’s New Tab page. The configured homepage is used when restoring
+tabs and there is no saved session. You can also choose the **Download folder**
+or turn on **Ask where to save each file**. Assistant and scheduled-task
+downloads save automatically. If the selected folder is unavailable, they use
+the system Downloads folder.
+
+In **Settings → Browsing & data → Import from another browser**, select a detected
+Chrome, Edge, or Firefox profile or choose its folder. Pick which data to bring
+over. Quit the other browser before importing open tabs. Supported web tabs are
+saved under **Saved workspaces**. Passwords can be imported separately from CSV.
+In **Settings → Appearance**, set **Default page
+zoom**. Reset an individual page with **Ctrl/Cmd + 0** to return to that setting.
+
+Browsing settings also include DuckDuckGo and custom HTTPS search URLs, which
+use `{query}` for the search term. **Use HTTPS-only mode** upgrades public
+website addresses to HTTPS while allowing HTTP on localhost and private IP
+addresses. If an upgrade fails, **Continue to HTTP site** asks you to confirm
+an exception for that site in the current tab. On installed Windows and
+Mac builds, the same settings let you open Nabsun at sign-in or choose it as your
+default browser.
+
 Open the assistant with **Ctrl+Shift+A** (**Cmd+Shift+A** on Mac) and ask about a page or give it a task.
 Open **Assistant options (⋯)** for **Detach assistant** to move it into a separate
 window, or **Attach assistant** to bring it back. Your choice is saved. Use the
@@ -106,6 +133,8 @@ detached window to hide the assistant; reopening preserves your chat and draft.
 With the assistant focused, use **Ctrl/Cmd + Plus, Minus, or 0** to zoom or
 reset it. You can also use modified scrolling or pinch on a supported device.
 The assistant’s zoom level is saved independently of website zoom.
+In **Chats**, search by chat name or by text in a saved message. Matching messages
+show an excerpt, and the search runs on your device.
 **Stop** cancels active assistant work and browser tool calls, including CLI subprocesses.
 Interactive Codex/Claude CLI chats have a 30-minute default time limit and a
 100-action limit for Nabsun tools; workflows can have shorter explicit budgets.
@@ -196,18 +225,29 @@ See the [local files guide](https://nabsun.com/local-files) for examples.
 
 ## Saved workspaces and offline tools
 
+New Tab shows recent saved workspaces. Open one to restore its tabs and the
+conversation associated with it, when available. An unsent draft stays in view
+if you already have one open. Use **Import bookmarks** in All bookmarks to bring
+over an HTML bookmark export from another browser.
+
 Use **Saved workspaces** in the Assistant options menu to save website tabs under a
 name and reopen them together later. After opening a workspace, you can ask the
 assistant to compare information across its tabs.
 
-Open **Scheduled tasks** from Assistant options to schedule a one-time, hourly, or daily
-assistant task for a website. Nabsun must be open when the task is due. Each run
+Open **Scheduled tasks** from Assistant options to schedule a one-time, hourly,
+daily, weekly, or weekday task for a website. Nabsun must be open when the task
+is due. **Open Nabsun when I sign in** can launch it at sign-in on installed
+Windows and Mac builds. Each run
 uses its own tab and chat. Actions that change the page require your approval.
 Tasks wait for a run already in progress. If you reopen Nabsun within five
 minutes of a scheduled time, the task can still run. The bell beside New chat
 opens Scheduled tasks, with unread results first. Each task keeps its own dated
 results. Set an optional notification condition, such as “Rain is expected
 today,” to keep routine results in the history without adding a badge.
+Enable desktop notifications for a task to receive a generic OS alert without
+putting the task name or result on the lock screen.
+Use **Run now (read-only)** to test a check without changing its next run. A
+preview can read the loaded page and report its findings without editing it.
 
 New Tab has shortcuts to a to-do list with optional deadlines, a scratchpad, a
 calendar for local entries and to-do deadlines, a Pomodoro timer, and two offline
@@ -331,7 +371,7 @@ npm start
 
 Run `npm run setup` if Electron did not download during installation.
 `fetch:model` downloads and verifies the engine, model weights, and licenses.
-On Linux, it downloads the weights but exits with manual engine setup instructions.
+On Linux x64, use Ubuntu 24.04 for the bundled engine. Other Linux architectures require a compatible `llama-server` configured in Advanced settings.
 
 ```bash
 npm run dev        # Watch source files and launch
@@ -358,6 +398,33 @@ checks. The protected [`releases/v-0-x`](https://github.com/naveenalavilli/nabsu
 branch preserves **0.1.13** and is locked against updates and deletion.
 See the [CI guide](.github/README-CICD.md) for previews and draft publication.
 
+## Tracking protection
+
+In **Settings → Browsing & data**, you can separately block known ad and tracker
+requests, limit fingerprinting, and hide common cookie notices. These controls
+are on by default in regular and private windows. Open **Site controls** beside
+the address bar to see protection status, pause or resume protection, and review
+or reset remembered site permissions.
+Reload an open page to apply
+changes to its notice display and WebRTC settings.
+
+Fingerprinting protection blocks known scripts and limits which network
+interfaces WebRTC can use. Cookie notice hiding supports several commonly used
+banner tools. Modal consent dialogs stay visible so you can make a choice
+and continue using the site. To see a hidden banner, turn off notice hiding
+and reload.
+
+## Interface language
+
+Choose English, Spanish, Arabic, Hindi, Japanese, Korean, or Simplified Chinese during setup or under **Settings → Language**.
+Preview the selected language in Settings. Assistant replies can match the
+message, follow the interface language, or use a separate preferred language.
+An explicit request in a message can override that preference.
+Arabic uses right-to-left layout in Setup, Settings, and the Assistant panel.
+This first pass covers the main controls in those areas. Some detailed settings,
+browser menus, and built-in pages still use English. Your interface language does
+not change the language of websites or the capabilities of your selected AI model.
+
 ## Current limits
 
 Use **File → New Private Window** to browse in a separate temporary session.
@@ -365,15 +432,29 @@ Private browsing has no Assistant. Closing the window discards site data and
 keeps its tabs out of regular browsing history and session restore. Files you
 download can remain on disk.
 
+Private windows can open saved bookmarks and show private downloads. Their
+download list and site protection overrides are kept within that private window.
+From regular browser History, remove individual entries or entries last visited
+within a selected period. The bookmark manager can export an HTML file.
+Assistant history supports search by chat name, renaming, and plain-text export
+of messages.
+Use **Assistant options → Saved prompts** to save or edit reusable instructions
+on this device and add them to a draft for review before sending.
+
+The password manager can add and edit logins, generate passwords, and import or
+export a browser-compatible CSV. An exported CSV contains readable passwords,
+so use it only to transfer logins between password managers. The optional
+breach check asks before sending a short hash prefix to Have I Been Pwned.
+
 Drag a website tab away from the tab strip to detach it while keeping the
 page open. Drag its tab strip back into the main tab strip to reattach it.
 You can also use **File → Move Tab to New Window** and **Tab → Move Tab Back**.
 
-There is no automatic update installation or profile sync. The small local model can struggle with long tasks, and
+There is no profile sync. The small local model can struggle with long tasks, and
 website compatibility varies. Review actions before approving them.
-Prompt injection remains a risk. Plugins and MCP servers are trusted native
-code, not a complete OS sandbox. Trusted publisher signing and Apple
-Windows production signing remains unfinished; see [Security](SECURITY.md).
+Prompt injection remains a risk. Plugins and MCP servers run with access
+granted by the host. The release workflow verifies Windows publisher signatures
+and macOS notarization before publishing a production build. [Security](SECURITY.md)
 
 [Architecture](ARCHITECTURE.md) · [MIT license](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.md)
 

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { safeStorage } from 'electron';
 import type { SavedLogin } from '../shared/types';
 import { JsonStore, NoSecureStorageError, secureStorageUsable } from './store';
+import { loginOrigin, type LoginInput } from './passwordTools';
 
 interface StoredLogin {
   id: string;
@@ -131,6 +132,63 @@ export class PasswordStore {
     this.store.set({});
     this.store.flush();
     return toPublic(entry);
+  }
+
+  edit(input: LoginInput, id?: string): SavedLogin {
+    const { origin: url, username, password } = input ?? {};
+    const origin = typeof url === 'string' && url.length <= 2048 ? loginOrigin(url.trim()) : null;
+    if (!origin || typeof username !== 'string' || username.length > 1024 ||
+        typeof password !== 'string' || password.length > 4096 || (!id && !password)) {
+      throw Error('Enter a website address and password.');
+    }
+    const logins = this.store.get().logins;
+    const existing = id === undefined ? undefined : logins.find(login => login.id === id);
+    if (id !== undefined && !existing) throw Error('This login no longer exists.');
+    if (logins.some(login => login.id !== id && login.origin === origin && login.username === username)) {
+      throw Error('A login for this website and username is already saved.');
+    }
+    let secret = existing?.secret;
+    if (password) secret = this.encrypt(password);
+    else if (secret && !secret.startsWith('enc:')) {
+      const prior = this.decrypt(secret);
+      if (prior === null) throw Error('Enter a new password to update this login.');
+      secret = this.encrypt(prior);
+    }
+    if (!secret) throw Error('Enter a password.');
+    const now = Date.now();
+    const next: StoredLogin = {
+      ...(existing ?? { id: randomUUID(), createdAt: now, timesUsed: 0, lastUsedAt: null }),
+      origin, username, updatedAt: now, secret,
+    };
+    this.store.commit({ logins: existing ? logins.map(login => login.id === id ? next : login) : [...logins, next] });
+    return toPublic(next);
+  }
+
+  importLogins(entries: LoginInput[]): number {
+    const logins = this.store.get().logins;
+    const key = (value: { origin: string; username: string }) => JSON.stringify([value.origin, value.username]);
+    const seen = new Set(logins.map(key));
+    const imported: StoredLogin[] = [];
+    const now = Date.now();
+    for (const entry of entries) {
+      const identity = key(entry);
+      if (seen.has(identity)) continue;
+      seen.add(identity);
+      imported.push({
+        id: randomUUID(), origin: entry.origin, username: entry.username, secret: this.encrypt(entry.password),
+        createdAt: now, updatedAt: now, timesUsed: 0, lastUsedAt: null,
+      });
+    }
+    if (imported.length) this.store.commit({ logins: [...logins, ...imported] });
+    return imported.length;
+  }
+
+  exportLogins(): LoginInput[] {
+    return this.store.get().logins.map(login => {
+      const password = this.decrypt(login.secret);
+      if (password === null) throw Error('A saved password could not be read.');
+      return { origin: login.origin, username: login.username, password };
+    });
   }
 
   /** Records that a credential was actually filled, for the "last used" column. */

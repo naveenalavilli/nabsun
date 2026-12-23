@@ -50,6 +50,7 @@ const ICONS: Record<OmniboxSuggestion['kind'], string> = {
   history: '🕘',
   bookmark: '★',
   command: '⌘',
+  tab: '↗',
 };
 
 window.overlay.onOpen(({ kind, payload, theme, appearance }) => {
@@ -169,6 +170,7 @@ async function refresh() {
     hint: s.kind === 'ask' ? 'Ask AI' : undefined,
     run: () => {
       if (s.kind === 'ask') window.overlay.run('ask-ai', s.value);
+      else if (s.kind === 'tab') window.overlay.run('focus-tab', s.value);
       else window.overlay.run('navigate', s.value);
     },
   }));

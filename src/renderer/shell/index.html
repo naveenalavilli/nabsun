@@ -33,6 +33,7 @@
           </button>
 
           <input id="new-tab-address" type="text" aria-label="Search or enter address" placeholder="Search or enter address" autocomplete="off" spellcheck="false" hidden />
+          <button id="site-controls" hidden type="button" class="icon-btn" title="Site controls" aria-label="Site controls" aria-haspopup="menu"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2 3.5 5v4c0 4 2.5 6.5 6.5 9 4-2.5 6.5-5 6.5-9V5L10 2Z"/><path d="m7 10 2 2 4-4"/></svg></button>
           <button id="bookmark" class="icon-btn" title="Bookmark this page" aria-label="Bookmark"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m10 2 2.5 5.1 5.6.8-4.1 4 .9 5.6-4.9-2.6-4.9 2.6.9-5.6-4.1-4 5.6-.8Z"/></svg></button>
           <button id="downloads-btn" class="icon-btn" title="Downloads (Ctrl+J)" aria-label="Downloads" data-state="idle">
             <svg class="download-icon download-icon-idle" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg>
@@ -103,6 +104,7 @@
                   <button id="bookmarks-btn">Bookmarks</button>
                   <button id="assistant-saved-workspaces">Saved workspaces</button>
                   <button id="scheduled-tasks-btn">Scheduled tasks</button>
+                  <button id="saved-prompts-btn">Saved prompts</button>
                   <button id="passwords-btn">Saved passwords</button>
                   <button id="settings-btn">Settings</button>
                 </div>
@@ -157,7 +159,7 @@
                 </div>
                 <div id="prompt-queue" aria-label="Queued prompts" aria-live="polite" hidden></div>
                 <div class="composer-box">
-                  <textarea id="prompt" rows="2" placeholder="Tell me what you need help with..." aria-label="Message the assistant" title="Enter to send. Shift+Enter for a new line."></textarea>
+                  <textarea dir="auto" id="prompt" rows="2" placeholder="Tell me what you need help with..." aria-label="Message the assistant" title="Enter to send. Shift+Enter for a new line."></textarea>
                   <div class="composer-row">
                     <button id="attach-files" class="composer-tool" aria-label="Attach images or files" title="Attach images, documents or data. Up to 20 files, 20 MB each; visual analysis up to 5 MB per image."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 12 7-7a4 4 0 0 1 6 6L10 22a6 6 0 0 1-8-8L13 3M6 16 17 5"/></svg></button>
                     <button id="choose-local-folder" class="composer-tool folder-access-button" aria-label="Choose a folder on your computer" title="Choose a folder and decide whether Nabsun can read files or make changes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 3h9v11H3Z M16 12v5M13.5 14.5h5"/></svg><span>Folder</span></button>
@@ -186,9 +188,25 @@
                 <button class="link back-to-chat">← Back</button>
                 <strong>Chats</strong>
               </div>
+              <label class="session-search">Search chats and messages<input id="session-search" type="search" maxlength="120" autocomplete="off"></label>
               <div id="session-list"></div>
             </section>
 
+            <section id="view-saved-prompts" class="view">
+              <div class="view-head">
+                <button class="link back-to-chat">Back</button>
+                <strong>Saved prompts</strong>
+              </div>
+              <div class="saved-prompts-body">
+                <form id="saved-prompt-form">
+                  <label>Name<input name="name" maxlength="80" required></label>
+                  <label>Prompt<textarea name="text" rows="4" maxlength="4000" required></textarea></label>
+                  <button type="submit" class="primary">Save prompt</button>
+                </form>
+                <p id="saved-prompt-status" role="status" tabindex="-1"></p>
+                <div id="saved-prompt-list"></div>
+              </div>
+            </section>
             <section id="view-downloads" class="view">
               <div class="view-head">
                 <button class="link back-to-chat">← Back</button>
@@ -241,7 +259,7 @@
                 <strong>Scheduled tasks</strong>
               </div>
               <div id="scheduled-tasks-body">
-                <p class="muted">Tasks run while Nabsun is open. Missed runs are skipped. Website changes wait for your approval in the run’s chat.</p>
+                <p class="muted">Keep Nabsun open when a task is due. A read-only preview checks the page now without moving the next scheduled run. Scheduled website changes wait for your approval in the run’s chat.</p>
                 <details id="scheduled-task-editor">
                   <summary>Schedule a task</summary>
                   <form id="scheduled-task-form">
@@ -250,7 +268,8 @@
                     <label>What should Nabsun do?<textarea name="prompt" maxlength="4000" rows="3" placeholder="Check the price and tell me if it’s under $100." required></textarea></label>
                     <label>Notify me when (optional)<input name="notifyWhen" maxlength="500" placeholder="Rain is expected today"></label>
                     <p class="muted">Leave blank to get a notification for every result.</p>
-                    <label>Repeat<select name="cadence"><option value="once">Once</option><option value="hourly">Every hour</option><option value="daily">Every day</option></select></label>
+                    <label>Repeat<select name="cadence"><option value="once">Once</option><option value="hourly">Every hour</option><option value="daily">Every day</option><option value="weekly">Every week</option><option value="weekdays">Weekdays</option></select></label>
+                    <label><input name="desktopNotification" type="checkbox"> Show a desktop notification</label>
                     <label>First run (local time)<input name="firstAt" type="datetime-local" required></label>
                     <div class="saved-workspace-actions">
                       <button type="submit" class="primary">Save schedule</button>

@@ -4,7 +4,7 @@ const runLabels: Record<ScheduledTaskRun['state'], string> = {
   running: 'Running', finished: 'Finished', failed: 'Could not finish',
   interrupted: 'Stopped or interrupted', missed: 'Missed',
 };
-const cadenceLabels = { once: 'Once', hourly: 'Every hour', daily: 'Every day' };
+const cadenceLabels = { once: 'Once', hourly: 'Every hour', daily: 'Every day', weekly: 'Every week', weekdays: 'Weekdays' };
 const formatter = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 function inputDate(time: number) {
@@ -51,6 +51,7 @@ export class ScheduledTasksView {
         await this.api.save({
           name, prompt, url, firstAt, cadence: this.field('cadence').value as ScheduledTaskInput['cadence'],
           notifyWhen: this.field('notifyWhen').value.trim(),
+          desktopNotification: (this.field('desktopNotification') as HTMLInputElement).checked,
         }, this.editing);
         this.reset();
         this.status.textContent = 'Schedule saved.';
@@ -72,9 +73,10 @@ export class ScheduledTasksView {
       this.bell.setAttribute('aria-label', unread
         ? `Scheduled tasks, ${unread} unread ${unread === 1 ? 'result' : 'results'}` : 'Scheduled tasks');
       if (!this.root.closest('.view')?.classList.contains('active')) return;
+      const anyRunning = tasks.some(task => task.runs[0]?.state === 'running');
       const expanded = new Set([...this.list.querySelectorAll<HTMLDetailsElement>('details[open]')].map(item => item.dataset.task));
       tasks.sort((a, b) => Number(b.runs.some(run => run.unread)) - Number(a.runs.some(run => run.unread)));
-      this.list.replaceChildren(...tasks.map(task => this.card(task, expanded.has(task.id))));
+      this.list.replaceChildren(...tasks.map(task => this.card(task, expanded.has(task.id), anyRunning)));
       if (!tasks.length) this.list.textContent = 'No scheduled tasks yet.';
     } catch {
       if (revision === this.revision) this.status.textContent = 'Could not load scheduled tasks.';
@@ -94,7 +96,7 @@ export class ScheduledTasksView {
     this.editor.querySelector('summary')!.focus();
   }
 
-  private card(task: ScheduledTask, expanded: boolean) {
+  private card(task: ScheduledTask, expanded: boolean, anyRunning: boolean) {
     const card = document.createElement('article');
     card.className = 'saved-workspace-card';
     const title = document.createElement('h3');
@@ -104,6 +106,12 @@ export class ScheduledTasksView {
     timing.textContent = task.enabled && task.nextAt !== null
       ? `${cadenceLabels[task.cadence]} · Next ${formatter.format(task.nextAt)}`
       : task.nextAt === null ? 'No upcoming run' : 'Paused';
+    const last = document.createElement('p');
+    last.className = 'muted';
+    const lastRun = task.runs[0];
+    last.textContent = lastRun
+      ? `Last ${lastRun.manual ? 'preview' : 'run'}: ${runLabels[lastRun.state]} · ${formatter.format(lastRun.at)}`
+      : 'No runs yet';
     const actions = document.createElement('div');
     actions.className = 'saved-workspace-actions';
     const running = task.runs[0]?.state === 'running';
@@ -111,12 +119,17 @@ export class ScheduledTasksView {
     if (unread.length) actions.append(this.button('Mark as read', () => this.api.markRead(task.id, Math.max(...unread.map(run => run.at)))));
     if (running) actions.append(this.button('Stop run', () => this.api.stop(task.id)));
     if (!running) {
+      const preview = this.button('Run now (read-only)', () => this.api.runNow(task.id));
+      preview.disabled = anyRunning;
+      preview.title = 'Read the website now without changing your schedule or taking actions on the page';
+      actions.append(preview);
       actions.append(this.button('Edit', async () => {
         this.editing = task.id;
         this.field('name').value = task.name;
         this.field('url').value = task.url;
         this.field('prompt').value = task.prompt;
         this.field('notifyWhen').value = task.notifyWhen ?? '';
+        (this.field('desktopNotification') as HTMLInputElement).checked = task.desktopNotification === true;
         this.field('cadence').value = task.cadence;
         const time = task.nextAt !== null && task.nextAt > Date.now() ? task.nextAt : Date.now() + 5 * 60_000;
         this.field('firstAt').value = inputDate(time);
@@ -133,7 +146,7 @@ export class ScheduledTasksView {
       await this.api.remove(task.id);
       if (this.editing === task.id) this.reset();
     }));
-    card.append(title, timing, actions);
+    card.append(title, timing, last, actions);
     if (task.runs.length) {
       const history = document.createElement('details');
       history.dataset.task = task.id;
@@ -143,7 +156,7 @@ export class ScheduledTasksView {
       const list = document.createElement('ul');
       for (const run of task.runs) {
         const row = document.createElement('li');
-        row.textContent = `${formatter.format(run.at)} · ${runLabels[run.state]}${run.unread ? ' · New' : ''}`;
+        row.textContent = `${formatter.format(run.at)} · ${run.manual ? 'Read-only preview · ' : ''}${runLabels[run.state]}${run.unread ? ' · New' : ''}`;
         if (typeof run.result === 'string' && run.result) {
           const result = document.createElement('p');
           result.className = 'scheduled-task-result';

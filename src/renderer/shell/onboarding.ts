@@ -1,3 +1,5 @@
+import { isImeKey } from './keyboard';
+import { languagePicker, t, translateUI } from './i18n';
 import type { ProviderId, Settings } from '../../shared/types';
 import {
   ASSISTANT_ACCOUNT_NAMES,
@@ -42,13 +44,21 @@ export class OnboardingView {
     });
   }
 
+  private addLanguagePicker(settings?: Settings) {
+    const picker = languagePicker(settings?.interfaceLanguage ?? 'en', () => {
+      translateUI(this.root);
+      this.renderModelOffer();
+    });
+    this.root.prepend(picker);
+    translateUI(this.root);
+  }
+
   render(settings?: Settings) {
-    if (settings && needsUsageAgreement(settings)) { this.renderAgreement(); return; }
+    if (settings && needsUsageAgreement(settings)) { this.renderAgreement(settings); return; }
     this.reconfirming = Boolean(settings && needsSetupConfirmation(settings));
     if (settings && this.reconfirming) { this.renderConfirmation(settings); return; }
     this.selectedExample = 0;
     this.step = 0;
-    this.root.classList.remove('guide-open');
     this.root.innerHTML = `
       <div class="guide-heading"><span class="welcome-eyebrow">WELCOME TO NABSUN</span></div>
       <h1>Choose your assistant</h1>
@@ -94,6 +104,7 @@ export class OnboardingView {
       </div>
       </details>
       <p class="welcome-status" role="status"></p>`;
+    this.addLanguagePicker(settings);
     this.updateExample();
     this.renderModelOffer();
     for (const button of this.root.querySelectorAll<HTMLButtonElement>('[data-action]')) {
@@ -106,8 +117,10 @@ export class OnboardingView {
     for (const tab of this.root.querySelectorAll<HTMLButtonElement>('[data-guide-step]')) {
       tab.addEventListener('click', () => this.showStep(Number(tab.dataset.guideStep)));
       tab.addEventListener('keydown', event => {
+        if (isImeKey(event)) return;
         const index = Number(tab.dataset.guideStep);
-        const next = event.key === 'ArrowRight' ? (index + 1) % 3 : event.key === 'ArrowLeft' ? (index + 2) % 3 : event.key === 'Home' ? 0 : event.key === 'End' ? 2 : null;
+        const rtl = document.documentElement.lang === 'ar';
+        const next = event.key === 'ArrowRight' ? (index + (rtl ? 2 : 1)) % 3 : event.key === 'ArrowLeft' ? (index + (rtl ? 1 : 2)) % 3 : event.key === 'Home' ? 0 : event.key === 'End' ? 2 : null;
         if (next === null) return;
         event.preventDefault(); this.showStep(next, true);
       });
@@ -118,8 +131,7 @@ export class OnboardingView {
       tour.querySelector('summary')?.focus();
     });
     tour.addEventListener('toggle', () => {
-      this.root.classList.toggle('guide-open', tour.open);
-      this.root.querySelector('.guide-tour-label')!.textContent = tour.open ? '\u2190 Back to setup' : 'See how Nabsun works';
+      this.root.querySelector('.guide-tour-label')!.textContent = tour.open ? t('Back to setup') : t('See how Nabsun works');
       this.root.scrollTop = 0;
     });
     this.root.querySelector('[data-guide-back]')!.addEventListener('click', () => this.showStep(this.step - 1, true));
@@ -149,6 +161,7 @@ export class OnboardingView {
       <div id="local-model-offer" class="local-model-offer" aria-live="polite"></div>
       <p class="setup-confirmation-note">Nothing else changes: your tabs, chats, permissions, connected accounts, and browser data stay in place.</p>
       <p class="welcome-status" role="status"></p>`;
+    this.addLanguagePicker(settings);
     this.renderModelOffer();
   }
 
@@ -169,7 +182,7 @@ export class OnboardingView {
       card = `<div class="local-model-card is-checking">${sun}<div><h2>AI on this computer</h2><p>Checking whether Local AI is ready.</p></div></div>`;
     } else if (status.state === 'ready') {
       const source = status.source === 'custom' ? 'Your selected model is ready.' : status.source === 'bundled' ? 'Your included model is ready.' : 'Your private model is downloaded and ready.';
-      card = `<div class="local-model-card is-ready">${sun}<div><h2>AI on this computer</h2><p>${source} Best for short, simple tasks.</p></div>
+      card = `<div class="local-model-card is-ready">${sun}<div><h2>AI on this computer</h2><p>${t(source)} ${t('Best for short, simple tasks.')}</p></div>
         <button class="ghost local-model-cta" data-model-action="local">Start with local AI</button></div>`;
     } else if (status.state === 'downloading' || status.state === 'verifying') {
       const percent = Math.min(100, Math.floor(status.downloadedBytes / status.totalBytes * 100));
@@ -181,7 +194,7 @@ export class OnboardingView {
       const partial = status.downloadedBytes > 0;
       const failed = status.state === 'failed';
       card = `<div class="local-model-card is-offer">${sun}<div><h2>AI on this computer</h2><p>No account needed. Best for short tasks, and may respond slowly on computers with less memory or a slower processor.</p></div>
-        <button class="ghost local-model-cta" data-model-action="download">${failed ? 'Try download again' : partial ? 'Resume local AI download' : `Download AI for this computer (${size})`}</button></div>
+        <button class="ghost local-model-cta" data-model-action="download">${failed ? 'Try download again' : partial ? 'Resume local AI download' : t('Download AI for this computer ({size})').replace('{size}', size)}</button></div>
         ${failed ? `<p class="welcome-status" role="alert">${escapeHtml(status.error ?? 'The download did not finish. Please try again.')}</p>` : ''}`;
       if (failed && status.failure) {
         reportOffer = '<div class="local-model-actions"><button class="ghost" type="button" data-download-report>Send download report</button><span class="local-model-note" data-download-report-status role="status">Shares the failure stage, error code, app version, and operating system.</span></div>';
@@ -190,6 +203,7 @@ export class OnboardingView {
     root.innerHTML = `<div class="welcome-account-choices" role="group" aria-label="Connect an assistant">${accountButtons}</div>
       ${card}${reportOffer}
       <div class="local-model-actions"><button class="welcome-skip" data-model-action="${keepAction}">${browseLabel}</button></div>`;
+    translateUI(root);
     const report = root.querySelector<HTMLButtonElement>('[data-download-report]');
     if (report && status?.failure) {
       const { stage, code } = status.failure;
@@ -204,9 +218,9 @@ export class OnboardingView {
             email: '',
             diagnostics: true,
           });
-          reportStatus.textContent = 'Download report sent.';
+          reportStatus.textContent = t('Download report sent.');
         } catch {
-          reportStatus.textContent = 'Could not send the report. Please try again.';
+          reportStatus.textContent = t('Could not send the report. Please try again.');
           report.disabled = false;
         }
       });
@@ -239,11 +253,12 @@ export class OnboardingView {
     this.root.querySelector<HTMLElement>('[data-guide-back]')!.hidden = this.step === 0;
     const next = this.root.querySelector<HTMLButtonElement>('[data-guide-next]')!;
     next.hidden = this.step === 2;
-    next.textContent = this.step === 0 ? 'Next: Try a task \u2192' : 'Next: Stay in control \u2192';
+    next.textContent = this.step === 0 ? 'Next: Try a task →' : 'Next: Stay in control →';
+    translateUI(next);
     this.root.querySelector('.guide-progress')!.textContent = `Section ${this.step + 1} of 3`;
   }
 
-  private renderAgreement() {
+  private renderAgreement(settings: Settings) {
     this.root.innerHTML = `
       <section class="usage-agreement" aria-labelledby="usage-agreement-heading">
         <span class="welcome-eyebrow">BEFORE YOU START</span>
@@ -261,6 +276,7 @@ export class OnboardingView {
         <div class="actions"><button class="primary" id="usage-agreement-continue" disabled>Agree and continue</button><button class="ghost" id="usage-agreement-exit">Exit Nabsun</button></div>
         <p id="usage-agreement-status" role="status" aria-live="polite"></p>
       </section>`;
+    this.addLanguagePicker(settings);
     const check = this.root.querySelector<HTMLInputElement>('#usage-agreement-check')!;
     const proceed = this.root.querySelector<HTMLButtonElement>('#usage-agreement-continue')!;
     check.addEventListener('change', () => { proceed.disabled = !check.checked; });
@@ -272,7 +288,7 @@ export class OnboardingView {
         const next = await window.nabsun.settings.set({ usageAgreementVersion: USAGE_AGREEMENT_VERSION });
         this.render(next);
       } catch {
-        this.root.querySelector('#usage-agreement-status')!.textContent = 'Could not save your choice. Please try again.';
+        this.root.querySelector('#usage-agreement-status')!.textContent = t('Could not save your choice. Please try again.');
         proceed.disabled = false; check.disabled = false;
       }
     });
@@ -285,6 +301,7 @@ export class OnboardingView {
     this.root.querySelector('#guide-example-note')!.textContent = example.note;
     const list = this.root.querySelector('#guide-task-steps')!;
     list.replaceChildren(...example.steps.map(text => { const item = document.createElement('li'); item.textContent = text; return item; }));
+    translateUI(this.root);
     for (const button of this.root.querySelectorAll('[data-guide-example]')) button.setAttribute('aria-pressed', String(Number((button as HTMLElement).dataset.guideExample) === this.selectedExample));
   }
 
@@ -301,10 +318,10 @@ export class OnboardingView {
       });
       const account = action === 'codex-cli' || action === 'claude-cli' || action === 'copilot-cli' ? action : undefined;
       this.finish(next, action === 'company-ai' ? 'company-ai' : account ? 'settings' : action === 'keep' ? 'resume' : action === 'skip' ? 'browse' : 'chat',
-        action === 'local' ? 'What can you help me do in this browser?' : action === 'example' ? examples[this.selectedExample].prompt : undefined,
+        action === 'local' ? t('What can you help me do in this browser?') : action === 'example' ? t(examples[this.selectedExample].prompt) : undefined,
         account);
     } catch {
-      setupStatus.textContent = 'Could not save setup. Please try again.';
+      setupStatus.textContent = t('Could not save setup. Please try again.');
     } finally { buttons.forEach(button => button.disabled = false); }
   }
 }

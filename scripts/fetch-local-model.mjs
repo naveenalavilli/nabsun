@@ -36,6 +36,7 @@ const engineBuilds = {
   'win32-x64': { archive: 'win-cpu-x64.zip', sha256: 'ae11c93008fd76943ce190a3f852097220d1237c20564554eec9012493e224d0', bytes: 18426564 },
   'darwin-arm64': { archive: 'macos-arm64.tar.gz', sha256: '2518bf2deab30035bc4e3719cbde496bbcb2bce2e8ac3afe98e5f8b15cd0a04c', bytes: 11141699 },
   'darwin-x64': { archive: 'macos-x64.tar.gz', sha256: '9b86171388e00ca22db895a2fa40329995865772a8a28d6e224e7d47fa705cfa', bytes: 11196747 },
+  'linux-x64': { archive: 'ubuntu-x64.tar.gz', sha256: 'e52005c40754ad0608b633b699d63972e11f56deaa1c0f011881eaa491d84bb5', bytes: 16816708 },
 };
 const target = `${process.platform}-${process.arch}`;
 const build = engineBuilds[target];

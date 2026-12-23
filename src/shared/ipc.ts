@@ -45,6 +45,7 @@ export const CH = {
   scheduledTaskEnable: 'scheduled-tasks:enable',
   scheduledTaskRemove: 'scheduled-tasks:remove',
   scheduledTaskStop: 'scheduled-tasks:stop',
+  scheduledTaskRunNow: 'scheduled-tasks:run-now',
   scheduledTasksChanged: 'scheduled-tasks:changed',
   scheduledTaskMarkRead: 'scheduled-tasks:mark-read',
   savedWorkspaceList: 'saved-workspace:list',
@@ -60,6 +61,9 @@ export const CH = {
   sitePermissionsRevoke:'site-permissions:revoke',
   updateCheck: 'updates:check',
   updateDownload: 'updates:download',
+  automaticUpdateStatus: 'updates:automatic-status',
+  automaticUpdateChanged: 'updates:automatic-changed',
+  updateRestart: 'updates:restart',
   // shell lifecycle
   shellReady: 'shell:ready',
   windowState: 'window:state', // main -> renderer push
@@ -84,6 +88,7 @@ export const CH = {
   // window chrome
   winMinimize: 'win:minimize',
   winMenu: 'win:menu',
+  siteControlsMenu: 'win:site-controls-menu',
   winMaximize: 'win:maximize',
   winClose: 'win:close',
   sidebarToggle: 'sidebar:toggle',
@@ -155,10 +160,19 @@ export const CH = {
   sessionNew: 'session:new',
   sessionDelete: 'session:delete',
   sessionRename: 'session:rename',
+  sessionExport: 'session:export',
+  savedPromptList: 'saved-prompts:list',
+  savedPromptSave: 'saved-prompts:save',
+  savedPromptRemove: 'saved-prompts:remove',
 
   // settings + credentials
   settingsGet: 'settings:get',
   settingsSet: 'settings:set',
+  pickDownloadDirectory: 'settings:pick-download-directory',
+  loginItemStatus: 'settings:login-item-status',
+  loginItemSet: 'settings:login-item-set',
+  defaultBrowserStatus: 'settings:default-browser-status',
+  setDefaultBrowser: 'settings:set-default-browser',
   localModelStatus: 'local-model:status',
   localModelDownload: 'local-model:download',
   localModelCancel: 'local-model:cancel',
@@ -225,6 +239,11 @@ export const CH = {
   pwList: 'pw:list',
   pwReveal: 'pw:reveal',
   pwRemove: 'pw:remove',
+  pwEdit: 'pw:edit',
+  pwImport: 'pw:import',
+  pwExport: 'pw:export',
+  pwGenerate: 'pw:generate',
+  pwBreachCheck: 'pw:breach-check',
   pwSave: 'pw:save',
   pwPrompt: 'pw:prompt', // main -> renderer push
   pwDismiss: 'pw:dismiss',
@@ -237,8 +256,15 @@ export const CH = {
   // history / bookmarks
   historySearch: 'history:search',
   historyClear: 'history:clear',
+  historyRemoveEntry: 'history:remove-entry',
+  historyRemoveRange: 'history:remove-range',
+  continueHttp: 'https:continue',
   bookmarkList: 'bookmark:list',
   bookmarkAdd: 'bookmark:add',
+  bookmarkImport: 'bookmark:import',
+  browserImportProfiles: 'browser-import:profiles',
+  browserImport: 'browser-import:run',
+  bookmarkExport: 'bookmark:export',
   bookmarkRemove: 'bookmark:remove',
   bookmarkUpdate: 'bookmark:update',
   bookmarkReorder: 'bookmark:reorder',
@@ -278,7 +304,13 @@ export interface ShellApi {
   activity:{list(day?:string):Promise<{days:string[];records:import('./types').ActivityRecord[]}>;export(day:string):Promise<void>};
   sitePermissions:{list():Promise<{origin:string;capability:string;allowed:boolean}[]>;revoke(origin?:string):Promise<void>};
   readonly platform: string;
-  updates: { check(manual?: boolean): Promise<UpdateStatus>; download(): Promise<void> };
+  updates: {
+    check(manual?: boolean): Promise<UpdateStatus>;
+    download(): Promise<void>;
+    automaticStatus(): Promise<import('./updates').AutomaticUpdateStatus>;
+    onAutomaticChanged(cb: (status: import('./updates').AutomaticUpdateStatus) => void): () => void;
+    restart(): Promise<void>;
+  };
   onWindowState(cb: (state: WindowState) => void): () => void;
   onAgentEvent(cb: (event: AgentEvent) => void): () => void;
   onApprovalRequest(cb: (req: ApprovalRequest) => void): () => void;
@@ -297,12 +329,13 @@ export interface ShellApi {
     setEnabled(id: string, enabled: boolean): Promise<void>;
     remove(id: string): Promise<void>;
     stop(id: string): Promise<void>;
+    runNow(id: string): Promise<void>;
     onChanged(cb: () => void): () => void;
   };
   savedWorkspaces: {
     list(): Promise<SavedWorkspace[]>;
     candidates(): Promise<TabState[]>;
-    save(name: string, ids: string[]): Promise<SavedWorkspace>;
+    save(name: string, ids: string[], chatId?: string): Promise<SavedWorkspace>;
     removePage(id: string, index: number, expectedPages: string): Promise<SavedWorkspace>;
     rename(id: string, name: string): Promise<void>;
     remove(id: string): Promise<void>;
@@ -328,6 +361,7 @@ export interface ShellApi {
 
   window: {
     showMenu(): void;
+    showSiteControls(x: number, y: number): void;
     minimize(): void;
     maximize(): void;
     close(): void;
@@ -407,14 +441,25 @@ export interface ShellApi {
   };
 
   sessions: {
-    list(): Promise<{ id: string; title: string; updatedAt: number }[]>;
+    list(query?: string): Promise<import('./types').ChatHistoryItem[]>;
     load(id: string): Promise<ChatSession | null>;
     create(): Promise<ChatSession>;
     remove(id: string): Promise<void>;
     rename(id: string, title: string): Promise<void>;
+    export(id: string): Promise<boolean>;
+  };
+  savedPrompts: {
+    list(): Promise<import('./types').SavedPrompt[]>;
+    save(name: string, text: string, id?: string): Promise<void>;
+    remove(id: string): Promise<void>;
   };
 
   settings: {
+    pickDownloadDirectory(): Promise<string | null>;
+    loginItemStatus(): Promise<boolean | null>;
+    setLoginItem(enabled: boolean): Promise<boolean>;
+    defaultBrowserStatus(): Promise<boolean | null>;
+    setDefaultBrowser(): Promise<boolean>;
     get(): Promise<Settings>;
     set(patch: Partial<Settings>): Promise<Settings>;
     credentialStatus(): Promise<ProviderStatus[]>;
@@ -509,6 +554,11 @@ export interface ShellApi {
   };
 
   passwords: {
+    edit(input: { origin: string; username: string; password: string }, id?: string): Promise<SavedLogin>;
+    importCsv(): Promise<{ added: number; skipped: number } | null>;
+    exportCsv(): Promise<boolean>;
+    generate(): Promise<string>;
+    checkBreach(id: string): Promise<boolean | null>;
     onPrompt(cb: (p: PasswordPrompt) => void): () => void;
     list(): Promise<SavedLogin[]>;
     reveal(id: string): Promise<string | null>;
@@ -522,6 +572,10 @@ export interface ShellApi {
     historySearch(q: string, limit?: number): Promise<HistoryEntry[]>;
     historyClear(): Promise<void>;
     bookmarks(): Promise<Bookmark[]>;
+    importBookmarks(): Promise<number | null>;
+    browserImportProfiles(): Promise<import('./browserImport').BrowserImportProfile[]>;
+    importBrowserProfile(id: string | null, categories: import('./browserImport').BrowserImportCategory[]): Promise<import('./browserImport').BrowserImportResult | null>;
+    exportBookmarks(): Promise<boolean>;
     addBookmark(url: string, title: string): Promise<Bookmark>;
     removeBookmark(id: string): Promise<void>;
     updateBookmark(id: string, patch: Partial<Bookmark>): Promise<Bookmark[]>;

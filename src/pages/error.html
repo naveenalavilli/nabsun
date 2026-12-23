@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="{{THEME}}">
+<html lang="{{INTERFACE_LANGUAGE}}" data-theme="{{THEME}}">
   <head>
     <meta charset="utf-8" />
     <title>Page not available</title>
@@ -79,7 +79,7 @@
         color: var(--accent-soft); word-break: break-all; max-width: 520px;
       }
       .code { color: var(--text-faint); font-size: 12px; }
-      .actions { display: flex; gap: 10px; margin-top: 6px; }
+      .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 6px; }
       button {
         padding: 9px 18px; border-radius: 7px; border: 1px solid var(--border-strong);
         background: transparent; color: var(--text); font: inherit; font-size: 13px;
@@ -100,11 +100,13 @@
     <div class="actions">
       <button class="primary" id="retry">Try again</button>
       <button id="back">Go back</button>
+      <button id="continue-http" hidden>Continue to HTTP site</button>
     </div>
     <p class="code" id="code"></p>
 
     <!-- Substituted when this page is injected into a failed navigation; left
          as-is when it is opened directly, in which case we read the query. -->
+    <script id="page-messages" type="application/json">{{PAGE_MESSAGES}}</script>
     <script id="error-data" type="application/json">{{ERROR_JSON}}</script>
     <script>
       function readParams() {
@@ -115,9 +117,17 @@
           /* fall through to the query string */
         }
         const q = new URLSearchParams(location.search);
-        return { url: q.get('url'), code: q.get('code'), desc: q.get('desc') };
+        return { url: q.get('url'), code: q.get('code'), desc: q.get('desc'), allowHttp: q.get('allowHttp') === '1' };
       }
 
+      const translations = JSON.parse(document.querySelector('#page-messages').textContent);
+      const text = source => Object.hasOwn(translations, source) ? translations[source] : source;
+      document.documentElement.dir = document.documentElement.lang === 'ar' ? 'rtl' : 'ltr';
+      document.title = text(document.title);
+      for (const id of ['title', 'retry', 'back', 'continue-http']) {
+        const node = document.getElementById(id);
+        node.textContent = text(node.textContent);
+      }
       const params = readParams();
       const url = params.url || '';
       const code = params.code || '';
@@ -128,6 +138,7 @@
 
       // Map the common Chromium network errors onto plain language.
       const FRIENDLY = {
+        NABSUN_HTTPS_ONLY: ['A secure connection is required', 'Nabsun could not open this page safely in HTTPS-only mode.', []],
         ERR_NAME_NOT_RESOLVED: ["This site can't be found", "We couldn't find the server for that address.", ['Check the address for typos', 'Check your internet connection', 'Try searching for it instead']],
         ERR_INTERNET_DISCONNECTED: ['No internet connection', 'This device appears to be offline.', ['Check your Wi-Fi or cable', 'Try again once you are back online']],
         ERR_CONNECTION_REFUSED: ["This site refused to connect", 'The server is reachable but declined the connection.', ['The site may be down', 'If it is a local server, check that it is running']],
@@ -143,12 +154,12 @@
 
       const known = FRIENDLY[code];
       if (known) {
-        document.getElementById('title').textContent = known[0];
-        document.getElementById('detail').textContent = known[1];
+        document.getElementById('title').textContent = text(known[0]);
+        document.getElementById('detail').textContent = text(known[1]);
         const list = document.getElementById('hints');
         for (const hint of known[2]) {
           const li = document.createElement('li');
-          li.textContent = hint;
+          li.textContent = text(hint);
           list.appendChild(li);
         }
       } else {
@@ -159,6 +170,16 @@
         if (url) location.replace(url);
       });
       document.getElementById('back').addEventListener('click', () => history.back());
+      const continueHttp = document.getElementById('continue-http');
+      if (code === 'NABSUN_HTTPS_ONLY' && params.allowHttp && window.nabsunHttpsError) {
+        continueHttp.hidden = false;
+        continueHttp.addEventListener('click', async () => {
+          continueHttp.disabled = true;
+          try { await window.nabsunHttpsError.continueToHttp(); }
+          catch { /* The tab may have closed while the prompt was open. */ }
+          finally { continueHttp.disabled = false; }
+        });
+      }
       document.getElementById('retry').focus();
     </script>
   </body>

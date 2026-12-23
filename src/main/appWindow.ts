@@ -124,6 +124,11 @@ export class AppWindow {
     void this.shell.webContents.loadFile(path.join(__dirname, '..', 'renderer', 'shell', 'index.html'));
 
     this.assistant = new AssistantWindow(Math.min(560, display.width), Math.min(820, display.height));
+    const clearAttention = () => {
+      if (!this.window.isDestroyed()) this.window.flashFrame(false);
+    };
+    this.window.on('focus', clearAttention);
+    this.assistant.on('focus', clearAttention);
     this.assistant.setMenuBarVisibility(false);
     lockUiNavigation(this.assistant.webContents);
     this.assistant.on('close', event => {
@@ -185,7 +190,10 @@ export class AppWindow {
       preloadPath: path.join(__dirname, '..', 'preload', 'page.js'),
       partition: 'persist:nabsun',
       history: this.history,
+      privacySettings: () => settings.get(),
+      getRegularMenu: () => this.browserMenu,
       homepage: config.homepage,
+      defaultPageZoom: config.defaultPageZoom,
       onFindResult: (r) => this.send(CH.findResult, r),
     });
 
@@ -364,7 +372,18 @@ export class AppWindow {
     }
     if (new Set<string>([CH.agentEvent, CH.agentApprovalRequest, CH.agentQuestion]).has(channel)) {
       if (this.assistant.isDestroyed()) return;
-      if (channel !== CH.agentEvent) this.toggleSidebar(true);
+      if (channel !== CH.agentEvent) {
+        const focused = this.window.isFocused() || this.assistant.isFocused();
+        if (focused) this.toggleSidebar(true);
+        else {
+          this.sidebarOpen = true;
+          if (this.assistantDetached && this.assistantReady && !this.assistant.isVisible() && !this.assistant.isMinimized()) {
+            this.assistant.showInactive();
+          }
+          this.layout();
+          this.window.flashFrame(true);
+        }
+      }
       if (this.assistantReady) this.assistant.webContents.send(channel, payload);
       else this.assistantMessages.push({ channel, payload });
       return;
@@ -636,6 +655,7 @@ export class AppWindow {
 
   applySettings(next: Settings) {
     if (this.disposed || this.window.isDestroyed()) return;
+    this.tabs.setDefaultPageZoom(next.defaultPageZoom);
     if (next.assistantDetached !== this.assistantDetached) this.setAssistantDetached(next.assistantDetached, false);
     if (!this.assistant.isDestroyed()) {
       const zoom = Number.isFinite(next.assistantZoom) ? Math.max(0.75, Math.min(2, next.assistantZoom)) : 1;

@@ -82,6 +82,7 @@ class DownloadProvider implements Provider {
   readonly label = 'Download fixture';
   private turn = 0;
   read = false;
+  constructor(private readonly background?: { tabId: string; downloadUrl: string }) {}
   async listModels() {
     return ['fixture'];
   }
@@ -99,7 +100,14 @@ class DownloadProvider implements Provider {
         type: 'tool_use',
         id: 'download-snapshot',
         name: 'browser_snapshot',
-        input: {},
+        input: this.background ? { tabId: this.background.tabId } : {},
+      };
+    else if (step === 1 && this.background)
+      yield {
+        type: 'tool_use',
+        id: 'download-navigate',
+        name: 'browser_navigate',
+        input: { tabId: this.background.tabId, url: this.background.downloadUrl },
       };
     else if (step === 1) {
       const ref = /"Download rows"[^\n]*\[ref=([^\]]+)\]/.exec(
@@ -202,11 +210,20 @@ async function main() {
     'PASS file ids persist with chat ownership; malformed, oversized, wrong-chat, and cancelled reads refuse',
   );
   let received = '';
+  let interruptDownload = false;
+  let onDownloadRequest: (() => void) | undefined;
   const server = http.createServer((req, res) => {
     res.setHeader('Connection', 'close');
     if (req.url === '/rows.csv') {
+      onDownloadRequest?.();
       res.setHeader('Content-Type', 'text/csv');
       res.setHeader('Content-Disposition', 'attachment; filename=rows.csv');
+      if (interruptDownload) {
+        res.setHeader('Content-Length', '4096');
+        res.write('Name\n');
+        setTimeout(() => res.destroy(), 50);
+        return;
+      }
       res.end('Name\nAda\n');
       return;
     }
@@ -332,17 +349,35 @@ async function main() {
     files.remove(chat.id, attachment.id);
     assert.throws(() => files.bytes(chat.id, attachment.id), /not attached/);
     console.log('PASS changed content and removed attachments are refused');
-    const downloads = new DownloadManager();
-    downloads.attach(session.fromPartition('files-fixture'));
-    const unbind = bindOwnedDownloads(downloads, files, (id) =>
-      agent.downloadScope(id),
-    );
+    let chosenFolder = path.join(profile, 'chosen-downloads');
+    const downloads = new DownloadManager(() => ({ downloadDirectory: chosenFolder, askDownloadLocation: true }));
+    const downloadSession = session.fromPartition('files-fixture');
+    downloads.attach(downloadSession);
+    const unbind = bindOwnedDownloads(downloads, files, id => agent.downloadOwner(id),
+      scope => !!sessions.load(scope));
     const downloadProvider = new DownloadProvider();
     providers.set('anthropic', downloadProvider);
     await agent.send(chat.id, 'Download the rows CSV and read its first row.');
     assert.equal(downloadProvider.read, true);
     assert.equal(files.downloads(chat.id).length, 1);
     assert.equal(files.downloads(other.id).length, 0);
+    assert.equal(path.dirname(downloads.list()[0].savePath), chosenFolder);
+    let finishThinking!: () => void;
+    const thinking = new Promise<void>(resolve => { finishThinking = resolve; });
+    const waitingProvider = new DownloadProvider();
+    waitingProvider.stream = async function* () {
+      await thinking;
+      yield { type: 'text', delta: 'Done.' };
+    };
+    providers.set('anthropic', waitingProvider);
+    const waitingTurn = agent.send(other.id, 'Answer without using the page.', { attachPage: false });
+    assert.ok(agent.isRunning(other.id));
+    let manualDialogPath: string | undefined;
+    downloadSession.once('will-download', (_event, item) => {
+      manualDialogPath = item.getSaveDialogOptions().defaultPath;
+      // Accept the proposed path in the fixture without opening a native dialog.
+      item.setSavePath(path.join(chosenFolder, 'manual.csv'));
+    });
     tab.wc.downloadURL(
       `http://127.0.0.1:${(server.address() as { port: number }).port}/rows.csv`,
     );
@@ -353,15 +388,59 @@ async function main() {
       attempt++
     )
       await delay(20);
+    finishThinking();
+    await waitingTurn;
+    assert.equal(path.dirname(manualDialogPath ?? ''), chosenFolder, 'manual downloads request a save dialog');
+    assert.equal(downloads.list().filter(item => item.state === 'completed').length, 2);
+    assert.equal(files.downloads(other.id).length, 0, 'a chat waiting on its first reply does not claim a manual download');
     assert.equal(
       files.downloads(chat.id).length,
       1,
       'manual downloads outside a run are not shared',
     );
-    unbind();
     console.log(
-      'PASS the next step reads a same-run CSV download; unrelated manual downloads remain private',
+      'PASS assistant downloads bypass the save dialog; manual downloads still request it while an unrelated chat is running',
     );
+    chosenFolder = path.join(changed, 'unavailable');
+    const backgroundTab = tabs.create(tab.wc.getURL(), { background: true });
+    backgroundTab.view.setBounds(tab.view.getBounds());
+    await tabs.waitForSettled(backgroundTab, 5000);
+    assert.equal(tabs.activeTabId, tab.id);
+    const fallbackProvider = new DownloadProvider({
+      tabId: backgroundTab.id,
+      downloadUrl: new URL('/rows.csv', tab.wc.getURL()).href,
+    });
+    providers.set('anthropic', fallbackProvider);
+    // A user switch clears the chat's tab hint while the download is in flight.
+    onDownloadRequest = () => agent.userSwitchedTab();
+    await agent.send(other.id, 'Download the rows CSV and read its first row.');
+    onDownloadRequest = undefined;
+    assert.equal(fallbackProvider.read, true, JSON.stringify(sessions.load(other.id)?.messages.at(-1)));
+    assert.equal(files.downloads(other.id).length, 1);
+    assert.ok(downloads.list().some(item => item.state === 'completed' && path.dirname(item.savePath) === app.getPath('downloads')));
+    const defaultFolder = app.getPath('downloads');
+    try {
+      app.setPath('downloads', chosenFolder);
+      const failedChat = sessions.create();
+      providers.set('anthropic', new DownloadProvider());
+      await agent.send(failedChat.id, 'Download the rows CSV.');
+      assert.equal(sessions.load(failedChat.id)?.messages.at(-1)?.stopReason, 'download_failed');
+      assert.equal(files.downloads(failedChat.id).length, 0);
+    } finally {
+      app.setPath('downloads', defaultFolder);
+    }
+    console.log('PASS a background-tab download uses system Downloads when the chosen folder is unavailable; failure in both folders stops the task');
+    interruptDownload = true;
+    const transferChat = sessions.create();
+    providers.set('anthropic', new DownloadProvider());
+    await agent.send(transferChat.id, 'Download the rows CSV.');
+    assert.equal(sessions.load(transferChat.id)?.messages.at(-1)?.stopReason, 'download_failed',
+      JSON.stringify({ message: sessions.load(transferChat.id)?.messages.at(-1), downloads: downloads.list() }));
+    assert.match(sessions.load(transferChat.id)?.messages.at(-1)?.stopMessage ?? '', /download did not finish/i);
+    assert.equal(files.downloads(transferChat.id).length, 0);
+    interruptDownload = false;
+    unbind();
+    console.log('PASS an interrupted transfer reports the failure to its owning task without attaching a partial file');
 
     const imagePath = path.join(profile, 'picture.png');
     const { nativeImage } = await import('electron');

@@ -7,20 +7,29 @@
  *   node_modules/electron/dist/electron.exe dist/test/browsing-harness.js
  */
 import { createServer, type Server } from 'node:http';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { BaseWindow, BrowserWindow, WebContentsView, app, ipcMain, protocol, session } from 'electron';
+import { BaseWindow, BrowserWindow, WebContentsView, app, dialog, ipcMain, protocol, session } from 'electron';
 import { DownloadManager } from '../main/downloads';
+import { exportBookmarkHtml, parseBookmarkExport } from '../main/bookmarkImport';
+import { readImportProfile } from '../main/browserImport';
+import { chromiumImportFixture, firefoxImportFixture } from './browserImportFixtures';
+import { SavedWorkspaces } from '../main/savedWorkspaces';
 import { ChromeExtensionManager } from '../main/integrations/extensions';
-import { HistoryStore } from '../main/history';
+import { HistoryStore, searchTemplateFor } from '../main/history';
 import { registerInternalProtocol } from '../main/internalPages';
 import { handleCommand, suggestedFileName, type IpcDeps } from '../main/ipc';
 import { PasswordStore } from '../main/passwords';
-import { applyPrivateBrowserNetwork, openPrivateWindow } from '../main/privateWindow';
+import { generatePassword, parsePasswordCsv, passwordCsv, passwordWasExposed, writePasswordCsv } from '../main/passwordTools';
+import { isWindowsDefaultBrowser } from '../main/windowsBrowserAssociation';
+import { applyPrivateBrowserNetwork, applyPrivatePageZoom, openPrivateWindow } from '../main/privateWindow';
 import { defaultNetwork } from '../main/browserNetwork';
 import { MIGRATION_MARKER, migrateProfile, rewriteInternalUrl } from '../main/rebrand';
-import { applyPermissionPolicy } from '../main/security';
+import { shouldBlockRequest } from '../main/blockedHosts';
+import { protectPage } from '../main/pagePrivacy';
+import { applyPermissionPolicy, applyTrackerBlocking } from '../main/security';
 import { SettingsStore } from '../main/store';
 import { TabManager, delay } from '../main/tabs';
 
@@ -68,6 +77,15 @@ function startServer(): Promise<{ server: Server; origin: string }> {
     } else if (req.url === '/' || req.url === '/index.html' || req.url === '/?private=fixture') {
       res.writeHead(200, { 'content-type': 'text/html' });
       res.end('<title>Home Page</title><h1>Home</h1><a id="next" href="/page2">Go to page two</a>');
+    } else if (req.url?.endsWith('/nabsun-top-level-fixture')) {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end('<title>Direct navigation fixture</title>');
+    } else if (req.url === '/privacy-modal-fixture') {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end('<style>body.didomi-popup-open { overflow: hidden }</style><body class="didomi-popup-open"><div id="didomi-host"><div class="didomi-notice">Notice</div><div class="didomi-popup-container" role="dialog" aria-modal="true"><button>Choose cookies</button></div><div class="didomi-popup-backdrop">Backdrop</div></div></body>');
+    } else if (req.url === '/privacy-fixture') {
+      res.writeHead(200, { 'content-type': 'text/html', 'content-security-policy': "default-src 'none'" });
+      res.end('<div id="onetrust-banner-sdk"><button>Accept all</button></div><div id="CybotCookiebotDialog">Cookiebot notice</div><div id="didomi-host"><div class="didomi-notice">Didomi notice</div></div><div id="ordinary-dialog" role="dialog">Sign in</div>');
     } else if (req.url === '/identity') {
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify(req.headers));
@@ -130,9 +148,11 @@ app.whenReady().then(async () => {
 
   const { server, origin } = await startServer();
   const history = new HistoryStore();
-  const downloads = new DownloadManager();
+  const downloadPreferences = { downloadDirectory: '', askDownloadLocation: false };
+  const downloads = new DownloadManager(() => downloadPreferences);
 
   const ses = session.fromPartition('persist:browse-harness');
+  const privacySettings = new SettingsStore();
   // Populated, and hostile. The old fixture was `[]`, which has no quotes to
   // corrupt — so HTML-escaping the JSON inside a <script> block went unnoticed
   // while it broke every real history page.
@@ -152,6 +172,7 @@ app.whenReady().then(async () => {
     () => ({
       HISTORY_JSON: historyFixture,
       TOP_SITES_JSON: JSON.stringify([{ url: origin, title: 'Fixture favourite' }]),
+      HOME_SEARCH_URL: JSON.stringify(searchTemplateFor(privacySettings.get())),
       THEME: 'light',
     }),
     path.join(__dirname, '..', 'pages'),
@@ -159,6 +180,7 @@ app.whenReady().then(async () => {
   downloads.attach(ses);
   // The same policy the real app applies, so this harness tests what ships.
   applyPermissionPolicy(ses);
+  applyTrackerBlocking(ses, () => privacySettings.get());
 
   const window = new BaseWindow({ show: false, width: 1200, height: 800 });
   const tabs = new TabManager({
@@ -166,13 +188,289 @@ app.whenReady().then(async () => {
     preloadPath: path.join(__dirname, '..', 'preload', 'page.js'),
     partition: 'persist:browse-harness',
     history,
+    privacySettings: () => privacySettings.get(),
     homepage: `${origin}/`,
     onFindResult: () => {},
   });
   tabs.setBounds({ x: 0, y: 0, width: 1200, height: 800 });
 
   try {
+    const visitedAt = Date.now() - 60_000;
+    const chromiumProfile = path.join(tmp, 'chromium-profile');
+    const sourceDb = chromiumImportFixture(chromiumProfile, visitedAt);
+    try {
+      const imported = await readImportProfile(chromiumProfile, ['bookmarks', 'history', 'tabs']);
+      check('direct Chromium profile import reads a live WAL, bookmark folders, and current open tabs',
+        !imported.failed.length && imported.bookmarks[0]?.title === 'Été' && imported.bookmarks.length === 2 &&
+        imported.bookmarks[1].url === 'https://synced-bookmark.example/' &&
+        imported.bookmarks[0].folder === 'Favorites' && imported.history.length === 1 &&
+        imported.history[0].visitedAt === visitedAt && imported.tabs.length === 1 && imported.tabs[0].title === 'Active tab');
+      check('profile import merges the original visit time and count without duplicating visits',
+        history.importVisits(imported.history) === 1 && history.importVisits(imported.history) === 0 &&
+        history.search('visited.example')[0]?.visitCount === 3);
+      history.record('https://legacy-history.example', 'Existing visit');
+      history.record('https://legacy-history.example/', 'Existing normalized visit');
+      history.importVisits([{ url: 'https://unrelated-import.example/', title: 'Another import', visitedAt, visitCount: 1 }]);
+      check('importing history preserves existing entries with distinct recorded addresses', history.search('legacy-history.example').length === 2);
+      const workspaces = new SavedWorkspaces();
+      check('imported tabs are saved once without opening websites', workspaces.importTabs('Imported profile fixture', imported.tabs).count === 1 &&
+        workspaces.importTabs('Imported profile fixture', imported.tabs).count === 0 && tabs.states.length === 0);
+      workspaces.remove(workspaces.list()[0].id);
+      history.removeEntry(history.search('visited.example')[0].id);
+      const file = path.join(chromiumProfile, 'Sessions', 'Session_1234');
+      const bytes = fs.readFileSync(file);
+      bytes.writeUInt32LE(5, 4);
+      fs.writeFileSync(file, bytes);
+      const protectedSession = await readImportProfile(chromiumProfile, ['tabs']);
+      check('encrypted tab sessions remain unavailable without affecting other categories',
+        protectedSession.tabs.length === 0 && protectedSession.unavailable.includes('tabs'));
+      fs.writeFileSync(path.join(chromiumProfile, 'AccountBookmarks'), '{invalid');
+      const partialBookmarks = await readImportProfile(chromiumProfile, ['bookmarks']);
+      check('valid local bookmarks survive a damaged account bookmark file',
+        partialBookmarks.bookmarks.length === 1 && partialBookmarks.failed.includes('bookmarks'));
+    } finally {
+      sourceDb.close();
+    }
+    const firefoxProfile = path.join(tmp, 'firefox-profile');
+    firefoxImportFixture(firefoxProfile, visitedAt);
+    const firefoxImport = await readImportProfile(firefoxProfile, ['bookmarks', 'history', 'tabs']);
+    check('direct Firefox import reads Places and the active tab entries and excludes private windows',
+      !firefoxImport.failed.length && firefoxImport.bookmarks[0]?.folder === 'Travel' && firefoxImport.history[0]?.visitedAt === visitedAt &&
+      firefoxImport.tabs.length === 1 && firefoxImport.tabs[0]?.url === 'https://firefox-tab.example/');
+
+    const zoomed = tabs.create(origin);
+    await until(() => zoomed.wc.getURL() === origin + '/' && !zoomed.wc.isLoading());
+    tabs.setDefaultPageZoom(125);
+    const zoomIs = (factor: number, tab = zoomed) => Math.abs(tab.wc.getZoomFactor() - factor) < 0.01;
+    check('default zoom updates open tabs and a manual adjustment takes priority', zoomIs(1.25));
+    tabs.zoom(zoomed.id, 'in');
+    const manual = zoomed.wc.getZoomFactor();
+    tabs.setDefaultPageZoom(150);
+    await zoomed.wc.loadURL(origin + '/page2');
+    const manualStayed = zoomIs(manual) && manual > 1.25;
+    tabs.zoom(zoomed.id, 'reset');
+    const resetToDefault = zoomIs(1.5);
+    const another = tabs.create(origin);
+    await until(() => another.wc.getURL() === origin + '/' && !another.wc.isLoading());
+    check('zoom reset returns to the preference and new tabs use it independently', manualStayed && resetToDefault && zoomIs(1.5, another));
+    await another.wc.loadURL('nabsun://home');
+    check('default page zoom leaves built-in pages at normal size', zoomIs(1, another));
+    tabs.close(another.id);
+    tabs.close(zoomed.id);
+    tabs.setDefaultPageZoom(100);
+    history.clear();
+
+    const imports = parseBookmarkExport('<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><DT><A HREF="https://example.com/?a=1&amp;b=2">Example &amp; more</A><DT><A HREF="file:///example.html">Local file</A></DL>');
+    check('HTML bookmark import decodes entities and skips local files',
+      imports.length === 1 && imports[0].title === 'Example & more' && imports[0].url === 'https://example.com/?a=1&b=2');
+    check('bookmark import saves once and skips duplicates',
+      history.importBookmarks(imports) === 1 && history.importBookmarks(imports) === 0);
+    const escapedBookmark = history.addBookmark('https://export.example/?a=1&b=2', '<script> & "Été"', 'Trips < &');
+    const exported = exportBookmarkHtml([escapedBookmark]);
+    const restoredBookmark = parseBookmarkExport(exported)[0];
+    check('bookmark export escapes markup and round-trips Unicode and URL parameters',
+      !exported.includes('<script>') && restoredBookmark.title === escapedBookmark.title && restoredBookmark.url === escapedBookmark.url);
+    history.removeBookmark(escapedBookmark.id);
+    history.removeBookmark(history.bookmarks().find(bookmark => bookmark.folder === 'Imported bookmarks')!.id);
+    const previous = history.search('', 500);
+    const pruneStart = Date.now();
+    history.record('https://prune-entry.example/', 'An entry to remove');
+    const removed = history.search('prune-entry.example')[0];
+    history.removeEntry(removed.id);
+    check('removing an individual entry removes its index and makes the next visit fresh',
+      !history.search('prune-entry.example').length);
+    history.record(removed.url, removed.title);
+    check('recording a removed URL starts with one visit',
+      history.search('prune-entry.example')[0].visitCount === 1);
+    history.removeRange(pruneStart, Date.now());
+    check('history pruning only removes entries last visited in the range',
+      JSON.stringify(history.search('', 500)) === JSON.stringify(previous));
+    const protections = privacySettings.get();
+    const pausedSite = 'https://paused.example';
+    const protectedSite = 'https://protected.example';
+    const scoped = { ...protections, trackingProtectionExceptions: [pausedSite] };
+    let committedUrl = protectedSite;
+    let ipPolicy = '';
+    const navigation = Object.assign(new EventEmitter(), {
+      getURL: () => committedUrl,
+      setWebRTCIPHandlingPolicy: (value: string) => { ipPolicy = value; },
+    });
+    protectPage(navigation as unknown as Electron.WebContents, () => scoped);
+    navigation.emit('did-start-navigation', { isMainFrame: true, url: pausedSite });
+    navigation.emit('did-redirect-navigation', { isMainFrame: true, url: pausedSite + '/download' });
+    navigation.emit('did-stop-loading');
+    check('an uncommitted navigation to a paused site never relaxes the current page', ipPolicy === 'default_public_interface_only');
+    committedUrl = pausedSite;
+    navigation.emit('did-navigate', {}, pausedSite);
+    check('a paused site relaxes WebRTC policy after commit', ipPolicy === 'default');
+
+    type RequestFixture = { resourceType: 'script' | 'mainFrame'; url: string; initiatorOrigin?: string; method?: string };
+    let blockRequest!: (request: RequestFixture, respond: (result: { cancel?: boolean; redirectURL?: string }) => void) => void;
+    const workerSession = {
+      webRequest: { onBeforeRequest: (handler: typeof blockRequest) => { blockRequest = handler; } },
+    };
+    let httpsOnly = false;
+    applyTrackerBlocking(workerSession as unknown as Electron.Session, () => ({ ...scoped, httpsOnly }));
+    const cancelled = (initiatorOrigin?: string) => {
+      let cancel = false;
+      blockRequest({ resourceType: 'script', url: 'https://doubleclick.net/ads', initiatorOrigin },
+        result => { cancel = result.cancel === true; });
+      return cancel;
+    };
+    check('frameless requests honor only an attributed site exception',
+      !cancelled(pausedSite) && cancelled(protectedSite) && cancelled());
+    const mainRequest = (method: string) => {
+      let outcome: { cancel?: boolean; redirectURL?: string } = {};
+      blockRequest({ resourceType: 'mainFrame', url: 'http://site.example:8080/path?q=x', method }, value => { outcome = value; });
+      return outcome;
+    };
+    check('HTTP stays available when HTTPS-only is off', !mainRequest('GET').redirectURL);
+    httpsOnly = true;
+    check('HTTPS-only upgrades retrieval and blocks insecure form submission',
+      mainRequest('GET').redirectURL === 'https://site.example:8080/path?q=x' && mainRequest('POST').cancel === true);
+    for (const host of ['localhost', 'api.localhost', '127.8.0.1', '10.0.2.1', '172.31.1.1', '192.168.1.1',
+      '[::1]', '[fc00::2]', '[fd12::3]', '[::ffff:127.0.0.1]']) {
+      let redirect: string | undefined;
+      blockRequest({ resourceType: 'mainFrame', url: `http://${host}:8000/`, method: 'GET' },
+        result => { redirect = result.redirectURL; });
+      check(`HTTPS-only keeps ${host} reachable over HTTP`, redirect === undefined);
+    }
+    httpsOnly = false;
+    check('blocking matches exact domains and subdomains, not lookalike domains',
+      shouldBlockRequest('https://ads.doubleclick.net./serve', protections) &&
+      !shouldBlockRequest('https://notdoubleclick.net/serve', protections) &&
+      !shouldBlockRequest('https://doubleclick.net.example.com/serve', protections));
+    check('fingerprinting can be disabled separately and shared CDNs remain usable',
+      shouldBlockRequest('https://cdn.jsdelivr.net/npm/@fingerprintjs/fingerprintjs@4/dist/fp.min.js', protections) &&
+      !shouldBlockRequest('https://cdn.jsdelivr.net/npm/lodash/lodash.min.js', protections) &&
+      !shouldBlockRequest('https://fpjscdn.net/script.js', { ...protections, blockFingerprinting: false }) &&
+      shouldBlockRequest('https://fpjscdn.net/script.js', { ...protections, blockAds: false }) &&
+      !shouldBlockRequest('https://doubleclick.net/ads', { ...protections, blockAds: false }) &&
+      !shouldBlockRequest('nabsun://settings', protections));
+    const privacyUrl = origin + '/privacy-fixture';
+    const regularPrivacyTab = tabs.create(privacyUrl);
+    const noticeHidden = `(() => {
+      const notices = ['#onetrust-banner-sdk', '#didomi-host .didomi-notice'];
+      const dialog = document.querySelector('#ordinary-dialog');
+      return notices.every(selector => {
+        const notice = document.querySelector(selector);
+        return notice && getComputedStyle(notice).display === 'none';
+      }) && getComputedStyle(dialog).display !== 'none' && !document.cookie;
+    })()`;
+    await until(() => regularPrivacyTab.url === privacyUrl && !regularPrivacyTab.wc.isLoading());
+    check('regular tabs hide known notices without hiding ordinary dialogs or setting cookies',
+      await regularPrivacyTab.wc.executeJavaScript(noticeHidden));
+    check('regular tabs limit WebRTC local addresses',
+      regularPrivacyTab.wc.getWebRTCIPHandlingPolicy() === 'default_public_interface_only');
+    const workspaceStore = new SavedWorkspaces();
+    const saved = workspaceStore.save('Fixture trip', [regularPrivacyTab.id], tabs, 'test-chat');
+    check('a saved workspace keeps its associated conversation', new SavedWorkspaces().list().some(entry =>
+      entry.id === saved.id && entry.chatId === 'test-chat'));
+    privacySettings.save({ trackingProtectionExceptions: [origin] });
+    await regularPrivacyTab.wc.loadURL(privacyUrl);
+    check('pausing protection for one site keeps its banner visible and restores default WebRTC',
+      await regularPrivacyTab.wc.executeJavaScript("getComputedStyle(document.querySelector('#onetrust-banner-sdk')).display !== 'none'") &&
+      regularPrivacyTab.wc.getWebRTCIPHandlingPolicy() === 'default');
+    privacySettings.save({ trackingProtectionExceptions: [] });
+    await regularPrivacyTab.wc.loadURL(origin + '/privacy-modal-fixture');
+    check('a modal consent wall, its backdrop and its scroll lock remain intact',
+      await regularPrivacyTab.wc.executeJavaScript(`(() => {
+        const shown = selector => getComputedStyle(document.querySelector(selector)).display !== 'none';
+        return shown('.didomi-popup-container') && shown('.didomi-popup-backdrop') &&
+          shown('.didomi-notice') && getComputedStyle(document.body).overflow === 'hidden';
+      })()`));
+    await ses.setProxy({ mode: 'fixed_servers', proxyRules: origin });
+    const rejectTunnel: Parameters<typeof server.on>[1] = (_request, socket) => {
+      socket.end('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n');
+    };
+    server.on('connect', rejectTunnel);
+    try {
+      const listedUrl = 'http://insights.hotjar.com/nabsun-top-level-fixture';
+      await regularPrivacyTab.wc.loadURL(listedUrl);
+      check('direct navigation to a listed host succeeds with blocking enabled',
+        regularPrivacyTab.wc.getURL() === listedUrl && regularPrivacyTab.wc.getTitle() === 'Direct navigation fixture');
+      privacySettings.save({ httpsOnly: true });
+      await regularPrivacyTab.wc.loadURL(origin + '/page2');
+      check('HTTPS-only keeps a real local HTTP server reachable', regularPrivacyTab.wc.getTitle() === 'Page Two');
+
+      const fixtureHttp = 'http://plain.example/nabsun-top-level-fixture';
+      const fixtureHttps = 'https://plain.example/nabsun-top-level-fixture';
+      const loadError = async (url: string) => {
+        await regularPrivacyTab.wc.loadURL(url).catch(() => {});
+        await until(() => regularPrivacyTab.wc.getURL().startsWith('nabsun://error/') && !regularPrivacyTab.wc.isLoading());
+        return new URL(regularPrivacyTab.wc.getURL()).searchParams;
+      };
+      const upgraded = await loadError(fixtureHttp);
+      check('a failed upgrade shows the original HTTP address and a continuation', upgraded.get('url') === fixtureHttp &&
+        upgraded.get('code') === 'NABSUN_HTTPS_ONLY' && upgraded.get('allowHttp') === '1', String(upgraded));
+      const direct = await loadError(fixtureHttps);
+      check('a subsequent directly entered HTTPS failure keeps its Chromium error', direct.get('url') === fixtureHttps &&
+        direct.get('code') === 'ERR_TUNNEL_CONNECTION_FAILED' && !direct.get('allowHttp'), String(direct));
+      const submitSearch = async (query: string) => {
+        await regularPrivacyTab.wc.loadURL('nabsun://home');
+        await regularPrivacyTab.wc.executeJavaScript(`document.querySelector('#q').value = ${JSON.stringify(query)};
+          document.querySelector('#search').requestSubmit(); true`).catch(() => {});
+        await until(() => regularPrivacyTab.wc.getURL().startsWith('nabsun://error/') && !regularPrivacyTab.wc.isLoading());
+        return new URL(regularPrivacyTab.wc.getURL()).searchParams.get('url');
+      };
+      privacySettings.save({ searchEngine: 'custom', customSearchUrl: 'https://find.example/?q={query}&filter=%22' });
+      check('New Tab search preserves the custom template and encodes the search term',
+        await submitSearch('red & blue') === 'https://find.example/?q=red%20%26%20blue&filter=%22');
+      privacySettings.save({ searchEngine: 'duckduckgo' });
+      check('New Tab uses DuckDuckGo after the search engine is changed',
+        await submitSearch('red & blue') === 'https://duckduckgo.com/?q=red%20%26%20blue');
+      await loadError(fixtureHttp);
+      const showMessageBox = dialog.showMessageBox;
+      let answer = 0;
+      let prompts = 0;
+      dialog.showMessageBox = async () => {
+        prompts++;
+        return { response: answer, checkboxChecked: false };
+      };
+      try {
+        const continueHttp = (tab: typeof regularPrivacyTab) =>
+          tab.wc.executeJavaScript('window.nabsunHttpsError.continueToHttp()');
+        await continueHttp(regularPrivacyTab);
+        check('declining the native prompt keeps the HTTPS warning open', prompts === 1 &&
+          regularPrivacyTab.wc.getURL().startsWith('nabsun://error/'));
+        answer = 1;
+        await continueHttp(regularPrivacyTab).catch(() => {});
+        check('confirming the native prompt opens the original HTTP site', await until(() =>
+          regularPrivacyTab.wc.getURL() === fixtureHttp && regularPrivacyTab.wc.getTitle() === 'Direct navigation fixture'));
+        const otherTab = tabs.create(fixtureHttp);
+        try {
+          check('an HTTP exception stays in the tab where the user confirmed it',
+            await until(() => otherTab.wc.getURL().includes('code=NABSUN_HTTPS_ONLY')));
+        } finally {
+          tabs.close(otherTab.id);
+        }
+        const otherSite = await loadError(fixtureHttp.replace('plain.example', 'other.example'));
+        check('an HTTP exception does not carry to another site in the same tab',
+          otherSite.get('code') === 'NABSUN_HTTPS_ONLY', String(otherSite));
+      } finally {
+        dialog.showMessageBox = showMessageBox;
+      }
+    } finally {
+      privacySettings.save({ httpsOnly: false, searchEngine: 'google', customSearchUrl: '' });
+      server.off('connect', rejectTunnel);
+      await ses.setProxy({ mode: 'system' });
+      await ses.closeAllConnections();
+    }
+    await regularPrivacyTab.wc.loadURL(privacyUrl);
+    const adBlocked = await ses.fetch('https://adsrvr.org/nabsun-fixture').then(() => false, error =>
+      String(error).includes('ERR_BLOCKED_BY_CLIENT'));
+    check('the browser session cancels requests to known ad hosts', adBlocked);
+    privacySettings.save({ hideCookieNotices: false, blockFingerprinting: false });
+    const reloaded = new Promise<void>(resolve => regularPrivacyTab.wc.once('did-finish-load', () => resolve()));
+    regularPrivacyTab.wc.reload();
+    await reloaded;
+    check('reloading after turning protections off restores the notice and normal WebRTC policy',
+      await regularPrivacyTab.wc.executeJavaScript("getComputedStyle(document.querySelector('#onetrust-banner-sdk')).display !== 'none'") &&
+      regularPrivacyTab.wc.getWebRTCIPHandlingPolicy() === 'default');
+    tabs.close(regularPrivacyTab.id);
+    privacySettings.save({ hideCookieNotices: true, blockFingerprinting: true });
     const privateSettings = new SettingsStore();
+    privateSettings.save({ defaultPageZoom: 125 });
     const privateWindow = await openPrivateWindow(() => privateSettings.get());
     if (!privateWindow) throw new Error('Private window closed during startup');
     const { tabs: privateTabs, privateSession, window: privateHost } = privateWindow;
@@ -180,7 +478,45 @@ app.whenReady().then(async () => {
     try {
       await ses.cookies.set({ url: origin, name: 'regular', value: 'yes' });
       const privateTab = privateTabs.active!;
+      await until(() => !privateTab.wc.isLoading());
+      await privateTab.wc.loadURL(origin);
+      const zoomOnOpen = await until(() => zoomIs(1.25, privateTab), 2000);
+      const initialFactor = privateTab.wc.getZoomFactor();
+      applyPrivatePageZoom(150);
+      const zoomAfterChange = await until(() => zoomIs(1.5, privateTab), 2000);
+      check('private pages inherit the default and receive changes while open', zoomOnOpen && zoomAfterChange,
+        `after navigation ${initialFactor}, after Settings change ${privateTab.wc.getZoomFactor()}`);
+      applyPrivatePageZoom(100);
+      privateSettings.save({ defaultPageZoom: 100 });
       const privateChrome = privateHost.contentView.children[0] as WebContentsView;
+      privateSettings.save({ httpsOnly: true });
+      server.on('connect', rejectTunnel);
+      await privateSession.setProxy({ mode: 'fixed_servers', proxyRules: origin });
+      try {
+        await privateTab.wc.loadURL('http://private-fixture.example/nabsun-top-level-fixture').catch(() => {});
+        const privateWarning = await until(() =>
+          privateTab.wc.getURL().includes('code=NABSUN_HTTPS_ONLY') && !privateTab.wc.isLoading());
+        const privateControls = await privateTab.wc.executeJavaScript(`({
+          visible: document.querySelector('#continue-http')?.hidden === false,
+          bridge: typeof window.nabsunHttpsError?.continueToHttp,
+          otherControls: Boolean(window.nabsun || window.privateBrowser),
+        })`);
+        check('private HTTPS-only mode shows the same continuation without exposing browser or assistant controls',
+          privateWarning && privateControls.visible && privateControls.bridge === 'function' && !privateControls.otherControls,
+          `${privateTab.wc.getURL()} ${JSON.stringify(privateControls)}`);
+      } finally {
+        privateSettings.save({ httpsOnly: false });
+        server.off('connect', rejectTunnel);
+        await privateSession.setProxy({ mode: 'system' });
+        await privateSession.closeAllConnections();
+      }
+      await privateTab.wc.loadURL(privacyUrl);
+      check('private tabs hide known notices and limit WebRTC local addresses',
+        await privateTab.wc.executeJavaScript(noticeHidden) &&
+        privateTab.wc.getWebRTCIPHandlingPolicy() === 'default_public_interface_only');
+      const fingerprintBlocked = await privateSession.fetch('https://fpjscdn.net/nabsun-fixture').then(() => false, error =>
+        String(error).includes('ERR_BLOCKED_BY_CLIENT'));
+      check('the private session cancels requests to known fingerprinting hosts', fingerprintBlocked);
       await privateChrome.webContents.executeJavaScript(`
         document.querySelector('#address').value = ${JSON.stringify(privateUrl)};
         document.querySelector('#toolbar').requestSubmit();
@@ -189,6 +525,18 @@ app.whenReady().then(async () => {
         await until(() => privateTab.url === privateUrl) && privateSession.storagePath === null);
       check('private pages receive neither regular cookies nor the Assistant preload',
         await privateTab.wc.executeJavaScript("!document.cookie.includes('regular=') && !window.nabsun && !window.privateBrowser"));
+      const privateDownloadsDir = path.join(tmp, 'private-downloads');
+      privateSettings.save({ downloadDirectory: privateDownloadsDir });
+      await privateChrome.webContents.executeJavaScript(`
+        window.privateBrowser.onDownloadCount(count => { if (count) window.sawPrivateDownload = true; });
+        true;
+      `);
+      privateTab.wc.downloadURL(origin + '/file.txt');
+      const privateFile = path.join(privateDownloadsDir, 'notes.txt');
+      check('private download progress is visible without adding the file to the regular Downloads list',
+        await until(() => fs.existsSync(privateFile) && fs.readFileSync(privateFile, 'utf8') === 'hello world') &&
+        await privateChrome.webContents.executeJavaScript('window.sawPrivateDownload === true') &&
+        !downloads.list().some(entry => entry.savePath === privateFile));
       await privateTab.wc.executeJavaScript("document.querySelector('#next').click()");
       check('the private address bar follows links after submitting an address',
         await until(() => privateTab.url === origin + '/page2') &&
@@ -1153,15 +1501,33 @@ app.whenReady().then(async () => {
     tabs.activate(tab.id);
     await tab.wc.loadURL(`${origin}/`);
     const wheelScale = tab.wc.getZoomFactor();
-    window.show();
-    window.focus();
-    tab.wc.focus();
+    const showZoomTarget = async (contents: Electron.WebContents) => {
+      window.show();
+      window.focus();
+      contents.focus();
+      // Chromium can finish loading a hidden tab before it has painted a frame
+      // that its compositor can route native wheel and pinch input to.
+      await Promise.race([
+        contents.executeJavaScript(`new Promise(resolve => {
+          const ready = () => {
+            if (document.visibilityState !== 'visible' || !document.hasFocus()) {
+              setTimeout(ready, 25);
+              return;
+            }
+            requestAnimationFrame(() => requestAnimationFrame(resolve));
+          };
+          ready();
+        })`),
+        delay(5000).then(() => { throw Error('The zoom test page did not become visible and focused'); }),
+      ]);
+    };
+    await showZoomTarget(tab.wc);
     tab.wc.debugger.attach();
     const wheel = (deltaY: number) => Promise.race([
       tab.wc.debugger.sendCommand('Input.dispatchMouseEvent', {
         type: 'mouseWheel', x: 40, y: 50, deltaX: 0, deltaY, modifiers: 2,
       }),
-      delay(2500).then(() => { throw Error('The test page did not acknowledge wheel input'); }),
+      delay(5000).then(() => { throw Error('The test page did not acknowledge wheel input'); }),
     ]);
     try {
       await wheel(-120);
@@ -1213,9 +1579,7 @@ app.whenReady().then(async () => {
     const pinchTab = tabs.create(`${origin}/`);
     try {
       await until(() => pinchTab.wc.getTitle() === 'Home Page' && !pinchTab.wc.isLoading());
-      window.show();
-      window.focus();
-      pinchTab.wc.focus();
+      await showZoomTarget(pinchTab.wc);
       const pinchLayoutScale = pinchTab.wc.getZoomFactor();
       pinchTab.wc.debugger.attach();
       const visualScale = () => pinchTab.wc.executeJavaScript('visualViewport.scale') as Promise<number>;
@@ -1305,6 +1669,12 @@ app.whenReady().then(async () => {
       entry ? entry.savePath : 'no entry',
     );
     check('the download is named from the server', entry?.filename === 'notes.txt', entry?.filename);
+    downloadPreferences.downloadDirectory = path.join(tmp, 'chosen-downloads');
+    tabs.all[0].wc.downloadURL(`${origin}/file.txt`);
+    const customDownload = () => downloads.list().find(item => item.state === 'completed' &&
+      path.dirname(item.savePath) === downloadPreferences.downloadDirectory);
+    check('downloads use the selected folder', await until(() => !!customDownload(), 15_000));
+    downloadPreferences.askDownloadLocation = true;
     const installer = { url: `${origin}/file.txt`, filename: 'Nabsun-test-x64-setup.exe' };
     const updateStart = downloads.downloadUpdate(installer);
     check('repeated update clicks join the same pending download', downloads.downloadUpdate(installer) === updateStart);
@@ -1312,7 +1682,8 @@ app.whenReady().then(async () => {
     const updateDone = await until(() => downloads.list().some(item => item.installer && item.state === 'completed'), 15_000);
     const update = downloads.list().find(item => item.installer);
     check('an update downloads directly with the expected installer filename',
-      updateDone && update?.filename === installer.filename && fs.readFileSync(update.savePath, 'utf8') === 'hello world');
+      updateDone && update?.filename === installer.filename && path.dirname(update.savePath) === downloadDir &&
+      fs.readFileSync(update.savePath, 'utf8') === 'hello world');
     await downloads.downloadUpdate(installer);
     check('opening an already downloaded update reuses the file', downloads.list().filter(item => item.installer).length === 1);
     /* --------------------------------------------- chrome extensions ---- */
@@ -1394,6 +1765,43 @@ app.whenReady().then(async () => {
     /* -------------------------------------------------- saved passwords -- */
 
     const passwords = new PasswordStore();
+    const csvLogins = [{ origin: 'https://csv-login.example', username: 'demo,"é"', password: 'quote,"and\nnewline' }];
+    const windowsExecutable = 'C:\\Apps\\Nabsun\\Nabsun.exe';
+    check('Windows default browser detection requires this executable for both protocols',
+      await isWindowsDefaultBrowser(async () => ({ path: 'c:/apps/nabsun/NABSUN.exe' }), windowsExecutable) &&
+      !await isWindowsDefaultBrowser(async url =>
+        ({ path: new URL(url).protocol === 'http:' ? windowsExecutable : 'C:\\Other\\Nabsun.exe' }), windowsExecutable) &&
+      !await isWindowsDefaultBrowser(async () => { throw Error('Association unavailable'); }, windowsExecutable));
+    const csvFile = path.join(tmp, 'password-export.csv');
+    await writePasswordCsv(csvFile, 'First export');
+    await writePasswordCsv(csvFile, passwordCsv(csvLogins));
+    check('password export replaces a file and cleans up the temporary copy',
+      fs.readFileSync(csvFile, 'utf8') === passwordCsv(csvLogins) &&
+      !fs.readdirSync(tmp).some(name => name.startsWith('.nabsun-passwords-')) &&
+      (process.platform === 'win32' || (fs.statSync(csvFile).mode & 0o777) === 0o600));
+    check('password CSV round-trips escaped Unicode and multiline passwords',
+      JSON.stringify(parsePasswordCsv(passwordCsv(csvLogins))) === JSON.stringify({ entries: csvLogins, skipped: 0 }));
+    const generated = generatePassword();
+    check('password generator creates a 24-character credential with each character class',
+      generated.length === 24 && /[a-z]/.test(generated) && /[A-Z]/.test(generated) && /\d/.test(generated) && /[^\w]/.test(generated));
+    let sentPrefix = '';
+    const exposed = await passwordWasExposed('password', async (url, options) => {
+      sentPrefix = String(url);
+      const headers = new Headers(options?.headers);
+      return new Response(headers.get('Add-Padding') === 'true' ? '1E4C9B93F3F0682250B6CF8331B7EE68FD8:1' : '', { status: 200 });
+    });
+    check('breach checks use a padded hash-prefix request and match the suffix locally',
+      sentPrefix === 'https://api.pwnedpasswords.com/range/5BAA6' && exposed);
+    if (passwords.encryptionAvailable) {
+      check('CSV password import is encrypted and skips duplicates',
+        passwords.importLogins(csvLogins) === 1 && passwords.importLogins(csvLogins) === 0 &&
+        !fs.readFileSync(path.join(tmp, 'passwords.json'), 'utf8').includes('quote'));
+      const imported = passwords.list().find(login => login.origin === csvLogins[0].origin)!;
+      const edited = passwords.edit({ ...csvLogins[0], username: 'updated', password: '' }, imported.id);
+      check('updating the login name preserves its encrypted password', edited.username === 'updated' &&
+        passwords.reveal(edited.id) === csvLogins[0].password);
+      passwords.remove(edited.id);
+    }
     passwords.clearAll();
 
     check(

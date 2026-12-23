@@ -29,6 +29,8 @@ function fixture(t, version = '0.0.0') {
     fs.rmSync(dir, { recursive: true, force: true });
   });
   fs.mkdirSync(path.join(dir, 'release'));
+  fs.mkdirSync(path.join(dir, 'scripts'));
+  fs.copyFileSync(path.join(__dirname, 'write-update-manifests.cjs'), path.join(dir, 'scripts', 'write-update-manifests.cjs'));
   fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ version }));
   return dir;
 }
@@ -111,6 +113,8 @@ test('candidate checksums exclude portable builds even if a stale copy exists', 
   assert.equal(result.status, 0, result.stderr || String(result.error));
   const hashes = fs.readFileSync(path.join(dir, 'release/SHA256SUMS.txt'), 'utf8').trim().split(/\r?\n/);
   assert.equal(hashes.length, 3);
+  assert.equal(fs.existsSync(path.join(dir, 'release/latest.yml')), false);
+  assert.equal(fs.existsSync(path.join(dir, 'release/latest-mac.yml')), false);
   assert.ok(hashes.some(line => line.endsWith('-x64-setup.exe')));
   assert.ok(hashes.some(line => line.endsWith('-arm64.zip')));
   assert.ok(hashes.some(line => line.endsWith('-x64.zip')));
@@ -131,7 +135,31 @@ test('a missing macOS archive fails the release, like a missing installer', t =>
   assert.match(result.stderr, /arm64\.zip/);
 });
 
-test('a production release requires the marker created after notarization verification', t => {
+test('a public prerelease requires both Linux downloads and includes their hashes', t => {
+  const version = '0.0.0-rc.2';
+  const dir = fixture(t, version);
+  const linux = [`Nabsun-${version}-linux-amd64.deb`, `Nabsun-${version}-linux-x86_64.AppImage`];
+  for (const name of ARTIFACTS) {
+    fs.writeFileSync(path.join(dir, 'release', name.replace('0.0.0', version)), name);
+  }
+  const releaseEnv = { BRANCH_RELEASE: 'true' };
+  for (const name of linux) {
+    const missing = runStep(dir, installers, releaseEnv);
+    assert.equal(missing.status, 1);
+    assert.ok(missing.stderr.includes(name));
+    fs.writeFileSync(path.join(dir, 'release', name), name);
+  }
+  const present = runStep(dir, installers, releaseEnv);
+  assert.equal(present.status, 0, present.stderr);
+  const hashes = fs.readFileSync(path.join(dir, 'release/SHA256SUMS.txt'), 'utf8').trim().split(/\r?\n/);
+  assert.equal(hashes.length, 5);
+  for (const name of linux) {
+    assert.ok(hashes.includes(`${createHash('sha256').update(name).digest('hex')}  ${name}`));
+  }
+  assert.ok(hashes.every(line => !line.endsWith('-portable.exe')));
+});
+
+test('a production release requires both Linux packages and the verified signing markers', t => {
   const dir = fixture(t);
   for (const name of ARTIFACTS) fs.writeFileSync(path.join(dir, 'release', name), name);
   const noDmg = runStep(dir, installers, { PRODUCTION_RELEASE: 'true' });
@@ -139,6 +167,13 @@ test('a production release requires the marker created after notarization verifi
   assert.match(noDmg.stderr, /arm64\.dmg/);
   fs.writeFileSync(path.join(dir, 'release/Nabsun-0.0.0-arm64.dmg'), 'signed dmg');
   fs.writeFileSync(path.join(dir, 'release/Nabsun-0.0.0-x64.dmg'), 'signed Intel dmg');
+  const linux = ['Nabsun-0.0.0-linux-amd64.deb', 'Nabsun-0.0.0-linux-x86_64.AppImage'];
+  for (const name of linux) {
+    const missingPackage = runStep(dir, installers, { PRODUCTION_RELEASE: 'true' });
+    assert.equal(missingPackage.status, 1, missingPackage.stderr || String(missingPackage.error));
+    assert.ok(missingPackage.stderr.includes(name));
+    fs.writeFileSync(path.join(dir, 'release', name), name);
+  }
   const missing = runStep(dir, installers, { PRODUCTION_RELEASE: 'true' });
   assert.equal(missing.status, 1, missing.stderr || String(missing.error));
   assert.match(missing.stderr, /missing the verified macOS signing marker/);
@@ -151,6 +186,26 @@ test('a production release requires the marker created after notarization verifi
   const present = runStep(dir, installers, { PRODUCTION_RELEASE: 'true' });
   assert.equal(present.status, 0, present.stderr || String(present.error));
   assert.match(fs.readFileSync(path.join(dir, 'outputs.txt'), 'utf8'), /mac-signed=true/);
+  const hashes = fs.readFileSync(path.join(dir, 'release/SHA256SUMS.txt'), 'utf8').trim().split(/\r?\n/);
+  assert.equal(hashes.length, 8);
+  assert.match(workflow.jobs['package-linux'].if, /needs.release-status.outputs.production-release == 'true'/);
+  const publish = job.steps.find(step => step.name === 'Publish the release');
+  for (const name of linux) {
+    assert.ok(hashes.includes(`${createHash('sha256').update(name).digest('hex')}  ${name}`));
+    assert.ok(publish.with.files.includes(name.slice('Nabsun-0.0.0'.length)));
+  }
+  for (const [name, assets] of [
+    ['latest.yml', ['Nabsun-0.0.0-x64-setup.exe']],
+    ['latest-mac.yml', ['Nabsun-0.0.0-arm64.zip', 'Nabsun-0.0.0-x64.zip']],
+  ]) {
+    const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'release', name), 'utf8'));
+    assert.equal(manifest.version, '0.0.0');
+    assert.deepEqual(manifest.files.map(file => file.url), assets);
+    for (const asset of manifest.files) {
+      assert.equal(asset.sha512, createHash('sha512').update(asset.url).digest('base64'));
+      assert.equal(asset.size, Buffer.byteLength(asset.url));
+    }
+  }
 });
 
 test('the summary links successful uploads and reports failed uploads honestly', t => {

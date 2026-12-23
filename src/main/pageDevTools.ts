@@ -1,5 +1,7 @@
 import { BaseWindow, WebContentsView, type Input, type Rectangle, type WebContents } from 'electron';
 
+import { keepPageResponsive } from './pageResponsiveness';
+
 type Placement = 'docked' | 'detached';
 
 export function isDevToolsShortcut(input: Input): boolean {
@@ -12,7 +14,7 @@ export function isDevToolsShortcut(input: Input): boolean {
 interface Inspector {
   view: WebContentsView;
   contents: WebContents;
-  backgroundThrottling: boolean;
+  releaseResponsivePage: () => void;
   window?: BaseWindow;
   opened: boolean;
   closing: boolean;
@@ -87,7 +89,7 @@ export class PageDevTools {
       this.relayout();
       if (this.visibleTarget === target && !target.isDestroyed()) target.focus();
     }
-    if (!target.isDestroyed()) target.setBackgroundThrottling(inspector.backgroundThrottling);
+    inspector.releaseResponsivePage();
   }
 
   dispose() {
@@ -101,11 +103,9 @@ export class PageDevTools {
     } });
     const contents = view.webContents;
     const inspector: Inspector = {
-      view, contents, backgroundThrottling: target.getBackgroundThrottling(), closing: false, opened: false, selection,
+      view, contents, releaseResponsivePage: keepPageResponsive(target), closing: false, opened: false, selection,
     };
     this.inspectors.set(target, inspector);
-    // The separate inspector can occlude its target while it is being resized.
-    target.setBackgroundThrottling(false);
     contents.setWindowOpenHandler(() => ({ action: 'deny' }));
     contents.on('will-navigate', (event, url) => {
       if (!url.startsWith('devtools://devtools/')) event.preventDefault();

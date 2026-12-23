@@ -11,6 +11,47 @@ are marked accordingly, and their behavior may differ from the current product.
 
 ## Unreleased
 
+## 1.0.17 - Prepared for release
+
+- Import bookmarks and browsing history directly from Chrome, Edge, or Firefox. Bring supported open tabs into Saved workspaces.
+- Set a default webpage zoom in Appearance. Search saved chat messages and see a matching excerpt in the results.
+- Choose from seven interface languages and set the Assistant’s reply language independently.
+- Schedule weekly or weekday tasks, opt in to desktop notifications, and save or edit reusable prompts.
+- Choose where downloads go, restore previous tabs at startup, and use HTTPS-only browsing and site-specific tracking controls.
+- Add, edit, generate, import, export, and check saved passwords for known breaches. Export bookmarks or remove individual history entries.
+- Download the Linux x64 `.deb` or AppImage for Ubuntu 24.04. Supported signed Windows and Mac installs can stage updates and apply them on restart.
+
+## 1.0.17-rc.3 - Release candidate
+
+- Import bookmarks and browsing history from Chrome, Edge, or Firefox profiles and bring supported open tabs into Saved workspaces.
+- Set the default zoom for web pages in Appearance. Page zoom shortcuts still let you adjust individual tabs.
+- Search chat names and saved message text in Chats and see matching excerpts.
+- Use saved-prompt forms and feedback in all supported interface languages.
+
+## 1.0.17-rc.2 - Release candidate
+
+- Try Nabsun on 64-bit Linux with a `.deb` installer or an AppImage. The Linux preview includes the engine for the optional Local AI download.
+- Stage updates in the background on supported signed stable builds and install them when you restart. Manual installers remain available.
+- Export bookmarks to HTML and remove browser history entries individually or by last-visit range. Search for chats by name, rename them, or export a plain-text transcript.
+- Choose DuckDuckGo or a custom HTTPS search engine. Enable HTTPS-only browsing, choose Nabsun as the default browser, or enable launch at sign-in on supported installed systems.
+- Open bookmarks in a private window and see its downloads and site controls without adding them to regular browsing history.
+- Schedule tasks weekly or on weekdays and opt in to desktop notifications.
+- Add, edit, generate, import, export, and check saved passwords for known breaches. Start typing in the address bar to switch to a matching open tab.
+- Save and edit frequently used prompts, then add them to an Assistant draft.
+- Choose a download folder, ask where to save each file, or choose whether startup restores tabs or opens New Tab. Assistant and scheduled-task downloads save automatically and can fall back to the system Downloads folder.
+- Keep replies visible after reopening a hidden Assistant panel and show clearer summaries for bookmarks, MCP tools, and plugins.
+
+## 1.0.17-rc.1 - Release candidate
+
+- Choose from English, Spanish, Arabic, Hindi, Japanese, Korean, and Simplified Chinese. Preview the interface in Settings and set a separate language for Assistant replies. Language coverage includes setup and core controls, with more screens still being translated.
+- Start with a practice form after first-time account sign-in and review an Assistant action summary in chat.
+- Reopen recent workspaces from New Tab, including their associated conversations when available.
+- Import bookmarks from an HTML export. Use Site controls beside the address bar to review remembered permissions or pause and resume protection for a site.
+- Block more known ad and tracker requests, limit known fingerprinting scripts and WebRTC network exposure, and hide common cookie notices without choosing a consent setting. The controls work in regular and private windows.
+- See when a scheduled task will run and its latest result. Use a read-only preview to check a page without advancing its schedule.
+- Keep active browser actions responsive when switching apps or minimizing Nabsun. Approval prompts wait without taking focus from another app.
+- Find Settings categories more easily with sidebar icons that follow the selected reading direction.
+
 ## 1.0.16 - Prepared for release
 
 - Open a private browsing window from the browser menu or with Ctrl+Shift+N on Windows and Linux or Command+Shift+N on Mac. Private tabs use temporary site storage and stay out of regular browsing history and session restore. Assistant is unavailable in private windows. Downloaded files can remain on disk.
