@@ -96,10 +96,10 @@ if (resources) {
   }
   const copilotTarget = `${process.platform}-${process.arch}`;
   const archive = path.join(resources, 'app.asar');
-  const profileWorker = 'dist/main/browser-profile-worker.js';
+  const profileWorker = path.join('dist', 'main', 'browser-profile-worker.js');
   try {
-    if (!asar.statFile(archive, profileWorker).unpacked ||
-        fs.statSync(path.join(resources, 'app.asar.unpacked', profileWorker)).size === 0) {
+    const workerFile = fs.statSync(path.join(resources, 'app.asar.unpacked', profileWorker));
+    if (!asar.statFile(archive, profileWorker).unpacked || !workerFile.isFile() || !workerFile.size) {
       problems.push('browser profile import worker must be unpacked');
     }
   } catch {
