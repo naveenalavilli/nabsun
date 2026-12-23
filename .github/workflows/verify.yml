@@ -631,10 +631,83 @@ jobs:
           compression-level: 0
           retention-days: 7
 
+  package-linux-candidate:
+    if: github.event_name == 'workflow_dispatch' && inputs.branch_prerelease && github.ref == 'refs/heads/pre-release' && !inputs.windows_test_installer && !inputs.mac_signed_candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --include=dev
+      - run: npm run setup
+      - name: Cache local model weights
+        uses: actions/cache@v4
+        with:
+          path: vendor/models/*.gguf
+          key: model-${{ runner.os }}-${{ runner.arch }}-v1-${{ hashFiles('src/shared/localModel.json') }}
+      - name: Build Linux packages
+        run: |
+          npm run fetch:model
+          npm run dist:linux -- --x64 --publish never
+      - name: Verify Linux downloads
+        id: linux
+        run: |
+          version=$(node -p "require('./package.json').version")
+          deb="release/Nabsun-$version-linux-x64.deb"
+          appimage="$PWD/release/Nabsun-$version-linux-x64.AppImage"
+          test -s "$deb"
+          test -s "$appimage"
+          test "$(dpkg-deb --field "$deb" Architecture)" = amd64
+          unpacked=$(mktemp -d "$RUNNER_TEMP/nabsun-linux.XXXXXX")
+          dpkg-deb --extract "$deb" "$unpacked/deb"
+          deb_resources=$(find "$unpacked/deb/opt" -name app.asar -printf '%h\n')
+          node scripts/check-release-payload.mjs --resources "$deb_resources"
+          (cd "$unpacked" && "$appimage" --appimage-extract > /dev/null)
+          image_resources=$(find "$unpacked/squashfs-root" -name app.asar -printf '%h\n')
+          node scripts/check-release-payload.mjs --resources "$image_resources"
+          # Start the extracted release binary on the virtual desktop. The
+          # disposable runner disables Electron sandboxing for all Xvfb checks.
+          log="$unpacked/startup.log"
+          xvfb-run -a timeout 45s "$deb_resources/../nabsun" --no-sandbox --disable-gpu --user-data-dir="$unpacked/profile" > "$log" 2>&1 &
+          smoke_pid=$!
+          trap 'kill "$smoke_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            kill -0 "$smoke_pid" 2>/dev/null || break
+            if grep -Fq '[bridge] listening on' "$log"; then break; fi
+            sleep 1
+          done
+          if ! kill -0 "$smoke_pid" 2>/dev/null || ! grep -Fq '[bridge] listening on' "$log"; then
+            cat "$log" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Upload verified Linux downloads
+        uses: actions/upload-artifact@v4
+        with:
+          name: nabsun-linux-x64-${{ steps.linux.outputs.version }}-${{ github.run_number }}-${{ github.run_attempt }}
+          path: |
+            release/Nabsun-${{ steps.linux.outputs.version }}-linux-x64.deb
+            release/Nabsun-${{ steps.linux.outputs.version }}-linux-x64.AppImage
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
   package:
-    if: always() && (github.event_name != 'workflow_dispatch' || !inputs.windows_test_installer) && !inputs.mac_signed_candidate && needs.release-status.result == 'success' && needs.verify.result == 'success' && needs.verify-macos.result == 'success' && needs.verify-connections.result == 'success' && needs.verify-action-workflows.result == 'success' && ((needs.release-status.outputs.production-release == 'true' && needs.package-macos-signed.result == 'success' && needs.package-windows-signed.result == 'success') || (needs.release-status.outputs.production-release != 'true' && needs.package-macos.result == 'success'))
+    if: >-
+      always() && (github.event_name != 'workflow_dispatch' || !inputs.windows_test_installer) && !inputs.mac_signed_candidate &&
+      needs.release-status.result == 'success' && needs.verify.result == 'success' && needs.verify-macos.result == 'success' &&
+      needs.verify-connections.result == 'success' && needs.verify-action-workflows.result == 'success' &&
+      ((needs.release-status.outputs.production-release == 'true' && needs.package-macos-signed.result == 'success' && needs.package-windows-signed.result == 'success') ||
+      (needs.release-status.outputs.production-release != 'true' && needs.package-macos.result == 'success')) &&
+      (!(github.event_name == 'workflow_dispatch' && inputs.branch_prerelease && github.ref == 'refs/heads/pre-release') || needs.package-linux-candidate.result == 'success')
     runs-on: windows-2022
-    needs: [release-status, verify, verify-macos, package-macos, package-macos-signed, package-windows-signed, verify-connections, verify-action-workflows]
+    needs: [release-status, verify, verify-macos, package-macos, package-macos-signed, package-windows-signed, verify-connections, verify-action-workflows, package-linux-candidate]
     timeout-minutes: 60
     # Only this job may write, and only the release step below uses it. The
     # workflow default stays `contents: read`.
@@ -690,10 +763,19 @@ jobs:
           path: release
           merge-multiple: true
 
+      - name: Download the verified Linux packages
+        if: needs.package-linux-candidate.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: nabsun-linux-x64-*
+          path: release
+          merge-multiple: true
+
       - name: Check installers and generate checksums
         id: installers
         env:
           PRODUCTION_RELEASE: ${{ needs.release-status.outputs.production-release }}
+          BRANCH_RELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.branch_prerelease && github.ref == 'refs/heads/pre-release' }}
         run: |
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $installers = @(
@@ -713,6 +795,11 @@ jobs:
           } else {
             $intel = "release/Nabsun-$version-x64.zip"
             $installers += $intel
+          }
+          if ($env:BRANCH_RELEASE -eq 'true') {
+            $deb = "release/Nabsun-$version-linux-x64.deb"
+            $appImage = "release/Nabsun-$version-linux-x64.AppImage"
+            $installers += @($deb, $appImage)
           }
           $checksums = foreach ($installer in $installers) {
             if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) {
@@ -741,6 +828,8 @@ jobs:
           "version=$version" >> $env:GITHUB_OUTPUT
           if ($portable) { "portable=$portable" >> $env:GITHUB_OUTPUT }
           if ($intel) { "intel=$intel" >> $env:GITHUB_OUTPUT }
+          if ($deb) { "deb=$deb" >> $env:GITHUB_OUTPUT }
+          if ($appImage) { "appimage=$appImage" >> $env:GITHUB_OUTPUT }
           "mac-signed=$($macSigned.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           "windows-signed=$($windowsSigned.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
       - name: Upload failure diagnostics
@@ -768,6 +857,8 @@ jobs:
             release/Nabsun-${{ steps.installers.outputs.version }}-arm64.dmg
             release/Nabsun-${{ steps.installers.outputs.version }}-x64.dmg
             release/Nabsun-${{ steps.installers.outputs.version }}-arm64.zip
+            ${{ steps.installers.outputs.deb }}
+            ${{ steps.installers.outputs.appimage }}
             release/SHA256SUMS.txt
           if-no-files-found: error
           compression-level: 0
@@ -908,6 +999,8 @@ jobs:
             release/Nabsun-${{ steps.installers.outputs.version }}-x64-setup.exe
             release/Nabsun-${{ steps.installers.outputs.version }}-arm64.zip
             release/Nabsun-${{ steps.installers.outputs.version }}-x64.zip
+            release/Nabsun-${{ steps.installers.outputs.version }}-linux-x64.deb
+            release/Nabsun-${{ steps.installers.outputs.version }}-linux-x64.AppImage
             release/SHA256SUMS.txt
 
   windows-test:

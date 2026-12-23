@@ -135,6 +135,30 @@ test('a missing macOS archive fails the release, like a missing installer', t =>
   assert.match(result.stderr, /arm64\.zip/);
 });
 
+test('a public prerelease requires both Linux downloads and includes their hashes', t => {
+  const version = '0.0.0-rc.2';
+  const dir = fixture(t, version);
+  const linux = [`Nabsun-${version}-linux-x64.deb`, `Nabsun-${version}-linux-x64.AppImage`];
+  for (const name of ARTIFACTS) {
+    fs.writeFileSync(path.join(dir, 'release', name.replace('0.0.0', version)), name);
+  }
+  const releaseEnv = { BRANCH_RELEASE: 'true' };
+  for (const name of linux) {
+    const missing = runStep(dir, installers, releaseEnv);
+    assert.equal(missing.status, 1);
+    assert.ok(missing.stderr.includes(name));
+    fs.writeFileSync(path.join(dir, 'release', name), name);
+  }
+  const present = runStep(dir, installers, releaseEnv);
+  assert.equal(present.status, 0, present.stderr);
+  const hashes = fs.readFileSync(path.join(dir, 'release/SHA256SUMS.txt'), 'utf8').trim().split(/\r?\n/);
+  assert.equal(hashes.length, 5);
+  for (const name of linux) {
+    assert.ok(hashes.includes(`${createHash('sha256').update(name).digest('hex')}  ${name}`));
+  }
+  assert.ok(hashes.every(line => !line.endsWith('-portable.exe')));
+});
+
 test('a production release requires the marker created after notarization verification', t => {
   const dir = fixture(t);
   for (const name of ARTIFACTS) fs.writeFileSync(path.join(dir, 'release', name), name);

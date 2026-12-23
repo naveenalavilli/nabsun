@@ -11,14 +11,16 @@ are marked accordingly, and their behavior may differ from the current product.
 
 ## Unreleased
 
+## 1.0.17-rc.2 - Release candidate
+
+- Try Nabsun on 64-bit Linux with a `.deb` installer or an AppImage. The Linux preview includes the engine for the optional Local AI download.
 - Stage updates in the background on supported signed stable builds and install them when you restart. Manual installers remain available.
 - Export bookmarks to HTML and remove browser history entries individually or by last-visit range. Search for chats by name, rename them, or export a plain-text transcript.
 - Choose DuckDuckGo or a custom HTTPS search engine. Enable HTTPS-only browsing, choose Nabsun as the default browser, or enable launch at sign-in on supported installed systems.
 - Open bookmarks in a private window and see its downloads and site controls without adding them to regular browsing history.
 - Schedule tasks weekly or on weekdays and opt in to desktop notifications.
 - Add, edit, generate, import, export, and check saved passwords for known breaches. Start typing in the address bar to switch to a matching open tab.
-- Save frequently used prompts and add them to an Assistant draft.
-
+- Save and edit frequently used prompts, then add them to an Assistant draft.
 - Choose a download folder, ask where to save each file, or choose whether startup restores tabs or opens New Tab. Assistant and scheduled-task downloads save automatically and can fall back to the system Downloads folder.
 - Keep replies visible after reopening a hidden Assistant panel and show clearer summaries for bookmarks, MCP tools, and plugins.
 

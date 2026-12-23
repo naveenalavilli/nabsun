@@ -23,7 +23,7 @@ Get an available build for your platform from [GitHub Releases](https://github.c
 - **Mac with Apple silicon:** choose `Nabsun-<version>-arm64.dmg`.
 - **Mac with Intel:** choose `Nabsun-<version>-x64.dmg`. Both Mac builds require
   macOS 13 Ventura or later.
-- **Linux:** no published installer; source builds require manual engine setup.
+- **Linux x64:** get the `.deb` installer or AppImage from the [release candidates](https://github.com/naveenalavilli/nabsun/releases). The Linux preview targets Ubuntu 24.04.
 
 ### Windows
 
@@ -40,6 +40,10 @@ installation, contact your administrator.
 3. Open **Nabsun** from **Applications**.
 
 Stable Mac installers are Developer ID signed and Apple-notarized.
+
+### Linux
+
+Open the `.deb` with your package installer or install it with `sudo apt install ./Nabsun-<version>-linux-x64.deb` from the download folder. For the AppImage, allow the file to run as a program and open it. AppImage requires FUSE 2, available as `libfuse2t64` on Ubuntu 24.04.
 
 ### Local AI and download checks
 
@@ -358,7 +362,7 @@ npm start
 
 Run `npm run setup` if Electron did not download during installation.
 `fetch:model` downloads and verifies the engine, model weights, and licenses.
-On Linux, it downloads the weights but exits with manual engine setup instructions.
+On Linux x64, use Ubuntu 24.04 for the bundled engine. Other Linux architectures require a compatible `llama-server` configured in Advanced settings.
 
 ```bash
 npm run dev        # Watch source files and launch
