@@ -1,18 +1,22 @@
 import { withResponsivePage } from './pageResponsiveness';
 import type { BrowserPrivacySettings } from './blockedHosts';
 import { protectPage } from './pagePrivacy';
+import { allowHttpSite, clearHttpsUpgrade, failedHttpsUpgrade } from './httpsNavigation';
 import { bindWheelZoom } from './viewZoom';
 import { FrameBridge } from './frameBridge';
 import type { PageSnapshot } from '../shared/types';
+import { interfaceText } from '../shared/interfaceMessages';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { BaseWindow, Menu, screen, WebContentsView, type Point, type WebContents, type WebContentsViewConstructorOptions } from 'electron';
+import { BaseWindow, dialog, Menu, screen, WebContentsView, type Point, type WebContents, type WebContentsViewConstructorOptions } from 'electron';
+import { CH } from '../shared/ipc';
 import { lockUiNavigation } from './uiSecurity';
 import { requestExternalLink } from './externalLinks';
 import { isDevToolsShortcut, PageDevTools } from './pageDevTools';
 import type { TabState } from '../shared/types';
+import type { InterfaceLanguage } from '../shared/interfaceLanguage';
 import type { HistoryStore } from './history';
 
 /** Isolated world reserved for the agent bridge; page scripts cannot reach it. */
@@ -43,7 +47,8 @@ export class Tab {
   /** Set when the tab was created by the agent, so it can be cleaned up. */
   createdByAgent = false;
 
-  constructor(preloadPath: string | undefined, partition: string, popupOptions?: WebContentsViewConstructorOptions) {
+  constructor(preloadPath: string | undefined, partition: string, popupOptions?: WebContentsViewConstructorOptions,
+    preloadInSubframes = Boolean(preloadPath)) {
     this.view = new WebContentsView({
       ...(popupOptions?.webContents ? { webContents: popupOptions.webContents } : {}),
       webPreferences: {
@@ -51,7 +56,7 @@ export class Tab {
         preload: preloadPath,
         contextIsolation: true,
         nodeIntegration: false,
-        nodeIntegrationInSubFrames: Boolean(preloadPath),
+        nodeIntegrationInSubFrames: preloadInSubframes,
         sandbox: true,
         partition,
         // Pages get the standard web security model; the agent reaches them
@@ -185,7 +190,7 @@ export interface TabManagerOptions {
   partition: string;
   history?: HistoryStore;
   privateBrowsing?: boolean;
-  privacySettings?: () => BrowserPrivacySettings;
+  privacySettings?: () => BrowserPrivacySettings & { httpsOnly?: boolean; interfaceLanguage?: InterfaceLanguage };
   getRegularMenu?: () => Menu | undefined;
   homepage: string;
   onFindResult: (r: { activeMatch: number; matches: number }) => void;
@@ -280,7 +285,8 @@ export class TabManager extends EventEmitter {
   }
 
   private createTab(url: string | undefined, opts: { background?: boolean; byAgent?: boolean; focus?: boolean }, popupOptions?: WebContentsViewConstructorOptions): Tab {
-    const tab = new Tab(this.opts.preloadPath, this.opts.partition, popupOptions);
+    const tab = new Tab(this.opts.preloadPath, this.opts.partition, popupOptions,
+      Boolean(this.opts.preloadPath) && !this.opts.privateBrowsing);
     tab.createdByAgent = Boolean(opts.byAgent);
     this.wire(tab);
     this.tabs.push(tab);
@@ -626,20 +632,51 @@ export class TabManager extends EventEmitter {
       if (!this.opts.privateBrowsing && this.contentVisible && this.activeId === tab.id) void this.capturePreview(tab);
     });
     let navigationVersion = 0;
+    let httpFallback: { page: string; target: URL; version: number } | null = null;
+    let confirmingHttp = false;
+    wc.ipc.handle(CH.continueHttp, async event => {
+      const fallback = httpFallback;
+      const isCurrent = () => fallback && fallback === httpFallback && !wc.isDestroyed() &&
+        navigationVersion === fallback.version && wc.getURL() === fallback.page && this.opts.privacySettings?.().httpsOnly;
+      if (!fallback || confirmingHttp || event.senderFrame !== wc.mainFrame || !isCurrent()) return;
+      const owner = this.hostWindow(tab.id);
+      if (owner.isDestroyed()) return;
+      confirmingHttp = true;
+      try {
+        const language = this.opts.privacySettings?.().interfaceLanguage ?? 'en';
+        const localize = (message: string) => interfaceText(language, message);
+        const answer = await dialog.showMessageBox(owner, {
+          type: 'warning',
+          message: localize('Continue without a secure connection?'),
+          detail: fallback.target.origin + '\n\n' +
+            localize('People on your network may be able to read or change what you send. Avoid entering passwords or payment details.'),
+          buttons: [localize('Cancel'), localize('Continue to HTTP site')],
+          defaultId: 0, cancelId: 0, noLink: true,
+        });
+        if (answer.response !== 1 || !isCurrent()) return;
+        httpFallback = null;
+        allowHttpSite(wc, fallback.target.origin);
+        void wc.loadURL(fallback.target.href).catch(() => {});
+      } finally {
+        confirmingHttp = false;
+      }
+    });
     wc.on('did-start-navigation', (details) => {
-      if (!details.isMainFrame) return;
-      // A failed load produces extra navigations of its own — Chromium's error
-      // commit, and ours replacing it. Neither is a fresh attempt, so neither
-      // may clear the failure they exist to report.
-      if (!isErrorArtefact(details.url, tab.failedUrl)) {
+      if (!details.isMainFrame || details.isSameDocument) return;
+      if (details.url && !isErrorDocument(details.url)) {
         navigationVersion++;
-        tab.error = null;
-        tab.failedUrl = null;
+        httpFallback = null;
+        if (details.url !== tab.failedUrl) {
+          tab.error = null;
+          tab.failedUrl = null;
+        }
       }
       update();
     });
     wc.on('did-navigate', (_e, url) => {
       if (!isErrorDocument(url)) {
+        if (failedHttpsUpgrade(wc, url)) clearHttpsUpgrade(wc);
+        httpFallback = null;
         tab.error = null;
         tab.failedUrl = null;
       }
@@ -656,11 +693,17 @@ export class TabManager extends EventEmitter {
       // -3 is ERR_ABORTED, emitted on ordinary navigation cancellation.
       if (!isMainFrame || code === -3 || url.startsWith('nabsun://error')) return;
       tab.error = `${desc} (${code}) while loading ${url}`;
-      tab.failedUrl = url;
+      const upgrade = this.opts.privacySettings?.().httpsOnly ? failedHttpsUpgrade(wc, url) : null;
+      if (upgrade) clearHttpsUpgrade(wc);
+      const retryUrl = upgrade?.original ?? url;
+      tab.failedUrl = retryUrl;
       const failedVersion = navigationVersion;
       // `desc` is the symbolic name, e.g. ERR_NAME_NOT_RESOLVED.
-      renderErrorPage(wc, { url, code: desc, desc: `${desc} (${code})` },
-        () => navigationVersion === failedVersion && tab.failedUrl === url);
+      const query = new URLSearchParams({ url: retryUrl, code: upgrade ? 'NABSUN_HTTPS_ONLY' : desc,
+        desc: `${desc} (${code})`, ...(upgrade?.canContinue ? { allowHttp: '1' } : {}) });
+      const page = `nabsun://error/?${query}`;
+      httpFallback = upgrade?.canContinue ? { page, target: new URL(upgrade.original), version: failedVersion } : null;
+      renderErrorPage(wc, page, () => navigationVersion === failedVersion && tab.failedUrl === retryUrl);
       update();
     });
     wc.on('media-started-playing', update);
@@ -923,27 +966,14 @@ export function isPrivateWebUrl(url: string): boolean {
  * A failed first navigation commits no entry, so `getURL()` stays empty
  * afterwards. `Tab.failedUrl` records the address for the omnibox.
  */
-function renderErrorPage(
-  wc: WebContents, params: { url: string; code: string; desc: string }, stillFailed: () => boolean,
-): void {
-  const query = new URLSearchParams(params).toString();
+function renderErrorPage(wc: WebContents, page: string, stillFailed: () => boolean): void {
   setTimeout(() => {
     if (wc.isDestroyed() || !stillFailed()) return;
-    void wc.loadURL(`nabsun://error?${query}`).catch(() => {});
+    void wc.loadURL(page).catch(() => {});
   }, 0);
 }
 
-/**
- * True for the URLs a failed navigation leaves behind: nothing committed, the
- * address that failed, Chromium's internal error document, or our replacement.
- */
 function isErrorDocument(url: string): boolean {
   return url.startsWith('chrome-error://') || url.startsWith('nabsun://error');
-}
-
-function isErrorArtefact(url: string, failedUrl: string | null): boolean {
-  if (!url) return true;
-  if (isErrorDocument(url)) return true;
-  return failedUrl !== null && url === failedUrl;
 }
 

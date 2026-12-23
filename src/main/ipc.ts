@@ -7,14 +7,20 @@ import {readJson} from './data/storage';
 import type {Workflow} from '../shared/workflows';
 import fs from 'node:fs';
 import path from 'node:path';
+import { isSearchEngine, validSearchTemplate } from '../shared/searchEngines';
+import { AutomaticUpdates } from './automaticUpdates';
+import { generatePassword, parsePasswordCsv, passwordCsv, passwordWasExposed, writePasswordCsv, type LoginInput } from './passwordTools';
+import { isWindowsDefaultBrowser } from './windowsBrowserAssociation';
 import { once } from 'node:events';
-import { app, dialog, Menu, screen, session, shell } from 'electron';
+import { app, dialog, Menu, Notification, screen, session, shell } from 'electron';
 import { pathToFileURL } from 'node:url';
 import { uiIpc } from './uiSecurity';
 import { UpdateChecker } from './updates';
 import { applyPrivateBrowserNetwork, openPrivateWindow, withBrowserNetworkLock } from './privateWindow';
 import { privacyPaused, webOrigin } from './blockedHosts';
-import { parseBookmarkExport } from './bookmarkImport';
+import { exportBookmarkHtml, parseBookmarkExport } from './bookmarkImport';
+import { randomUUID } from 'node:crypto';
+import type { SavedPrompt } from '../shared/types';
 import { CH } from '../shared/ipc';
 import { isAssistantReplyLanguage, isInterfaceLanguage } from '../shared/interfaceLanguage';
 import { approvalMode, approvalSettings, needsUsageAgreement } from '../shared/assistantSettings';
@@ -32,7 +38,7 @@ import type {
   Settings,
 } from '../shared/types';
 import { CLI_PROVIDERS } from '../shared/types';
-import { DEFAULT_SETTINGS, NoSecureStorageError } from './store';
+import { DEFAULT_SETTINGS, JsonStore, NoSecureStorageError } from './store';
 import { SoulStore, soulPath } from './soul';
 import { SavedWorkspaces } from './savedWorkspaces';
 import { ScheduledTasks, scheduledResult } from './scheduledTasks';
@@ -54,6 +60,8 @@ import type { PluginManager } from './integrations/plugins';
 import type { PasswordStore } from './passwords';
 import type { SecretStore, SettingsStore } from './store';
 import type { LocalModelDownload } from './localModelDownload';
+
+const taskNotifications = new Set<Notification>();
 
 export interface IpcDeps {
   folderAccess?:import('./localFiles').FolderAccessController;
@@ -118,6 +126,7 @@ export function registerIpc(deps: IpcDeps): void {
   ]);
 
   const updates = new UpdateChecker(app.getVersion());
+  const automaticUpdates = new AutomaticUpdates(status => win.send(CH.automaticUpdateChanged, status));
   const voice=deps.voice??new VoiceManager();
   for(const contents of [win.assistant.webContents,win.shell.webContents]){const owner=contents.id;contents.once('destroyed',()=>voice.stop(owner))}
   win.window.once('closed',()=>voice.stop());
@@ -133,7 +142,15 @@ export function registerIpc(deps: IpcDeps): void {
     });
   });
   ipcMain.on(CH.voiceStop,(event,requestId:string)=>voice.stop(event.sender.id,requestId));
-  ipcMain.handle(CH.updateCheck, (_event, manual?: boolean) => updates.check(manual === true));
+  ipcMain.handle(CH.updateCheck, async (_event, manual?: boolean) => {
+    const status = await updates.check(manual === true);
+    if (status.state === 'available' && status.latestVersion) {
+      void automaticUpdates.stage(status.latestVersion, manual === true);
+    }
+    return status;
+  });
+  ipcMain.handle(CH.automaticUpdateStatus, () => automaticUpdates.current);
+  ipcMain.handle(CH.updateRestart, () => automaticUpdates.restart());
   ipcMain.handle(CH.updateDownload, async () => {
     if (!updates.availableInstaller) await updates.check(true);
     const installer = updates.availableInstaller;
@@ -190,7 +207,7 @@ export function registerIpc(deps: IpcDeps): void {
     if(typeof input==='string'&&/^nabsun:\/\/activity\/?$/i.test(input.trim())){win.openWorkspace('activity');return}
     if(typeof input==='string'&&/^nabsun:\/\/settings\/?$/i.test(input.trim())){win.openWorkspace('settings');return}
     win.openWorkspace(null);
-    win.tabs.navigate(id, resolveNavigationInput(input, settings.get().searchEngine));
+    win.tabs.navigate(id, resolveNavigationInput(input, settings.get()));
   });
   ipcMain.on(CH.tabBack, (_e, id: string) => win.tabs.byId(id)?.goHistory(-1));
   ipcMain.on(CH.tabForward, (_e, id: string) => win.tabs.byId(id)?.goHistory(1));
@@ -277,6 +294,26 @@ export function registerIpc(deps: IpcDeps): void {
   const scheduledTasks = new ScheduledTasks({
     canRun: () => !win.window.isDestroyed() && !needsUsageAgreement(settings.get()),
     changed: () => win.send(CH.scheduledTasksChanged, undefined),
+    notify: result => {
+      // Keep task names and results out of system notification history and lock screens.
+      if (!Notification.isSupported()) return;
+      const notification = new Notification({
+        title: 'Nabsun',
+        body: result === 'finished' ? 'A scheduled result is ready.' : 'A scheduled task could not finish.',
+      });
+      const release = () => { taskNotifications.delete(notification); };
+      taskNotifications.add(notification);
+      notification.once('failed', release);
+      notification.once('close', release);
+      notification.once('click', () => {
+        release();
+        if (win.window.isDestroyed()) return;
+        win.window.show();
+        win.window.focus();
+        win.showAssistantCommand({ command: 'show-view', arg: 'scheduled-tasks' });
+      });
+      try { notification.show(); } catch { release(); }
+    },
     run: async (task, signal, linkChat, preview) => {
       const chat = sessions.create();
       chat.title = `${preview ? 'Schedule preview' : 'Scheduled'}: ${task.name}`;
@@ -362,7 +399,7 @@ export function registerIpc(deps: IpcDeps): void {
     if (name === 'assistants') {
       win.openWorkspace('settings');
       win.send(CH.overlayCommand, { command: 'reveal-settings', arg: 'assistant-choice' });
-    } else if (['chat', 'history', 'settings', 'extensions', 'bookmarks', 'passwords', 'downloads', 'onboarding', 'saved-workspaces', 'scheduled-tasks'].includes(name)) {
+    } else if (['chat', 'history', 'settings', 'extensions', 'bookmarks', 'passwords', 'downloads', 'onboarding', 'saved-workspaces', 'scheduled-tasks', 'saved-prompts'].includes(name)) {
       win.showAssistantCommand({ command: 'show-view', arg: name });
     }
   });
@@ -385,9 +422,20 @@ export function registerIpc(deps: IpcDeps): void {
 
   /* ------------------------------------------------------------- omnibox */
 
-  ipcMain.handle(CH.omniboxSuggest, (_e, query: string) =>
-    buildSuggestions(query, history, settings.get()),
-  );
+  ipcMain.handle(CH.omniboxSuggest, (_e, input: unknown) => {
+    if (typeof input !== 'string') return [];
+    const query = input.trim().slice(0, 8192);
+    const suggestions = buildSuggestions(query, history, settings.get());
+    if (!query) return suggestions;
+    const matched = query.toLocaleLowerCase();
+    const openTabs = win.tabs.states.filter(tab => tab.id !== win.tabs.activeTabId &&
+      (tab.title.toLocaleLowerCase().includes(matched) || tab.url.toLocaleLowerCase().includes(matched))).slice(0, 5);
+    const index = suggestions.findIndex(row => row.kind === 'history' || row.kind === 'bookmark');
+    suggestions.splice(index < 0 ? suggestions.length : index, 0, ...openTabs.map(tab => ({
+      kind: 'tab' as const, value: tab.id, title: tab.title || tab.url, subtitle: 'Switch to open tab',
+    })));
+    return suggestions;
+  });
 
   ipcMain.on(CH.overlayShow, (_e, kind: 'omnibox' | 'palette', payload?: unknown) => {
     win.showOverlay(kind,kind==='palette'?{...(payload&&typeof payload==='object'?payload:{}),workflows:deps.dataWorkspace?.workflows.list().map(({id,name})=>({id,name}))??[]}:payload??{});
@@ -514,10 +562,72 @@ export function registerIpc(deps: IpcDeps): void {
     win.send(CH.localFolderChanged,{sessionId:id});
   });
   ipcMain.handle(CH.sessionRename, (_e, id: string, title: string) => sessions.rename(id, title));
+  const savedPrompts = new JsonStore<{ prompts: SavedPrompt[] }>('saved-prompts.json', { prompts: [] });
+  const listPrompts = () => {
+    const { prompts } = savedPrompts.get();
+    return Array.isArray(prompts) ? prompts.filter(prompt =>
+      prompt && typeof prompt.id === 'string' && typeof prompt.name === 'string' && typeof prompt.text === 'string') : [];
+  };
+  ipcMain.handle(CH.savedPromptList, listPrompts);
+  ipcMain.handle(CH.savedPromptSave, (_e, label: unknown, draft: unknown) => {
+    const name = typeof label === 'string' ? label.trim() : '';
+    const text = typeof draft === 'string' ? draft.trim() : '';
+    if (!name || name.length > 80 || !text || text.length > 4000) throw Error('Enter a name and a prompt.');
+    const prompts = listPrompts();
+    if (prompts.length >= 100) throw Error('Remove a saved prompt before adding another.');
+    savedPrompts.commit({ prompts: [{ id: randomUUID(), name, text }, ...prompts] });
+  });
+  ipcMain.handle(CH.savedPromptRemove, (_e, id: unknown) => {
+    const prompts = listPrompts();
+    savedPrompts.commit({ prompts: prompts.filter(prompt => prompt.id !== id) });
+  });
+  ipcMain.handle(CH.sessionExport, async (_e, id: string) => {
+    const chat = sessions.load(id);
+    if (!chat) throw Error('Chat not found.');
+    const selected = await dialog.showSaveDialog(win.window, {
+      title: 'Export chat transcript',
+      defaultPath: 'Nabsun chat.txt',
+      filters: [{ name: 'Plain text', extensions: ['txt'] }],
+    });
+    if (selected.canceled || !selected.filePath) return false;
+    const messages = chat.messages.flatMap(message => {
+      const text = message.blocks.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n');
+      return text ? [`${message.role === 'user' ? 'You' : 'Assistant'}\n${text}`] : [];
+    });
+    await fs.promises.writeFile(selected.filePath, [chat.title, ...messages].join('\n\n') + '\n', { encoding: 'utf8', mode: 0o600 });
+    return true;
+  });
 
   /* ------------------------------------------------------------ settings */
 
   ipcMain.handle(CH.settingsGet, () => settings.get());
+  const canRegisterLoginItem = app.isPackaged && !process.env.PORTABLE_EXECUTABLE_FILE &&
+    (process.platform === 'win32' || process.platform === 'darwin');
+  const loginItemEnabled = () => {
+    const current = app.getLoginItemSettings();
+    return process.platform === 'win32' ? current.executableWillLaunchAtLogin : current.openAtLogin;
+  };
+  ipcMain.handle(CH.loginItemStatus, () => canRegisterLoginItem ? loginItemEnabled() : null);
+  ipcMain.handle(CH.loginItemSet, (_e, enabled: unknown) => {
+    if (!canRegisterLoginItem || typeof enabled !== 'boolean') throw Error('Login startup is unavailable.');
+    app.setLoginItemSettings({ openAtLogin: enabled });
+    return loginItemEnabled();
+  });
+  const canSetDefaultBrowser = canRegisterLoginItem;
+  const isDefaultBrowser = () => process.platform === 'win32' ? isWindowsDefaultBrowser()
+    : app.isDefaultProtocolClient('http') && app.isDefaultProtocolClient('https');
+  ipcMain.handle(CH.defaultBrowserStatus, () => canSetDefaultBrowser ? isDefaultBrowser() : null);
+  ipcMain.handle(CH.setDefaultBrowser, async () => {
+    if (!canSetDefaultBrowser) throw Error('Default browser registration is unavailable.');
+    if (process.platform === 'win32') {
+      // Windows owns the user choice. Never write protected UserChoice keys.
+      await shell.openExternal('ms-settings:defaultapps');
+    } else {
+      app.setAsDefaultProtocolClient('http');
+      app.setAsDefaultProtocolClient('https');
+    }
+    return isDefaultBrowser();
+  });
   ipcMain.handle(CH.pickDownloadDirectory, async () => {
     const result = await dialog.showOpenDialog(win.window, {
       title: 'Choose a download folder',
@@ -531,6 +641,12 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.on(CH.localModelCancel, () => localModelDownload.cancel());
   ipcMain.handle(CH.localModelRemove, () => localModelDownload.remove());
   ipcMain.handle(CH.settingsSet, async (_e, patch: Partial<Settings>) => {
+    if (patch.searchEngine !== undefined && !isSearchEngine(patch.searchEngine)) throw Error('Invalid search engine.');
+    if ((patch.customSearchUrl !== undefined && patch.customSearchUrl !== '' && !validSearchTemplate(patch.customSearchUrl)) ||
+        ((patch.searchEngine ?? settings.get().searchEngine) === 'custom' &&
+          !validSearchTemplate(patch.customSearchUrl ?? settings.get().customSearchUrl))) {
+      throw Error('Enter an HTTPS search URL with {query} in a query parameter.');
+    }
     if (patch.startupBehavior !== undefined && patch.startupBehavior !== 'restore' && patch.startupBehavior !== 'new-tab') {
       throw Error('Invalid startup behavior.');
     }
@@ -543,7 +659,7 @@ export function registerIpc(deps: IpcDeps): void {
       throw Error('Choose an existing download folder.');
     }
     if ('trackingProtectionExceptions' in patch) throw Error('Use the browser menu to change protection for a site.');
-    for (const key of ['blockAds', 'blockFingerprinting', 'hideCookieNotices'] as const) {
+    for (const key of ['blockAds', 'blockFingerprinting', 'hideCookieNotices', 'httpsOnly'] as const) {
       if (patch[key] !== undefined && typeof patch[key] !== 'boolean') throw Error('Invalid browser privacy setting.');
     }
     if (patch.assistantReplyLanguage !== undefined && !isAssistantReplyLanguage(patch.assistantReplyLanguage)) throw Error('Invalid Assistant reply language.');
@@ -914,6 +1030,60 @@ export function registerIpc(deps: IpcDeps): void {
   /* ------------------------------------------------------------ passwords */
 
   ipcMain.handle(CH.pwList, () => passwords.list());
+  ipcMain.handle(CH.pwEdit, (_e, input: LoginInput, id?: string) => passwords.edit(input, id));
+  ipcMain.handle(CH.pwGenerate, () => generatePassword());
+  ipcMain.handle(CH.pwImport, async () => {
+    const selected = await dialog.showOpenDialog(win.window, {
+      title: 'Import saved passwords', properties: ['openFile'], filters: [{ name: 'Password CSV', extensions: ['csv'] }],
+    });
+    if (selected.canceled || !selected.filePaths[0]) return null;
+    const maxBytes = 5 * 1024 * 1024;
+    const handle = await fs.promises.open(selected.filePaths[0], 'r');
+    try {
+      const stat = await handle.stat();
+      if (!stat.isFile() || stat.size > maxBytes) throw Error('Choose a password CSV under 5 MB.');
+      const chunks: Buffer[] = [];
+      for await (const chunk of handle.createReadStream({ end: maxBytes, autoClose: false })) chunks.push(chunk);
+      const contents = Buffer.concat(chunks);
+      if (contents.length > maxBytes) throw Error('Choose a password CSV under 5 MB.');
+      const { entries, skipped } = parsePasswordCsv(contents.toString('utf8'));
+      const added = passwords.importLogins(entries);
+      return { added, skipped: skipped + entries.length - added };
+    } finally {
+      await handle.close();
+    }
+  });
+  ipcMain.handle(CH.pwExport, async () => {
+    const choice = await dialog.showMessageBox(win.window, {
+      type: 'warning',
+      title: 'Export saved passwords',
+      message: 'Anyone who opens the CSV can read your passwords.',
+      detail: 'Import it directly into a password manager. Avoid opening it in a spreadsheet or saving it to a shared folder.',
+      buttons: ['Cancel', 'Export CSV'],
+      defaultId: 0, cancelId: 0, noLink: true,
+    });
+    if (choice.response !== 1) return false;
+    const selected = await dialog.showSaveDialog(win.window, {
+      title: 'Export saved passwords', defaultPath: 'Nabsun passwords.csv',
+      filters: [{ name: 'Password CSV', extensions: ['csv'] }],
+    });
+    if (selected.canceled || !selected.filePath) return false;
+    await writePasswordCsv(selected.filePath, passwordCsv(passwords.exportLogins()));
+    return true;
+  });
+  ipcMain.handle(CH.pwBreachCheck, async (_e, id: string) => {
+    const choice = await dialog.showMessageBox(win.window, {
+      title: 'Check for an exposed password',
+      message: 'Check this saved password against Have I Been Pwned?',
+      detail: 'Only the first five characters of the password’s hash are sent. The password and username stay on this device.',
+      buttons: ['Cancel', 'Check password'], defaultId: 0, cancelId: 0, noLink: true,
+    });
+    if (choice.response !== 1) return null;
+    const secret = passwords.reveal(id);
+    if (secret === null) throw Error('Could not read the saved password.');
+    const browserSession = session.fromPartition('persist:nabsun');
+    return passwordWasExposed(secret, browserSession.fetch.bind(browserSession));
+  });
   ipcMain.handle(CH.pwReveal, (_e, id: string) => passwords.reveal(id));
   ipcMain.handle(CH.pwRemove, (_e, id: string) => {
     passwords.remove(id);
@@ -975,6 +1145,15 @@ export function registerIpc(deps: IpcDeps): void {
     history.clear();
   });
   ipcMain.handle(CH.bookmarkList, () => history.bookmarks());
+  ipcMain.handle(CH.bookmarkExport, async () => {
+    const selected = await dialog.showSaveDialog(win.window, {
+      title: 'Export bookmarks', defaultPath: 'Nabsun bookmarks.html',
+      filters: [{ name: 'Bookmark export', extensions: ['html'] }],
+    });
+    if (selected.canceled || !selected.filePath) return false;
+    await fs.promises.writeFile(selected.filePath, exportBookmarkHtml(history.bookmarks()), { encoding: 'utf8', mode: 0o600 });
+    return true;
+  });
   ipcMain.handle(CH.bookmarkImport, async () => {
     const selected = await dialog.showOpenDialog(win.window, {
       title: 'Import bookmarks', properties: ['openFile'], filters: [{ name: 'Bookmark export', extensions: ['html', 'htm'] }],
@@ -1249,6 +1428,13 @@ export function handleCommand(deps: IpcDeps, command: string, arg?: unknown): vo
   const active = win.tabs.activeTabId;
 
   switch (command) {
+    case 'focus-tab':
+      if (typeof arg === 'string' && win.tabs.byId(arg)) {
+        win.openWorkspace(null);
+        deps.agent.userSwitchedTab();
+        win.tabs.activate(arg);
+      }
+      return;
     case 'site-tracking-protection': {
       const tab = win.tabs.active;
       const origin = tab && webOrigin(tab.url);
@@ -1268,19 +1454,19 @@ export function handleCommand(deps: IpcDeps, command: string, arg?: unknown): vo
       return;
     }
     case 'new-private-window':
-      void openPrivateWindow(() => settings.get(), win.window, () => win.browserMenu).catch(() => {
+      void openPrivateWindow(() => settings.get(), win.window, () => win.browserMenu, () => deps.history.bookmarks()).catch(() => {
         if (win.window.isDestroyed()) return;
         dialog.showErrorBox('Private window', 'Could not open a private window. Check your browser network settings and try again.');
       });
       break;
     case 'navigate': {
-      const url = resolveNavigationInput(String(arg ?? ''), settings.get().searchEngine);
+      const url = resolveNavigationInput(String(arg ?? ''), settings.get());
       if (active) win.tabs.navigate(active, url);
       else win.tabs.create(url);
       break;
     }
     case 'navigate-new-tab':
-      win.tabs.create(resolveNavigationInput(String(arg ?? ''), settings.get().searchEngine));
+      win.tabs.create(resolveNavigationInput(String(arg ?? ''), settings.get()));
       break;
     case 'ask-ai':
       win.toggleSidebar(true);

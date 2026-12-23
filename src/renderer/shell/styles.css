@@ -430,8 +430,14 @@ body.no-bookmarks-bar #bookmarks-bar { display: none; }
 }
 .pw-secret {
   font-family: "Cascadia Code", Consolas, monospace; font-size: 11.5px;
-  color: var(--accent); user-select: text;
+  color: var(--accent); user-select: text; overflow-wrap: anywhere; max-width: 52%;
 }
+.pw-row { flex-wrap: wrap; }
+.pw-row .acts { opacity: 1; flex-wrap: wrap; width: 100%; }
+.pw-row .acts [role="status"]:empty { display: none; }
+.password-editor { display: grid; gap: 8px; margin-bottom: 14px; }
+.password-editor label { display: grid; gap: 4px; }
+.password-editor input { width: 100%; min-width: 0; }
 
 /* --------------------------------------------------------------- findbar */
 
@@ -901,7 +907,7 @@ legend { padding: 0 6px; color: var(--text-dim); font-size: 11px; text-transform
 #settings-body .status-line {flex-wrap:wrap;overflow-wrap:anywhere;}
 
 .session-item {
-  display: flex; align-items: center; gap: 8px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
   padding: 5px 6px; border-radius: 6px; margin-bottom: 3px;
 }
 .session-item:hover { background: var(--hover); }
@@ -923,6 +929,14 @@ legend { padding: 0 6px; color: var(--text-dim); font-size: 11px; text-transform
 }
 .session-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 4px; }
 .session-open .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.session-search { display: grid; gap: 4px; padding: 0 0 15px; font-size: 12px; }
+.session-search input, .session-rename-input { width: 100%; min-width: 0; }
+.session-actions { flex-basis: 100%; margin-inline-start: 24px; font-size: 12px; }
+.session-actions form { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 0; }
+.session-actions [role="status"]:empty { display: none; }
+.saved-prompts-body { overflow: auto; padding: 12px; }
+#saved-prompt-form, #saved-prompt-form label { display: grid; gap: 8px; }
+#saved-prompt-list p { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* -------------------------------------------------------------- downloads */
 

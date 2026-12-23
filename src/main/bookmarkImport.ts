@@ -1,5 +1,7 @@
 ﻿import { parse, type DefaultTreeAdapterTypes } from 'parse5';
 
+import type { Bookmark } from '../shared/types';
+
 type Child = DefaultTreeAdapterTypes.ChildNode;
 
 /** Read a browser's Netscape bookmark export without executing its HTML or fetching its resources. */
@@ -20,4 +22,25 @@ export function parseBookmarkExport(html: string): { url: string; title: string 
     }
   }
   return result;
+}
+
+/** Write the Netscape interchange format used by browser bookmark managers. */
+export function exportBookmarkHtml(bookmarks: Bookmark[]): string {
+  const escape = (value: string) => value.replace(/[&<>"']/g, char =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
+  const groups = new Map<string, string[]>();
+  for (const bookmark of bookmarks) {
+    const url = URL.parse(bookmark.url);
+    if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) continue;
+    const folder = bookmark.folder || 'Bookmarks';
+    const group = groups.get(folder) ?? [];
+    group.push(`        <DT><A HREF="${escape(url.href)}">${escape(bookmark.title || url.href)}</A>`);
+    groups.set(folder, group);
+  }
+  return [
+    '<!DOCTYPE NETSCAPE-Bookmark-file-1>', '<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">',
+    '<TITLE>Nabsun bookmarks</TITLE>', '<H1>Nabsun bookmarks</H1>', '<DL><p>',
+    ...[...groups].flatMap(([folder, links]) => [`    <DT><H3>${escape(folder)}</H3>`, '    <DL><p>', ...links, '    </DL><p>']),
+    '</DL><p>', '',
+  ].join('\n');
 }

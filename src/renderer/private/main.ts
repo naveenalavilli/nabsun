@@ -10,6 +10,7 @@ declare global {
       onFocus(listener: () => void): void;
       onMessage(listener: (message: string) => void): void;
       onNavigationAccepted(listener: (value: string) => void): void;
+      onDownloadCount(listener: (count: number) => void): void;
     };
   }
 }
@@ -47,6 +48,11 @@ address.addEventListener('keydown', event => {
 });
 api.onFocus(() => { address.focus(); address.select(); });
 api.onMessage(message => { note.textContent = text(message); });
+api.onDownloadCount(count => {
+  const badge = document.querySelector<HTMLElement>('#private-download-count')!;
+  badge.textContent = String(count);
+  badge.hidden = count === 0;
+});
 api.onNavigationAccepted(value => {
   if (address.value === value) editingAddress = false;
 });
@@ -58,7 +64,10 @@ api.onState((items, active, language) => {
     document.title = text('Private Browsing · Nabsun');
     document.querySelector('.private-label')!.lastChild!.textContent = text('Private');
     tabs.setAttribute('aria-label', text('Private tabs'));
-    for (const [command, label] of [['back', 'Back'], ['forward', 'Forward'], ['reload', 'Reload'], ['new', 'New private tab']]) {
+    for (const [command, label] of [
+      ['back', 'Back'], ['forward', 'Forward'], ['reload', 'Reload'], ['new', 'New private tab'],
+      ['site-controls', 'Site controls'], ['bookmarks', 'Bookmarks'], ['downloads', 'Downloads'],
+    ]) {
       const button = document.querySelector(`[data-command="${command}"]`)!;
       button.setAttribute('aria-label', text(label));
       button.setAttribute('title', text(label));

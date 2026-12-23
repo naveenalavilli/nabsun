@@ -11,4 +11,6 @@ contextBridge.exposeInMainWorld('privateBrowser', {
     ipcRenderer.on('private:message', (_event, message) => listener(message)),
   onNavigationAccepted: (listener: (value: string) => void) =>
     ipcRenderer.on('private:navigation-accepted', (_event, value) => listener(value)),
+  onDownloadCount: (listener: (count: number) => void) =>
+    ipcRenderer.on('private:download-count', (_event, count) => listener(count)),
 });

@@ -82,10 +82,11 @@ Try "Find this store's return policy," "Compare these open tabs," or "Prepare
 this form and let me review it before submitting." The video above shows an
 earlier version; current releases also work with approved local folders.
 
-Nabsun checks for new releases at startup and every 24 hours. Click **Update
-available** in the toolbar to download the installer inside Nabsun. You can
-watch it in Downloads. When it finishes, choose **Open installer** and follow
-the prompts. To check manually, open **Settings > App updates**.
+Nabsun checks for new releases at startup and every 24 hours. Signed stable
+installations with automatic updates enabled download releases in the background
+and offer **Restart to update**. If an automatic update is unavailable, use
+**Settings → App updates → Download update**, then open the installer from Downloads.
+Portable and release-candidate builds use the manual path.
 
 Reopen the setup tour from **Settings → Getting started**. It explains the
 toolbar, gives examples of tasks, and shows how action approvals work.
@@ -104,6 +105,14 @@ tabs and there is no saved session. You can also choose the **Download folder**
 or turn on **Ask where to save each file**. Assistant and scheduled-task
 downloads save automatically. If the selected folder is unavailable, they use
 the system Downloads folder.
+
+Browsing settings also include DuckDuckGo and custom HTTPS search URLs, which
+use `{query}` for the search term. **Use HTTPS-only mode** upgrades public
+website addresses to HTTPS while allowing HTTP on localhost and private IP
+addresses. If an upgrade fails, **Continue to HTTP site** asks you to confirm
+an exception for that site in the current tab. On installed Windows and
+Mac builds, the same settings let you open Nabsun at sign-in or choose it as your
+default browser.
 
 Open the assistant with **Ctrl+Shift+A** (**Cmd+Shift+A** on Mac) and ask about a page or give it a task.
 Open **Assistant options (⋯)** for **Detach assistant** to move it into a separate
@@ -212,14 +221,18 @@ Use **Saved workspaces** in the Assistant options menu to save website tabs unde
 name and reopen them together later. After opening a workspace, you can ask the
 assistant to compare information across its tabs.
 
-Open **Scheduled tasks** from Assistant options to schedule a one-time, hourly, or daily
-assistant task for a website. Nabsun must be open when the task is due. Each run
+Open **Scheduled tasks** from Assistant options to schedule a one-time, hourly,
+daily, weekly, or weekday task for a website. Nabsun must be open when the task
+is due. **Open Nabsun when I sign in** can launch it at sign-in on installed
+Windows and Mac builds. Each run
 uses its own tab and chat. Actions that change the page require your approval.
 Tasks wait for a run already in progress. If you reopen Nabsun within five
 minutes of a scheduled time, the task can still run. The bell beside New chat
 opens Scheduled tasks, with unread results first. Each task keeps its own dated
 results. Set an optional notification condition, such as “Rain is expected
 today,” to keep routine results in the history without adding a badge.
+Enable desktop notifications for a task to receive a generic OS alert without
+putting the task name or result on the lock screen.
 Use **Run now (read-only)** to test a check without changing its next run. A
 preview can read the loaded page and report its findings without editing it.
 
@@ -406,15 +419,29 @@ Private browsing has no Assistant. Closing the window discards site data and
 keeps its tabs out of regular browsing history and session restore. Files you
 download can remain on disk.
 
+Private windows can open saved bookmarks and show private downloads. Their
+download list and site protection overrides are kept within that private window.
+From regular browser History, remove individual entries or entries last visited
+within a selected period. The bookmark manager can export an HTML file.
+Assistant history supports search by chat name, renaming, and plain-text export
+of messages.
+Use **Assistant options → Saved prompts** to keep reusable instructions on
+this device and add them to a draft for review before sending.
+
+The password manager can add and edit logins, generate passwords, and import or
+export a browser-compatible CSV. An exported CSV contains readable passwords,
+so use it only to transfer logins between password managers. The optional
+breach check asks before sending a short hash prefix to Have I Been Pwned.
+
 Drag a website tab away from the tab strip to detach it while keeping the
 page open. Drag its tab strip back into the main tab strip to reattach it.
 You can also use **File → Move Tab to New Window** and **Tab → Move Tab Back**.
 
-There is no automatic update installation or profile sync. The small local model can struggle with long tasks, and
+There is no profile sync. The small local model can struggle with long tasks, and
 website compatibility varies. Review actions before approving them.
-Prompt injection remains a risk. Plugins and MCP servers are trusted native
-code, not a complete OS sandbox. Trusted publisher signing and Apple
-Windows production signing remains unfinished; see [Security](SECURITY.md).
+Prompt injection remains a risk. Plugins and MCP servers run with access
+granted by the host. The release workflow verifies Windows publisher signatures
+and macOS notarization before publishing a production build. [Security](SECURITY.md)
 
 [Architecture](ARCHITECTURE.md) · [MIT license](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.md)
 

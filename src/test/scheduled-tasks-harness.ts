@@ -161,6 +161,29 @@ async function main() {
   preview.remove(planned.id);
   console.log('PASS an immediate read-only preview preserves the schedule and prevents overlapping runs');
 
+  now = +new Date(2026, 11, 18, 8);
+  const desktopAlerts: string[] = [];
+  const calendar = new ScheduledTasks({
+    ...deps,
+    run: async task => ({ text: task.name, notify: task.cadence === 'weekly' }),
+    notify: state => { desktopAlerts.push(state); },
+  });
+  calendar.save({ ...input('Weekly', 'weekly'), firstAt: +new Date(2026, 11, 18, 9), desktopNotification: true });
+  calendar.save({ ...input('Weekday', 'weekdays'), firstAt: +new Date(2026, 11, 19, 9), desktopNotification: true });
+  const [weekday, weekly] = calendar.list();
+  assert.equal(weekday.nextAt, +new Date(2026, 11, 21, 9));
+  now = weekly.nextAt!;
+  await calendar.tick();
+  assert.equal(calendar.list().find(task => task.id === weekly.id)?.nextAt, +new Date(2026, 11, 25, 9));
+  now = weekday.nextAt!;
+  await calendar.tick();
+  assert.equal(calendar.list().find(task => task.id === weekday.id)?.nextAt, +new Date(2026, 11, 22, 9));
+  await calendar.runNow(weekly.id);
+  assert.deepEqual(desktopAlerts, ['finished'], 'quiet results and previews never send desktop alerts');
+  calendar.remove(weekday.id);
+  calendar.remove(weekly.id);
+  console.log('PASS weekly and weekday schedules preserve local time and only alert for opted-in scheduled results');
+
   const batch = new ScheduledTasks({ ...deps, run: async () => { throw Error('Unexpected replay'); } });
   for (let index = 0; index < 50; index++) batch.save(input(`Missed ${index}`, 'daily'));
   assert.throws(() => batch.save(input('Too many')), /Remove a scheduled task/);

@@ -15,7 +15,7 @@ test('macOS signed configuration overrides the ad-hoc identity and requires nota
   const path = require('node:path'), previous = {};
   let config;
   try {
-    for(const [name,value] of Object.entries(settings)){previous[name]=process.env[name];process.env[name]=value;}
+    for(const [name,value] of Object.entries({...settings, NABSUN_PRODUCTION_UPDATE_FEED: 'true'})){previous[name]=process.env[name];process.env[name]=value;}
     config=await getConfig(path.resolve(__dirname,'..'),'electron-builder.macos-signed.cjs',null);
   }finally{for(const [name,value] of Object.entries(previous)){if(value===undefined)delete process.env[name];else process.env[name]=value;}}
   await validateConfiguration(config,new DebugLogger(false));
@@ -32,7 +32,8 @@ test('macOS signed configuration overrides the ad-hoc identity and requires nota
     signer.findIdentityRawResult = previousIdentities;
   }
   assert.equal(config.mac.notarize,true); assert.equal(config.mac.hardenedRuntime,true); assert.equal(config.forceCodeSigning,true);
-  assert.equal(config.publish,null);
+  assert.deepEqual(config.publish, { provider: 'github', owner: 'naveenalavilli', repo: 'nabsun' });
+  assert.equal(macSigningConfig(settings).publish, null);
   const development=await getConfig(path.resolve(__dirname,'..'),'electron-builder.ci.yml',null);
   assert.equal(development.mac.identity,'-');
 });

@@ -36,7 +36,7 @@ import { BrowserBridgeServer } from './bridge/server';
 import { localizedMenu } from './menuLanguage';
 import { interfaceText } from '../shared/interfaceMessages';
 import { SavedWorkspaces } from './savedWorkspaces';
-import { HistoryStore, searchUrlFor } from './history';
+import { HistoryStore, searchTemplateFor } from './history';
 import { registerInternalProtocol } from './internalPages';
 import { McpManager } from './integrations/mcp';
 import { PluginManager } from './integrations/plugins';
@@ -91,11 +91,34 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 app.setName('Nabsun');
+if (process.platform === 'win32') app.setAppUserModelId('com.nabsun.app');
 app.userAgentFallback = app.userAgentFallback.replace(/\s+(?:Nabsun|Electron)\/[^\s]+/gi, '');
 
 let appWindow: AppWindow | null = null;
 let quitting = false;
 app.on('before-quit', () => { quitting = true; });
+const pendingExternalLinks = new Set<string>();
+let openExternalLinks: (() => void) | undefined;
+function receiveExternalLinks(args: string[]) {
+  for (const arg of args) {
+    if (arg.length > 8192 || !/^https?:\/\//i.test(arg)) continue;
+    const url = URL.parse(arg);
+    if (url && !url.username && !url.password && pendingExternalLinks.size < 32) pendingExternalLinks.add(url.href);
+  }
+  openExternalLinks?.();
+}
+receiveExternalLinks(process.argv.slice(app.isPackaged ? 1 : 2));
+app.on('open-url', (event, url) => {
+  event.preventDefault();
+  receiveExternalLinks([url]);
+});
+app.on('second-instance', (_event, argv) => {
+  receiveExternalLinks(argv.slice(app.isPackaged ? 1 : 2));
+  if (appWindow && !appWindow.window.isDestroyed()) {
+    appWindow.window.show();
+    appWindow.window.focus();
+  }
+});
 
 /*
  * Before Electron initialises the profile, not merely before the stores open.
@@ -388,6 +411,19 @@ async function boot() {
     }),
   };
 
+  const updateHistory = (event: IpcMainInvokeEvent, change: () => void) => {
+    const frame = event.senderFrame;
+    if (frame && !event.sender.isDestroyed() && frame === event.sender.mainFrame && frame.url === 'nabsun://history/' &&
+        win.tabs.active?.liveWc === event.sender) {
+      change();
+      win.tabs.clearPreviews();
+      return history.search('', 500);
+    }
+    throw Error('Untrusted history page.');
+  };
+  ipcMain.handle(CH.historyRemoveEntry, (event, id: number) => updateHistory(event, () => history.removeEntry(id)));
+  ipcMain.handle(CH.historyRemoveRange, (event, from: number, through: number) =>
+    updateHistory(event, () => history.removeRange(from, through)));
   registerInternalProtocol(session.fromPartition('persist:nabsun'), () => {
     const config = settings.get();
     return {
@@ -402,11 +438,12 @@ async function boot() {
         'New Tab', 'Search the web or enter an address', 'Search', 'Quick links', 'Continue a workspace',
         'Do more with', 'Assistant', 'Offline tools', 'Offline games', 'Pause examples',
         'Page not available', 'This page could not be loaded', 'Try again', 'Go back',
+        'Continue to HTTP site', 'A secure connection is required', 'Nabsun could not open this page safely in HTTPS-only mode.',
         "This site can't be found", 'No internet connection', 'This site refused to connect',
         'This site took too long to respond', 'The connection was reset', 'This connection is not private',
         'This page is redirecting in a loop', 'This site sent no data', 'Loading was stopped',
       ].map(text => [text, interfaceText(config.interfaceLanguage, text)]))),
-      HOME_SEARCH_URL: searchUrlFor(config.searchEngine, ''),
+      HOME_SEARCH_URL: JSON.stringify(searchTemplateFor(config)),
       CHROMIUM: process.versions.chrome,
       ELECTRON: process.versions.electron,
       NODE: process.versions.node,
@@ -539,6 +576,14 @@ async function boot() {
   }
   if (!restored) win.tabs.create(setupPrompt ? SETUP_LANDING_URL : startup.startupBehavior === 'restore' ? startup.homepage : 'nabsun://home');
   else if (setupPrompt) showSetupLanding(win.tabs);
+  openExternalLinks = () => {
+    if (quitting || win.window.isDestroyed() || !pendingExternalLinks.size) return;
+    for (const url of pendingExternalLinks) win.tabs.create(url);
+    pendingExternalLinks.clear();
+    win.window.show();
+    win.window.focus();
+  };
+  openExternalLinks();
 
   // Written on a debounce as tabs change, so a hard kill still leaves a
   // recent snapshot behind.
@@ -568,12 +613,6 @@ async function boot() {
   // not delay the first paint of the browser.
   void reloadIntegrations();
   void extensions.loadAll().then(() => win.send(CH.extChanged, extensions.status()));
-
-  app.on('second-instance', () => {
-    if (win.window.isDestroyed()) return;
-    win.window.show();
-    win.window.focus();
-  });
 
   let copilotShutdown: Promise<void> | undefined;
   let readyToQuit = false;

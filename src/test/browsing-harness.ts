@@ -11,15 +11,17 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { BaseWindow, BrowserWindow, WebContentsView, app, ipcMain, protocol, session } from 'electron';
+import { BaseWindow, BrowserWindow, WebContentsView, app, dialog, ipcMain, protocol, session } from 'electron';
 import { DownloadManager } from '../main/downloads';
-import { parseBookmarkExport } from '../main/bookmarkImport';
+import { exportBookmarkHtml, parseBookmarkExport } from '../main/bookmarkImport';
 import { SavedWorkspaces } from '../main/savedWorkspaces';
 import { ChromeExtensionManager } from '../main/integrations/extensions';
-import { HistoryStore } from '../main/history';
+import { HistoryStore, searchTemplateFor } from '../main/history';
 import { registerInternalProtocol } from '../main/internalPages';
 import { handleCommand, suggestedFileName, type IpcDeps } from '../main/ipc';
 import { PasswordStore } from '../main/passwords';
+import { generatePassword, parsePasswordCsv, passwordCsv, passwordWasExposed, writePasswordCsv } from '../main/passwordTools';
+import { isNabsunProgId } from '../main/windowsBrowserAssociation';
 import { applyPrivateBrowserNetwork, openPrivateWindow } from '../main/privateWindow';
 import { defaultNetwork } from '../main/browserNetwork';
 import { MIGRATION_MARKER, migrateProfile, rewriteInternalUrl } from '../main/rebrand';
@@ -148,6 +150,7 @@ app.whenReady().then(async () => {
   const downloads = new DownloadManager(() => downloadPreferences);
 
   const ses = session.fromPartition('persist:browse-harness');
+  const privacySettings = new SettingsStore();
   // Populated, and hostile. The old fixture was `[]`, which has no quotes to
   // corrupt — so HTML-escaping the JSON inside a <script> block went unnoticed
   // while it broke every real history page.
@@ -167,6 +170,7 @@ app.whenReady().then(async () => {
     () => ({
       HISTORY_JSON: historyFixture,
       TOP_SITES_JSON: JSON.stringify([{ url: origin, title: 'Fixture favourite' }]),
+      HOME_SEARCH_URL: JSON.stringify(searchTemplateFor(privacySettings.get())),
       THEME: 'light',
     }),
     path.join(__dirname, '..', 'pages'),
@@ -174,7 +178,6 @@ app.whenReady().then(async () => {
   downloads.attach(ses);
   // The same policy the real app applies, so this harness tests what ships.
   applyPermissionPolicy(ses);
-  const privacySettings = new SettingsStore();
   applyTrackerBlocking(ses, () => privacySettings.get());
 
   const window = new BaseWindow({ show: false, width: 1200, height: 800 });
@@ -195,7 +198,26 @@ app.whenReady().then(async () => {
       imports.length === 1 && imports[0].title === 'Example & more' && imports[0].url === 'https://example.com/?a=1&b=2');
     check('bookmark import saves once and skips duplicates',
       history.importBookmarks(imports) === 1 && history.importBookmarks(imports) === 0);
+    const escapedBookmark = history.addBookmark('https://export.example/?a=1&b=2', '<script> & "Été"', 'Trips < &');
+    const exported = exportBookmarkHtml([escapedBookmark]);
+    const restoredBookmark = parseBookmarkExport(exported)[0];
+    check('bookmark export escapes markup and round-trips Unicode and URL parameters',
+      !exported.includes('<script>') && restoredBookmark.title === escapedBookmark.title && restoredBookmark.url === escapedBookmark.url);
+    history.removeBookmark(escapedBookmark.id);
     history.removeBookmark(history.bookmarks().find(bookmark => bookmark.folder === 'Imported bookmarks')!.id);
+    const previous = history.search('', 500);
+    const pruneStart = Date.now();
+    history.record('https://prune-entry.example/', 'An entry to remove');
+    const removed = history.search('prune-entry.example')[0];
+    history.removeEntry(removed.id);
+    check('removing an individual entry removes its index and makes the next visit fresh',
+      !history.search('prune-entry.example').length);
+    history.record(removed.url, removed.title);
+    check('recording a removed URL starts with one visit',
+      history.search('prune-entry.example')[0].visitCount === 1);
+    history.removeRange(pruneStart, Date.now());
+    check('history pruning only removes entries last visited in the range',
+      JSON.stringify(history.search('', 500)) === JSON.stringify(previous));
     const protections = privacySettings.get();
     const pausedSite = 'https://paused.example';
     const protectedSite = 'https://protected.example';
@@ -215,20 +237,38 @@ app.whenReady().then(async () => {
     navigation.emit('did-navigate', {}, pausedSite);
     check('a paused site relaxes WebRTC policy after commit', ipPolicy === 'default');
 
-    type WorkerRequest = { resourceType: 'script'; url: string; initiatorOrigin?: string };
-    let blockRequest!: (request: WorkerRequest, respond: (result: { cancel: boolean }) => void) => void;
+    type RequestFixture = { resourceType: 'script' | 'mainFrame'; url: string; initiatorOrigin?: string; method?: string };
+    let blockRequest!: (request: RequestFixture, respond: (result: { cancel?: boolean; redirectURL?: string }) => void) => void;
     const workerSession = {
       webRequest: { onBeforeRequest: (handler: typeof blockRequest) => { blockRequest = handler; } },
     };
-    applyTrackerBlocking(workerSession as unknown as Electron.Session, () => scoped);
+    let httpsOnly = false;
+    applyTrackerBlocking(workerSession as unknown as Electron.Session, () => ({ ...scoped, httpsOnly }));
     const cancelled = (initiatorOrigin?: string) => {
       let cancel = false;
       blockRequest({ resourceType: 'script', url: 'https://doubleclick.net/ads', initiatorOrigin },
-        result => { cancel = result.cancel; });
+        result => { cancel = result.cancel === true; });
       return cancel;
     };
     check('frameless requests honor only an attributed site exception',
       !cancelled(pausedSite) && cancelled(protectedSite) && cancelled());
+    const mainRequest = (method: string) => {
+      let outcome: { cancel?: boolean; redirectURL?: string } = {};
+      blockRequest({ resourceType: 'mainFrame', url: 'http://site.example:8080/path?q=x', method }, value => { outcome = value; });
+      return outcome;
+    };
+    check('HTTP stays available when HTTPS-only is off', !mainRequest('GET').redirectURL);
+    httpsOnly = true;
+    check('HTTPS-only upgrades retrieval and blocks insecure form submission',
+      mainRequest('GET').redirectURL === 'https://site.example:8080/path?q=x' && mainRequest('POST').cancel === true);
+    for (const host of ['localhost', 'api.localhost', '127.8.0.1', '10.0.2.1', '172.31.1.1', '192.168.1.1',
+      '[::1]', '[fc00::2]', '[fd12::3]', '[::ffff:127.0.0.1]']) {
+      let redirect: string | undefined;
+      blockRequest({ resourceType: 'mainFrame', url: `http://${host}:8000/`, method: 'GET' },
+        result => { redirect = result.redirectURL; });
+      check(`HTTPS-only keeps ${host} reachable over HTTP`, redirect === undefined);
+    }
+    httpsOnly = false;
     check('blocking matches exact domains and subdomains, not lookalike domains',
       shouldBlockRequest('https://ads.doubleclick.net./serve', protections) &&
       !shouldBlockRequest('https://notdoubleclick.net/serve', protections) &&
@@ -273,12 +313,79 @@ app.whenReady().then(async () => {
           shown('.didomi-notice') && getComputedStyle(document.body).overflow === 'hidden';
       })()`));
     await ses.setProxy({ mode: 'fixed_servers', proxyRules: origin });
+    const rejectTunnel: Parameters<typeof server.on>[1] = (_request, socket) => {
+      socket.end('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n');
+    };
+    server.on('connect', rejectTunnel);
     try {
       const listedUrl = 'http://insights.hotjar.com/nabsun-top-level-fixture';
       await regularPrivacyTab.wc.loadURL(listedUrl);
       check('direct navigation to a listed host succeeds with blocking enabled',
         regularPrivacyTab.wc.getURL() === listedUrl && regularPrivacyTab.wc.getTitle() === 'Direct navigation fixture');
+      privacySettings.save({ httpsOnly: true });
+      await regularPrivacyTab.wc.loadURL(origin + '/page2');
+      check('HTTPS-only keeps a real local HTTP server reachable', regularPrivacyTab.wc.getTitle() === 'Page Two');
+
+      const fixtureHttp = 'http://plain.example/nabsun-top-level-fixture';
+      const fixtureHttps = 'https://plain.example/nabsun-top-level-fixture';
+      const loadError = async (url: string) => {
+        await regularPrivacyTab.wc.loadURL(url).catch(() => {});
+        await until(() => regularPrivacyTab.wc.getURL().startsWith('nabsun://error/') && !regularPrivacyTab.wc.isLoading());
+        return new URL(regularPrivacyTab.wc.getURL()).searchParams;
+      };
+      const upgraded = await loadError(fixtureHttp);
+      check('a failed upgrade shows the original HTTP address and a continuation', upgraded.get('url') === fixtureHttp &&
+        upgraded.get('code') === 'NABSUN_HTTPS_ONLY' && upgraded.get('allowHttp') === '1', String(upgraded));
+      const direct = await loadError(fixtureHttps);
+      check('a subsequent directly entered HTTPS failure keeps its Chromium error', direct.get('url') === fixtureHttps &&
+        direct.get('code') === 'ERR_TUNNEL_CONNECTION_FAILED' && !direct.get('allowHttp'), String(direct));
+      const submitSearch = async (query: string) => {
+        await regularPrivacyTab.wc.loadURL('nabsun://home');
+        await regularPrivacyTab.wc.executeJavaScript(`document.querySelector('#q').value = ${JSON.stringify(query)};
+          document.querySelector('#search').requestSubmit(); true`).catch(() => {});
+        await until(() => regularPrivacyTab.wc.getURL().startsWith('nabsun://error/') && !regularPrivacyTab.wc.isLoading());
+        return new URL(regularPrivacyTab.wc.getURL()).searchParams.get('url');
+      };
+      privacySettings.save({ searchEngine: 'custom', customSearchUrl: 'https://find.example/?q={query}&filter=%22' });
+      check('New Tab search preserves the custom template and encodes the search term',
+        await submitSearch('red & blue') === 'https://find.example/?q=red%20%26%20blue&filter=%22');
+      privacySettings.save({ searchEngine: 'duckduckgo' });
+      check('New Tab uses DuckDuckGo after the search engine is changed',
+        await submitSearch('red & blue') === 'https://duckduckgo.com/?q=red%20%26%20blue');
+      await loadError(fixtureHttp);
+      const showMessageBox = dialog.showMessageBox;
+      let answer = 0;
+      let prompts = 0;
+      dialog.showMessageBox = async () => {
+        prompts++;
+        return { response: answer, checkboxChecked: false };
+      };
+      try {
+        const continueHttp = (tab: typeof regularPrivacyTab) =>
+          tab.wc.executeJavaScript('window.nabsunHttpsError.continueToHttp()');
+        await continueHttp(regularPrivacyTab);
+        check('declining the native prompt keeps the HTTPS warning open', prompts === 1 &&
+          regularPrivacyTab.wc.getURL().startsWith('nabsun://error/'));
+        answer = 1;
+        await continueHttp(regularPrivacyTab).catch(() => {});
+        check('confirming the native prompt opens the original HTTP site', await until(() =>
+          regularPrivacyTab.wc.getURL() === fixtureHttp && regularPrivacyTab.wc.getTitle() === 'Direct navigation fixture'));
+        const otherTab = tabs.create(fixtureHttp);
+        try {
+          check('an HTTP exception stays in the tab where the user confirmed it',
+            await until(() => otherTab.wc.getURL().includes('code=NABSUN_HTTPS_ONLY')));
+        } finally {
+          tabs.close(otherTab.id);
+        }
+        const otherSite = await loadError(fixtureHttp.replace('plain.example', 'other.example'));
+        check('an HTTP exception does not carry to another site in the same tab',
+          otherSite.get('code') === 'NABSUN_HTTPS_ONLY', String(otherSite));
+      } finally {
+        dialog.showMessageBox = showMessageBox;
+      }
     } finally {
+      privacySettings.save({ httpsOnly: false, searchEngine: 'google', customSearchUrl: '' });
+      server.off('connect', rejectTunnel);
       await ses.setProxy({ mode: 'system' });
       await ses.closeAllConnections();
     }
@@ -304,6 +411,27 @@ app.whenReady().then(async () => {
       await ses.cookies.set({ url: origin, name: 'regular', value: 'yes' });
       const privateTab = privateTabs.active!;
       const privateChrome = privateHost.contentView.children[0] as WebContentsView;
+      privateSettings.save({ httpsOnly: true });
+      server.on('connect', rejectTunnel);
+      await privateSession.setProxy({ mode: 'fixed_servers', proxyRules: origin });
+      try {
+        await privateTab.wc.loadURL('http://private-fixture.example/nabsun-top-level-fixture').catch(() => {});
+        const privateWarning = await until(() =>
+          privateTab.wc.getURL().includes('code=NABSUN_HTTPS_ONLY') && !privateTab.wc.isLoading());
+        const privateControls = await privateTab.wc.executeJavaScript(`({
+          visible: document.querySelector('#continue-http')?.hidden === false,
+          bridge: typeof window.nabsunHttpsError?.continueToHttp,
+          otherControls: Boolean(window.nabsun || window.privateBrowser),
+        })`);
+        check('private HTTPS-only mode shows the same continuation without exposing browser or assistant controls',
+          privateWarning && privateControls.visible && privateControls.bridge === 'function' && !privateControls.otherControls,
+          `${privateTab.wc.getURL()} ${JSON.stringify(privateControls)}`);
+      } finally {
+        privateSettings.save({ httpsOnly: false });
+        server.off('connect', rejectTunnel);
+        await privateSession.setProxy({ mode: 'system' });
+        await privateSession.closeAllConnections();
+      }
       await privateTab.wc.loadURL(privacyUrl);
       check('private tabs hide known notices and limit WebRTC local addresses',
         await privateTab.wc.executeJavaScript(noticeHidden) &&
@@ -319,6 +447,18 @@ app.whenReady().then(async () => {
         await until(() => privateTab.url === privateUrl) && privateSession.storagePath === null);
       check('private pages receive neither regular cookies nor the Assistant preload',
         await privateTab.wc.executeJavaScript("!document.cookie.includes('regular=') && !window.nabsun && !window.privateBrowser"));
+      const privateDownloadsDir = path.join(tmp, 'private-downloads');
+      privateSettings.save({ downloadDirectory: privateDownloadsDir });
+      await privateChrome.webContents.executeJavaScript(`
+        window.privateBrowser.onDownloadCount(count => { if (count) window.sawPrivateDownload = true; });
+        true;
+      `);
+      privateTab.wc.downloadURL(origin + '/file.txt');
+      const privateFile = path.join(privateDownloadsDir, 'notes.txt');
+      check('private download progress is visible without adding the file to the regular Downloads list',
+        await until(() => fs.existsSync(privateFile) && fs.readFileSync(privateFile, 'utf8') === 'hello world') &&
+        await privateChrome.webContents.executeJavaScript('window.sawPrivateDownload === true') &&
+        !downloads.list().some(entry => entry.savePath === privateFile));
       await privateTab.wc.executeJavaScript("document.querySelector('#next').click()");
       check('the private address bar follows links after submitting an address',
         await until(() => privateTab.url === origin + '/page2') &&
@@ -1531,6 +1671,41 @@ app.whenReady().then(async () => {
     /* -------------------------------------------------- saved passwords -- */
 
     const passwords = new PasswordStore();
+    const csvLogins = [{ origin: 'https://csv-login.example', username: 'demo,"é"', password: 'quote,"and\nnewline' }];
+    check('Windows default browser detection matches only the installer ProgId',
+      isNabsunProgId('    ProgId    REG_SZ    nabsun.url\r\n') &&
+      !isNabsunProgId('    ProgId    REG_SZ    Nabsun.Url.other\r\n') &&
+      !isNabsunProgId('    Other    REG_SZ    Nabsun.Url\r\n'));
+    const csvFile = path.join(tmp, 'password-export.csv');
+    await writePasswordCsv(csvFile, 'First export');
+    await writePasswordCsv(csvFile, passwordCsv(csvLogins));
+    check('password export replaces a file and cleans up the temporary copy',
+      fs.readFileSync(csvFile, 'utf8') === passwordCsv(csvLogins) &&
+      !fs.readdirSync(tmp).some(name => name.startsWith('.nabsun-passwords-')) &&
+      (process.platform === 'win32' || (fs.statSync(csvFile).mode & 0o777) === 0o600));
+    check('password CSV round-trips escaped Unicode and multiline passwords',
+      JSON.stringify(parsePasswordCsv(passwordCsv(csvLogins))) === JSON.stringify({ entries: csvLogins, skipped: 0 }));
+    const generated = generatePassword();
+    check('password generator creates a 24-character credential with each character class',
+      generated.length === 24 && /[a-z]/.test(generated) && /[A-Z]/.test(generated) && /\d/.test(generated) && /[^\w]/.test(generated));
+    let sentPrefix = '';
+    const exposed = await passwordWasExposed('password', async (url, options) => {
+      sentPrefix = String(url);
+      const headers = new Headers(options?.headers);
+      return new Response(headers.get('Add-Padding') === 'true' ? '1E4C9B93F3F0682250B6CF8331B7EE68FD8:1' : '', { status: 200 });
+    });
+    check('breach checks use a padded hash-prefix request and match the suffix locally',
+      sentPrefix === 'https://api.pwnedpasswords.com/range/5BAA6' && exposed);
+    if (passwords.encryptionAvailable) {
+      check('CSV password import is encrypted and skips duplicates',
+        passwords.importLogins(csvLogins) === 1 && passwords.importLogins(csvLogins) === 0 &&
+        !fs.readFileSync(path.join(tmp, 'passwords.json'), 'utf8').includes('quote'));
+      const imported = passwords.list().find(login => login.origin === csvLogins[0].origin)!;
+      const edited = passwords.edit({ ...csvLogins[0], username: 'updated', password: '' }, imported.id);
+      check('updating the login name preserves its encrypted password', edited.username === 'updated' &&
+        passwords.reveal(edited.id) === csvLogins[0].password);
+      passwords.remove(edited.id);
+    }
     passwords.clearAll();
 
     check(

@@ -29,6 +29,8 @@ function fixture(t, version = '0.0.0') {
     fs.rmSync(dir, { recursive: true, force: true });
   });
   fs.mkdirSync(path.join(dir, 'release'));
+  fs.mkdirSync(path.join(dir, 'scripts'));
+  fs.copyFileSync(path.join(__dirname, 'write-update-manifests.cjs'), path.join(dir, 'scripts', 'write-update-manifests.cjs'));
   fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ version }));
   return dir;
 }
@@ -111,6 +113,8 @@ test('candidate checksums exclude portable builds even if a stale copy exists', 
   assert.equal(result.status, 0, result.stderr || String(result.error));
   const hashes = fs.readFileSync(path.join(dir, 'release/SHA256SUMS.txt'), 'utf8').trim().split(/\r?\n/);
   assert.equal(hashes.length, 3);
+  assert.equal(fs.existsSync(path.join(dir, 'release/latest.yml')), false);
+  assert.equal(fs.existsSync(path.join(dir, 'release/latest-mac.yml')), false);
   assert.ok(hashes.some(line => line.endsWith('-x64-setup.exe')));
   assert.ok(hashes.some(line => line.endsWith('-arm64.zip')));
   assert.ok(hashes.some(line => line.endsWith('-x64.zip')));
@@ -151,6 +155,18 @@ test('a production release requires the marker created after notarization verifi
   const present = runStep(dir, installers, { PRODUCTION_RELEASE: 'true' });
   assert.equal(present.status, 0, present.stderr || String(present.error));
   assert.match(fs.readFileSync(path.join(dir, 'outputs.txt'), 'utf8'), /mac-signed=true/);
+  for (const [name, assets] of [
+    ['latest.yml', ['Nabsun-0.0.0-x64-setup.exe']],
+    ['latest-mac.yml', ['Nabsun-0.0.0-arm64.zip', 'Nabsun-0.0.0-x64.zip']],
+  ]) {
+    const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'release', name), 'utf8'));
+    assert.equal(manifest.version, '0.0.0');
+    assert.deepEqual(manifest.files.map(file => file.url), assets);
+    for (const asset of manifest.files) {
+      assert.equal(asset.sha512, createHash('sha512').update(asset.url).digest('base64'));
+      assert.equal(asset.size, Buffer.byteLength(asset.url));
+    }
+  }
 });
 
 test('the summary links successful uploads and reports failed uploads honestly', t => {

@@ -104,6 +104,7 @@
                   <button id="bookmarks-btn">Bookmarks</button>
                   <button id="assistant-saved-workspaces">Saved workspaces</button>
                   <button id="scheduled-tasks-btn">Scheduled tasks</button>
+                  <button id="saved-prompts-btn">Saved prompts</button>
                   <button id="passwords-btn">Saved passwords</button>
                   <button id="settings-btn">Settings</button>
                 </div>
@@ -187,9 +188,25 @@
                 <button class="link back-to-chat">← Back</button>
                 <strong>Chats</strong>
               </div>
+              <label class="session-search">Search chat names<input id="session-search" type="search" maxlength="120" autocomplete="off"></label>
               <div id="session-list"></div>
             </section>
 
+            <section id="view-saved-prompts" class="view">
+              <div class="view-head">
+                <button class="link back-to-chat">Back</button>
+                <strong>Saved prompts</strong>
+              </div>
+              <div class="saved-prompts-body">
+                <form id="saved-prompt-form">
+                  <label>Name<input name="name" maxlength="80" required></label>
+                  <label>Prompt<textarea name="text" rows="4" maxlength="4000" required></textarea></label>
+                  <button type="submit" class="primary">Save prompt</button>
+                </form>
+                <p id="saved-prompt-status" role="status"></p>
+                <div id="saved-prompt-list"></div>
+              </div>
+            </section>
             <section id="view-downloads" class="view">
               <div class="view-head">
                 <button class="link back-to-chat">← Back</button>
@@ -251,7 +268,8 @@
                     <label>What should Nabsun do?<textarea name="prompt" maxlength="4000" rows="3" placeholder="Check the price and tell me if it’s under $100." required></textarea></label>
                     <label>Notify me when (optional)<input name="notifyWhen" maxlength="500" placeholder="Rain is expected today"></label>
                     <p class="muted">Leave blank to get a notification for every result.</p>
-                    <label>Repeat<select name="cadence"><option value="once">Once</option><option value="hourly">Every hour</option><option value="daily">Every day</option></select></label>
+                    <label>Repeat<select name="cadence"><option value="once">Once</option><option value="hourly">Every hour</option><option value="daily">Every day</option><option value="weekly">Every week</option><option value="weekdays">Weekdays</option></select></label>
+                    <label><input name="desktopNotification" type="checkbox"> Show a desktop notification</label>
                     <label>First run (local time)<input name="firstAt" type="datetime-local" required></label>
                     <div class="saved-workspace-actions">
                       <button type="submit" class="primary">Save schedule</button>

@@ -17,10 +17,15 @@ function windowsSigningConfig(env = process.env) {
   if (![account, profile].every(value => /^[a-zA-Z0-9-]+$/.test(value))) {
     throw new Error('Signing account/profile must contain only letters, digits and hyphens');
   }
+  const publish = env.NABSUN_PRODUCTION_UPDATE_FEED === 'true'
+    ? { provider: 'github', owner: 'naveenalavilli', repo: 'nabsun' } : null;
   return {
     extends: './electron-builder.ci.yml',
     forceCodeSigning: true,
+    publish: null,
+    nsis: { publish },
     win: {
+      publish,
       signExecutable: true,
       signAndEditExecutable: true,
       signExts: ['.dll'],

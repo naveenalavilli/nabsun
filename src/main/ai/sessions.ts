@@ -245,9 +245,12 @@ export class SessionStore {
   }
 
   rename(id: string, title: string) {
+    if (typeof title !== 'string' || !title.trim() || title.trim().length > 120) {
+      throw Error('Enter a chat name of up to 120 characters.');
+    }
     const s = this.load(id);
     if (!s) return;
-    s.title = title.slice(0, 120);
+    s.title = title.trim();
     this.save(s);
   }
 }

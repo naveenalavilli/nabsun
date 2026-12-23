@@ -1,11 +1,16 @@
 import type { Session } from 'electron';
 import { privacyPaused, shouldBlockRequest } from './blockedHosts';
+import { requireHttps } from './httpsNavigation';
 import type { Settings } from '../shared/types';
 
 export function applyTrackerBlocking(ses: Session, getSettings: () => Settings): void {
   ses.webRequest.onBeforeRequest((details, callback) => {
-    if (details.resourceType === 'mainFrame') { callback({ cancel: false }); return; }
     const settings = getSettings();
+    if (details.resourceType === 'mainFrame') {
+      const url = URL.parse(details.url);
+      callback(settings.httpsOnly && url ? requireHttps(details.webContents, details.id, url, details.method) : {});
+      return;
+    }
     let site = '';
     try { site = details.frame?.top?.url ?? ''; } catch { /* The frame has closed. */ }
     // Workers can have an origin without a frame. Use Chromium's initiator

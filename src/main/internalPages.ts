@@ -145,7 +145,11 @@ export function registerInternalProtocol(
       html = html.replace('</head>', `<style>${fs.readFileSync(themesFile, 'utf8')}</style></head>`);
     }
     if (html.includes('{{')) {
-      const values: Record<string, string> = { INTERFACE_LANGUAGE: 'en', PAGE_MESSAGES: '{}', ...tokens(), BRAND_MARK: brandMark };
+      const values: Record<string, string> = {
+        INTERFACE_LANGUAGE: 'en', PAGE_MESSAGES: '{}',
+        HOME_SEARCH_URL: JSON.stringify('https://www.google.com/search?q={query}'),
+        ...tokens(), BRAND_MARK: brandMark,
+      };
       // Escaping depends on where the placeholder sits. A token in markup needs
       // HTML escaping; the same escaping inside a <script> block corrupts it.
       const inScript = scriptRanges(html);

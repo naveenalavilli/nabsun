@@ -75,6 +75,7 @@ win:
   artifactName: Nabsun-${version}-${arch}-setup.${ext}
 
 nsis:
+  include: build/default-browser.nsh
   license: build/installer-notice.txt
   oneClick: false
   perMachine: false
@@ -104,6 +105,10 @@ mac:
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
   extendInfo:
+    CFBundleURLTypes:
+      - CFBundleURLName: com.nabsun.app.web
+        CFBundleTypeRole: Viewer
+        CFBundleURLSchemes: [http, https]
     NSCameraUsageDescription: Nabsun lets websites use your camera only after you allow access.
     NSMicrophoneUsageDescription: Nabsun lets websites use your microphone only after you allow access.
   gatekeeperAssess: false

@@ -438,6 +438,8 @@ async function main() {
     console.log('PASS download toolbar shows live progress, announces a new result, and clears it when Downloads opens');
     await win.assistant.webContents.executeJavaScript('document.querySelector("#workflows-btn").click()');
     await until(()=>win.shell.webContents.executeJavaScript('document.querySelector("#view-workflows").classList.contains("active") && !!document.querySelector("#data-paste")'));
+    assert.equal(await win.shell.webContents.executeJavaScript('document.querySelector("#data-steps").closest("details").open'),
+      false, 'row limits are collapsed on first open');
     const literal='<img src=x onerror="window.__dataXss=true">';
     await win.shell.webContents.executeJavaScript(`document.querySelector('#data-table-text').value=${JSON.stringify('Name\n'+literal)};document.querySelector('#data-paste').dispatchEvent(new Event('submit',{cancelable:true}))`);
     await until(()=>win.shell.webContents.executeJavaScript('document.querySelector("#data-preview").textContent.includes("onerror")'));
@@ -1408,6 +1410,24 @@ async function main() {
     });
     await win.assistant.webContents.executeJavaScript('document.querySelector("#history-btn").click()');
     await until(()=>win.assistant.webContents.executeJavaScript(`!!document.querySelector('[data-session-id="${queuedSessionId}"] .session-open')`));
+    await win.assistant.webContents.executeJavaScript(`(() => {
+      const options = document.querySelector('[data-session-id="${queuedSessionId}"] .session-actions');
+      options.open = true;
+      options.querySelector('.session-rename-input').value = 'Renamed history fixture';
+      options.querySelector('form').requestSubmit();
+    })()`);
+    await until(() => sessions.load(queuedSessionId)?.title === 'Renamed history fixture');
+    await win.assistant.webContents.executeJavaScript(`(() => {
+      const search = document.querySelector('#session-search');
+      search.value = 'Renamed history fixture';
+      search.dispatchEvent(new Event('input'));
+    })()`);
+    await until(() => win.assistant.webContents.executeJavaScript('document.querySelectorAll(".session-item").length === 1'));
+    await win.assistant.webContents.executeJavaScript(`(() => {
+      const search = document.querySelector('#session-search');
+      search.value = '';
+      search.dispatchEvent(new Event('input'));
+    })()`);
     await win.assistant.webContents.executeJavaScript(`document.querySelector('[data-session-id="${queuedSessionId}"] .session-open').click()`);
     await until(()=>win.assistant.webContents.executeJavaScript('document.querySelector("#transcript .notice")?.textContent.includes("pressed Stop")'));
     assert.equal(await win.assistant.webContents.executeJavaScript('document.querySelector("#transcript").textContent.includes("time limit (1 second)")'),true,'deadline explanation survives reopening the conversation');

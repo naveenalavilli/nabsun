@@ -553,10 +553,20 @@ type ViewName =
   | 'bookmarks'
   | 'saved-workspaces'
   | 'scheduled-tasks'
+  | 'saved-prompts'
   | 'passwords';
 
 const selectedSessionIds = new Set<string>();
 let bulkDeleteArmed = false;
+let sessionsRevision = 0;
+const sessionSearch = $<HTMLInputElement>('#session-search');
+let sessionSearchTimer: ReturnType<typeof setTimeout>;
+sessionSearch.addEventListener('input', () => {
+  selectedSessionIds.clear();
+  bulkDeleteArmed = false;
+  clearTimeout(sessionSearchTimer);
+  sessionSearchTimer = setTimeout(() => void renderSessions(true), 120);
+});
 
 function showView(name: ViewName) {
   if (name !== 'history') {
@@ -564,6 +574,7 @@ function showView(name: ViewName) {
     bulkDeleteArmed = false;
   }
   if (!assistantWindow && settings && needsUsageAgreement(settings)) name = 'onboarding';
+  if (assistantWindow && name !== 'passwords') passwordsView.clear();
   if (name === 'settings' || name === 'onboarding') {
     window.nabsun.window.openWorkspace(name);
     return;
@@ -579,8 +590,48 @@ function showView(name: ViewName) {
   if (name === 'bookmarks') void bookmarksView.render();
   if (name === 'saved-workspaces') void savedWorkspacesView.render();
   if (name === 'scheduled-tasks') void scheduledTasksView.render();
+  if (name === 'saved-prompts') void renderSavedPrompts();
   if (name === 'passwords') void passwordsView.render();
   if (name === 'history') void renderSessions();
+}
+
+async function renderSavedPrompts() {
+  const list = $('#saved-prompt-list');
+  const status = $('#saved-prompt-status');
+  try {
+    const prompts = await window.nabsun.savedPrompts.list();
+    list.replaceChildren();
+    if (!prompts.length) list.textContent = 'No saved prompts yet.';
+    for (const prompt of prompts) {
+      const item = document.createElement('article');
+      item.className = 'saved-workspace-card';
+      const name = Object.assign(document.createElement('h3'), { textContent: prompt.name });
+      const preview = Object.assign(document.createElement('p'), { textContent: prompt.text, dir: 'auto' });
+      const use = Object.assign(document.createElement('button'), { type: 'button', className: 'primary', textContent: 'Add to draft' });
+      use.addEventListener('click', () => {
+        const existing = $<HTMLTextAreaElement>('#prompt').value;
+        showView('chat');
+        chat.ask(existing.trim() ? `${existing}\n\n${prompt.text}` : prompt.text);
+      });
+      const remove = Object.assign(document.createElement('button'), { type: 'button', className: 'ghost', textContent: 'Remove' });
+      remove.addEventListener('click', async () => {
+        remove.disabled = true;
+        try {
+          await window.nabsun.savedPrompts.remove(prompt.id);
+          await renderSavedPrompts();
+        } catch {
+          status.textContent = 'Could not remove the prompt. Try again.';
+          remove.disabled = false;
+        }
+      });
+      const actions = Object.assign(document.createElement('div'), { className: 'saved-workspace-actions' });
+      actions.append(use, remove);
+      item.append(name, preview, actions);
+      list.append(item);
+    }
+  } catch {
+    status.textContent = 'Could not load saved prompts.';
+  }
 }
 
 function closeWorkspace() {
@@ -590,9 +641,15 @@ function closeWorkspace() {
   window.nabsun.window.openWorkspace(null);
 }
 
-async function renderSessions() {
-  const list = await window.nabsun.sessions.list();
+async function renderSessions(force = false) {
   const container = $('#session-list');
+  if (!force && container.querySelector('.session-rename-input:focus')) return;
+  const revision = ++sessionsRevision;
+  const query = sessionSearch.value.trim().toLocaleLowerCase();
+  const all = await window.nabsun.sessions.list();
+  if (revision !== sessionsRevision || query !== sessionSearch.value.trim().toLocaleLowerCase()) return;
+  if (!force && container.querySelector('.session-rename-input:focus')) return;
+  const list = query ? all.filter(item => item.title.toLocaleLowerCase().includes(query)) : all;
   container.textContent = '';
   const availableIds = new Set(list.map((item) => item.id));
   let selectionPruned = false;
@@ -609,7 +666,7 @@ async function renderSessions() {
     container.append(
       Object.assign(document.createElement('div'), {
         className: 'muted',
-        textContent: 'No previous chats yet.',
+        textContent: query ? 'No chats match that name.' : 'No previous chats yet.',
       }),
     );
     return;
@@ -738,7 +795,55 @@ async function renderSessions() {
       await chat.open(item.id);
       showView('chat');
     });
-    row.append(select, open, del);
+    const actions = document.createElement('details');
+    actions.className = 'session-actions';
+    const more = document.createElement('summary');
+    more.textContent = 'Chat options';
+    const form = document.createElement('form');
+    const name = document.createElement('input');
+    name.type = 'text';
+    name.required = true;
+    name.maxLength = 120;
+    name.value = item.title;
+    name.className = 'session-rename-input';
+    name.setAttribute('aria-label', 'Chat name');
+    const rename = document.createElement('button');
+    rename.type = 'submit';
+    rename.className = 'ghost';
+    rename.textContent = 'Rename';
+    const saveTranscript = document.createElement('button');
+    saveTranscript.type = 'button';
+    saveTranscript.className = 'ghost';
+    saveTranscript.textContent = 'Export transcript';
+    const status = document.createElement('p');
+    status.className = 'hint';
+    status.setAttribute('role', 'status');
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      rename.disabled = true;
+      try {
+        await window.nabsun.sessions.rename(item.id, name.value);
+        await renderSessions(true);
+      } catch {
+        status.textContent = 'Could not rename the chat. Enter a name and try again.';
+      } finally {
+        rename.disabled = false;
+      }
+    });
+    saveTranscript.addEventListener('click', async () => {
+      saveTranscript.disabled = true;
+      status.textContent = '';
+      try {
+        if (await window.nabsun.sessions.export(item.id)) status.textContent = 'Transcript saved.';
+      } catch {
+        status.textContent = 'Could not save the transcript. Try again.';
+      } finally {
+        saveTranscript.disabled = false;
+      }
+    });
+    form.append(name, rename, saveTranscript, status);
+    actions.append(more, form);
+    row.append(select, open, del, actions);
     items.append(row);
   }
   updateSelection();
@@ -859,6 +964,24 @@ function wireSidebarButtons() {
   $('#saved-workspaces-btn').addEventListener('click', () => showView('saved-workspaces'));
   $('#assistant-saved-workspaces').addEventListener('click', () => showView('saved-workspaces'));
   $('#scheduled-tasks-btn').addEventListener('click', () => showView('scheduled-tasks'));
+  $('#saved-prompts-btn').addEventListener('click', () => showView('saved-prompts'));
+  const promptForm = $<HTMLFormElement>('#saved-prompt-form');
+  promptForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const form = new FormData(promptForm);
+    const button = promptForm.querySelector<HTMLButtonElement>('[type=submit]')!;
+    button.disabled = true;
+    try {
+      await window.nabsun.savedPrompts.save(String(form.get('name') ?? ''), String(form.get('text') ?? ''));
+      promptForm.reset();
+      $('#saved-prompt-status').textContent = 'Prompt saved.';
+      await renderSavedPrompts();
+    } catch {
+      $('#saved-prompt-status').textContent = 'Could not save the prompt. Check its name and text and try again.';
+    } finally {
+      button.disabled = false;
+    }
+  });
   $('#workspace-schedules-btn').addEventListener('click', () => showView('scheduled-tasks'));
   $('#passwords-btn').addEventListener('click', () => showView('passwords'));
   $('#browser-settings-btn').addEventListener('click', () => showView('settings'));

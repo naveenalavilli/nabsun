@@ -131,7 +131,7 @@ export function browserTools(): Tool[] {
       },
       async (input, ctx) => {
         const tab = target(ctx, input);
-        const url = resolveNavigationInput(str(input.url), ctx.settings.get().searchEngine);
+        const url = resolveNavigationInput(str(input.url), ctx.settings.get());
         ctx.status(`Navigating to ${url}`);
         assertLive(ctx, 'this navigation');
         ctx.tabs.navigate(tab.id, url);

@@ -440,6 +440,7 @@ jobs:
       APPLE_API_KEY_ID: ${{ vars.APPLE_API_KEY_ID }}
       APPLE_API_ISSUER: ${{ vars.APPLE_API_ISSUER }}
       NABSUN_MAC_ARCH: ${{ matrix.arch }}
+      NABSUN_PRODUCTION_UPDATE_FEED: ${{ needs.release-status.outputs.production-release }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -566,6 +567,7 @@ jobs:
       id-token: write
     env:
       AZURE_CORE_OUTPUT: none
+      NABSUN_PRODUCTION_UPDATE_FEED: ${{ needs.release-status.outputs.production-release }}
       WINDOWS_SIGNING_ENDPOINT: ${{ vars.WINDOWS_SIGNING_ENDPOINT }}
       WINDOWS_SIGNING_ACCOUNT: ${{ vars.WINDOWS_SIGNING_ACCOUNT }}
       WINDOWS_SIGNING_PROFILE: ${{ vars.WINDOWS_SIGNING_PROFILE }}
@@ -612,6 +614,9 @@ jobs:
       - name: Verify signed Windows installers
         run: |
           node scripts/check-release-payload.mjs --resources release/win-unpacked/resources
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/verify-packaged-update-feed.cjs release/win-unpacked/resources
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ./scripts/verify-windows-signatures.ps1
           'Authenticode signatures, publisher, timestamp and packaged payload verified in CI.' | Set-Content -LiteralPath release/WINDOWS-SIGNING.txt -Encoding ascii
       - name: Upload verified signed Windows installers
@@ -728,6 +733,10 @@ jobs:
           }
           if ($env:PRODUCTION_RELEASE -eq 'true' -and -not $windowsSigned) {
             throw 'Production release is missing the verified Windows signing marker.'
+          }
+          if ($env:PRODUCTION_RELEASE -eq 'true') {
+            node scripts/write-update-manifests.cjs
+            if ($LASTEXITCODE -ne 0) { throw 'Could not build automatic update manifests.' }
           }
           "version=$version" >> $env:GITHUB_OUTPUT
           if ($portable) { "portable=$portable" >> $env:GITHUB_OUTPUT }
@@ -865,6 +874,8 @@ jobs:
             release/Nabsun-${{ steps.installers.outputs.version }}-x64.dmg
             release/Nabsun-${{ steps.installers.outputs.version }}-x64.zip
             release/SHA256SUMS.txt
+            release/latest.yml
+            release/latest-mac.yml
 
       - name: Prepare explicit branch prerelease
         id: branch_release

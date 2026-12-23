@@ -18,6 +18,7 @@ import { SettingsStore } from '../main/store';
 import { lockUiNavigation, uiIpc } from '../main/uiSecurity';
 import { needsSetupConfirmation, SETUP_CONFIRMATION_VERSION } from '../shared/assistantSettings';
 import { SETUP_LANDING_URL, showSetupLanding } from '../main/setupLanding';
+import { validSearchTemplate } from '../shared/searchEngines';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nabsun-review-'));
 app.setPath('userData', tmp);
@@ -51,18 +52,27 @@ async function main() {
     assert.equal(all[0].url, 'https://mail.example/');
   });
   check('search reuse accepts supported results pages', () => {
-    for (const url of ['https://www.google.com/search?q=test', 'https://www.bing.com/search?q=test']) {
+    for (const url of ['https://www.google.com/search?q=test', 'https://www.bing.com/search?q=test', 'https://duckduckgo.com/?q=test']) {
       assert.equal(isSearchResultsUrl(url), true, url);
     }
   });
   check('search reuse preserves unrelated pages and lookalike hosts', () => {
     for (const url of ['https://example.com/editor?topic=search', 'https://www.google.com.evil.test/search?q=x',
-      'https://example.com/google.com/search?q=x', 'https://duckduckgo.com/?q=test',
+      'https://example.com/google.com/search?q=x', 'https://duckduckgo.com/settings',
       'https://www.google.com/search-help?q=x', 'https://www.bing.com/search', 'not a URL']) {
       assert.equal(isSearchResultsUrl(url), false, url);
     }
   });
   const settings = new SettingsStore();
+  check('custom search accepts URL-encoded punctuation and rejects unsafe literal characters', () => {
+    const template = 'https://find.example/search?q={query}&filter=%27%22%5C%3C%3E';
+    assert.equal(validSearchTemplate(template), true);
+    for (const character of ["'", '"', '\\', '<', '>']) {
+      assert.equal(validSearchTemplate(`https://find.example/search?q={query}&filter=${character}`), false);
+    }
+    assert.equal(validSearchTemplate('https://find.example/{query}?a=x'), false);
+    assert.equal(validSearchTemplate('http://find.example/?q={query}'), false);
+  });
   check('new profiles show onboarding', () => assert.equal(settings.get().onboardingCompleted, false));
   check('new profiles do not receive the returning-user confirmation', () => assert.equal(needsSetupConfirmation(settings.get()), false));
   check('new profiles require explicit first-use acknowledgement', () => {
@@ -87,9 +97,9 @@ async function main() {
     assert.equal(needsSetupConfirmation(upgraded.get()), true);
   });
   upgraded.flush();
-  check('retired search preference migrates to Google', () => {
-    assert.equal(upgraded.get().searchEngine, 'google');
-    assert.equal(JSON.parse(fs.readFileSync(settingsFile, 'utf8')).searchEngine, 'google');
+  check('DuckDuckGo selection survives loading an older profile', () => {
+    assert.equal(upgraded.get().searchEngine, 'duckduckgo');
+    assert.equal(JSON.parse(fs.readFileSync(settingsFile, 'utf8')).searchEngine, 'duckduckgo');
   });
   settings.set({ onboardingCompleted: false });
   settings.flush();

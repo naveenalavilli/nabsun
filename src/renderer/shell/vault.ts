@@ -114,7 +114,20 @@ export class BookmarksView {
         this.renderManager();
       }
     });
-    this.body.append(importButton, status);
+    const exportButton = el('button', { className: 'ghost', textContent: 'Export bookmarks', disabled: !this.items.length });
+    exportButton.addEventListener('click', async () => {
+      exportButton.disabled = true;
+      this.importMessage = '';
+      status.textContent = '';
+      try {
+        if (await window.nabsun.data.exportBookmarks()) this.importMessage = 'Bookmarks exported.';
+      } catch {
+        this.importMessage = 'Could not export bookmarks. Try again.';
+      } finally {
+        this.renderManager();
+      }
+    });
+    this.body.append(el('div', { className: 'download-folder-actions' }, [importButton, exportButton]), status);
     if (!this.items.length) {
       this.body.append(
         el('div', { className: 'muted', textContent: 'No bookmarks yet.' }),
@@ -266,7 +279,11 @@ export class PasswordsView {
     this.items = await window.nabsun.passwords.list();
   }
 
-  async render(): Promise<void> {
+  clear(): void {
+    this.body.replaceChildren();
+  }
+
+  async render(message = ''): Promise<void> {
     await this.refresh();
     this.body.textContent = '';
 
@@ -275,7 +292,33 @@ export class PasswordsView {
       textContent:
         'Encrypted with your operating system keychain. Autofill only ever matches the exact origin a password was saved for.',
     });
-    this.body.append(note);
+    const status = el('p', { className: 'hint', role: 'status', textContent: message });
+    const add = el('button', { type: 'button', className: 'primary', textContent: 'Add password' });
+    const importCsv = el('button', { type: 'button', className: 'ghost', textContent: 'Import CSV' });
+    const exportCsv = el('button', { type: 'button', className: 'ghost', textContent: 'Export CSV', disabled: !this.items.length });
+    add.addEventListener('click', () => this.editLogin());
+    importCsv.addEventListener('click', async () => {
+      importCsv.disabled = true;
+      try {
+        const result = await window.nabsun.passwords.importCsv();
+        if (result) await this.render(`Imported ${result.added} passwords. Skipped ${result.skipped} duplicates or invalid rows.`);
+      } catch {
+        status.textContent = 'Could not import passwords. Choose a browser password CSV and try again.';
+      } finally {
+        importCsv.disabled = false;
+      }
+    });
+    exportCsv.addEventListener('click', async () => {
+      exportCsv.disabled = true;
+      try {
+        if (await window.nabsun.passwords.exportCsv()) status.textContent = 'Password CSV exported.';
+      } catch {
+        status.textContent = 'Could not export passwords. Try a new file name and folder.';
+      } finally {
+        exportCsv.disabled = false;
+      }
+    });
+    this.body.append(note, el('div', { className: 'download-folder-actions' }, [add, importCsv, exportCsv]), status);
 
     if (!this.items.length) {
       this.body.append(
@@ -312,6 +355,49 @@ export class PasswordsView {
     const footer = el('div', { className: 'inline' }, [clear]);
     footer.style.marginTop = '14px';
     this.body.append(footer);
+  }
+
+  private editLogin(login?: SavedLogin) {
+    this.body.querySelector('.password-editor')?.remove();
+    const editor = el('form', { className: 'password-editor' });
+    const origin = el('input', { type: 'url', required: true, maxLength: 2048, value: login?.origin ?? '', placeholder: 'https://example.com' });
+    const username = el('input', { type: 'text', maxLength: 1024, value: login?.username ?? '', autocomplete: 'off' });
+    const password = el('input', { type: 'password', required: !login, maxLength: 4096, autocomplete: 'new-password' });
+    const save = el('button', { type: 'submit', className: 'primary', textContent: 'Save password' });
+    const cancel = el('button', { type: 'button', className: 'ghost', textContent: 'Cancel' });
+    const generate = el('button', { type: 'button', className: 'ghost', textContent: 'Generate password' });
+    const status = el('p', { className: 'hint', role: 'status' });
+    generate.addEventListener('click', async () => {
+      try {
+        password.value = await window.nabsun.passwords.generate();
+        status.textContent = 'Password generated. Save it or replace it with your own.';
+      } catch {
+        status.textContent = 'Could not generate a password. Try again.';
+      }
+    });
+    cancel.addEventListener('click', () => { password.value = ''; editor.remove(); });
+    editor.addEventListener('submit', async event => {
+      event.preventDefault();
+      save.disabled = true;
+      try {
+        await window.nabsun.passwords.edit({ origin: origin.value.trim(), username: username.value, password: password.value }, login?.id);
+        password.value = '';
+        await this.render('Password saved.');
+      } catch {
+        status.textContent = 'Could not save the password. Check the address and whether this login already exists.';
+      } finally {
+        save.disabled = false;
+      }
+    });
+    editor.append(
+      el('label', {}, ['Website address', origin]),
+      el('label', {}, ['Username', username]),
+      el('label', {}, [login ? 'New password (leave blank to keep the current one)' : 'Password', password]),
+      el('div', { className: 'download-folder-actions' }, [generate, save, cancel]), status,
+    );
+    this.body.prepend(editor);
+    origin.focus();
+    editor.scrollIntoView({ block: 'nearest' });
   }
 
   private row(login: SavedLogin): HTMLElement {
@@ -354,7 +440,25 @@ export class PasswordsView {
       await this.render();
     });
 
-    acts.append(show, copy, remove);
+    const edit = el('button', { textContent: 'Edit' });
+    edit.addEventListener('click', () => this.editLogin(login));
+    const check = el('button', { textContent: 'Check breach' });
+    const checkStatus = el('span', { className: 'hint', role: 'status' });
+    check.addEventListener('click', async () => {
+      check.disabled = true;
+      checkStatus.textContent = '';
+      try {
+        const exposed = await window.nabsun.passwords.checkBreach(login.id);
+        if (exposed !== null) checkStatus.textContent = exposed
+          ? 'Found in known breaches. Change this password wherever you used it.'
+          : 'No match in the breach database.';
+      } catch {
+        checkStatus.textContent = 'Could not check this password. Try again.';
+      } finally {
+        check.disabled = false;
+      }
+    });
+    acts.append(show, copy, edit, check, remove, checkStatus);
     row.append(text, secret, acts);
     return row;
   }

@@ -57,6 +57,7 @@ const configs = [
   nodeBundle('src/main/index.ts', `${out}/main/index.js`),
   nodeBundle('src/preload/shell.ts', `${out}/preload/shell.js`),
   nodeBundle('src/preload/private.ts', `${out}/preload/private.js`),
+  nodeBundle('src/preload/httpsError.ts', `${out}/preload/httpsError.js`),
   nodeBundle('src/preload/overlay.ts', `${out}/preload/overlay.js`),
   nodeBundle('src/preload/page.ts', `${out}/preload/page.js`),
   nodeBundle('src/test/bench/runner.ts', `${out}/test/bench-runner.js`),

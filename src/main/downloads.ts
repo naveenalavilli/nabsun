@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
-import { app, dialog, session, shell, type DownloadItem, type Session } from 'electron';
+import { app, dialog, session, shell, type DownloadItem, type Event, type Session, type WebContents } from 'electron';
 import type { DownloadEntry, Settings } from '../shared/types';
 import type { UpdateInstaller } from '../shared/updates';
 
@@ -48,7 +48,7 @@ export class DownloadManager extends EventEmitter {
   }
 
   attach(session: Session, installers = false) {
-    session.on('will-download', (_event, item, contents) => {
+    const onDownload = (_event: Event, item: DownloadItem, contents?: WebContents) => {
       const attempt = installers ? this.pendingUpdate : undefined;
       if (installers) {
         const [url, ...redirects] = item.getURLChain();
@@ -134,7 +134,9 @@ export class DownloadManager extends EventEmitter {
         this.emit('change');
       });
       attempt?.finish();
-    });
+    };
+    session.on('will-download', onDownload);
+    return () => session.removeListener('will-download', onDownload);
   }
 
   downloadUpdate(installer: UpdateInstaller): Promise<void> {

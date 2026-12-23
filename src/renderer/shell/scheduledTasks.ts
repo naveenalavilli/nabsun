@@ -4,7 +4,7 @@ const runLabels: Record<ScheduledTaskRun['state'], string> = {
   running: 'Running', finished: 'Finished', failed: 'Could not finish',
   interrupted: 'Stopped or interrupted', missed: 'Missed',
 };
-const cadenceLabels = { once: 'Once', hourly: 'Every hour', daily: 'Every day' };
+const cadenceLabels = { once: 'Once', hourly: 'Every hour', daily: 'Every day', weekly: 'Every week', weekdays: 'Weekdays' };
 const formatter = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 function inputDate(time: number) {
@@ -51,6 +51,7 @@ export class ScheduledTasksView {
         await this.api.save({
           name, prompt, url, firstAt, cadence: this.field('cadence').value as ScheduledTaskInput['cadence'],
           notifyWhen: this.field('notifyWhen').value.trim(),
+          desktopNotification: (this.field('desktopNotification') as HTMLInputElement).checked,
         }, this.editing);
         this.reset();
         this.status.textContent = 'Schedule saved.';
@@ -128,6 +129,7 @@ export class ScheduledTasksView {
         this.field('url').value = task.url;
         this.field('prompt').value = task.prompt;
         this.field('notifyWhen').value = task.notifyWhen ?? '';
+        (this.field('desktopNotification') as HTMLInputElement).checked = task.desktopNotification === true;
         this.field('cadence').value = task.cadence;
         const time = task.nextAt !== null && task.nextAt > Date.now() ? task.nextAt : Date.now() + 5 * 60_000;
         this.field('firstAt').value = inputDate(time);

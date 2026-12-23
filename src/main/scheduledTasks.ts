@@ -6,6 +6,7 @@ const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
 const MAX_FIRST_DELAY = 366 * DAY;
 const GRACE = 5 * 60_000;
+const CADENCES: ReadonlySet<unknown> = new Set(['once', 'hourly', 'daily', 'weekly', 'weekdays']);
 
 export function scheduledResult(text: string, conditional: boolean) {
   const answer = text.trim();
@@ -23,20 +24,22 @@ function website(value: unknown): string | null {
   }
 }
 
-/** Advance a daily schedule by calendar date to preserve local time across DST. */
-function nextTime(task: ScheduledTask, now: number): number | null {
+/** Advance by calendar date to preserve local wall time across DST. */
+function nextTime(task: Pick<ScheduledTask, 'cadence' | 'nextAt' | 'firstAt'>, now: number): number | null {
   if (task.cadence === 'once') return null;
   const due = task.nextAt ?? task.firstAt;
   if (task.cadence === 'hourly') return due + (Math.floor(Math.max(0, now - due) / HOUR) + 1) * HOUR;
   const first = new Date(task.firstAt);
-  const next = new Date(now);
-  next.setHours(first.getHours(), first.getMinutes(), first.getSeconds(), first.getMilliseconds());
-  if (+next <= now) {
-    next.setDate(next.getDate() + 1);
+  const day = new Date(Math.max(now, task.firstAt));
+  day.setHours(12, 0, 0, 0);
+  for (;;) {
+    const weekday = day.getDay();
+    const next = new Date(day);
     next.setHours(first.getHours(), first.getMinutes(), first.getSeconds(), first.getMilliseconds());
+    if (+next > now && (task.cadence !== 'weekly' || weekday === first.getDay()) &&
+        (task.cadence !== 'weekdays' || (weekday > 0 && weekday < 6))) return +next;
+    day.setDate(day.getDate() + 1);
   }
-  // A nonexistent time can roll forward on the DST transition day.
-  return +next;
 }
 
 function validate(input: unknown, now: number): ScheduledTaskInput {
@@ -47,14 +50,14 @@ function validate(input: unknown, now: number): ScheduledTaskInput {
   if (!name || name.length > 80 || !prompt || prompt.length > 4000) throw Error('Enter a name and task.');
   if (!url) throw Error('Enter a website address.');
   const cadence = data?.cadence;
-  if (cadence !== 'once' && cadence !== 'hourly' && cadence !== 'daily') throw Error('Choose how often to run.');
+  if (!cadence || !CADENCES.has(cadence)) throw Error('Choose how often to run.');
   const firstAt = data?.firstAt;
   if (typeof firstAt !== 'number' || !Number.isFinite(firstAt) || firstAt <= now || firstAt > now + MAX_FIRST_DELAY) {
     throw Error('Choose a start time in the next year.');
   }
   const notifyWhen = typeof data?.notifyWhen === 'string' ? data.notifyWhen.trim() : '';
   if (notifyWhen.length > 500) throw Error('Keep the notification condition under 500 characters.');
-  return { name, prompt, url, cadence, firstAt, notifyWhen };
+  return { name, prompt, url, cadence, firstAt, notifyWhen, desktopNotification: data?.desktopNotification === true };
 }
 
 export class ScheduledTasks {
@@ -68,6 +71,7 @@ export class ScheduledTasks {
     run(task: ScheduledTask, signal: AbortSignal, linkChat: (id: string) => void, preview: boolean): Promise<boolean | { text: string; notify: boolean }>;
     canRun(): boolean;
     changed(): void;
+    notify?(result: 'finished' | 'failed'): void;
     now?: () => number;
   }) {}
 
@@ -77,7 +81,7 @@ export class ScheduledTasks {
     const { tasks } = this.store.get();
     return Array.isArray(tasks) ? tasks.filter(task => task && typeof task.id === 'string' &&
       typeof task.name === 'string' && website(task.url) !== null && typeof task.prompt === 'string' &&
-      ['once', 'daily', 'hourly'].includes(task.cadence) && Number.isFinite(task.firstAt) &&
+      CADENCES.has(task.cadence) && Number.isFinite(task.firstAt) &&
       typeof task.enabled === 'boolean' && (task.nextAt === null || Number.isFinite(task.nextAt)) &&
       Array.isArray(task.runs) && task.runs.every(run => run && Number.isFinite(run.at) &&
         ['running', 'finished', 'failed', 'interrupted', 'missed'].includes(run.state))) : [];
@@ -110,14 +114,17 @@ export class ScheduledTasks {
   save(input: unknown, id?: unknown) {
     const value = validate(input, this.now());
     const tasks = this.list();
+    const nextAt = value.cadence === 'weekdays'
+      ? nextTime({ ...value, nextAt: null }, value.firstAt - 1)
+      : value.firstAt;
     if (id === undefined) {
       if (tasks.length >= 50) throw Error('Remove a scheduled task before adding another.');
-      this.commit([{ ...value, id: randomUUID(), enabled: true, nextAt: value.firstAt, runs: [] }, ...tasks]);
+      this.commit([{ ...value, id: randomUUID(), enabled: true, nextAt, runs: [] }, ...tasks]);
       return;
     }
     const prior = this.find(id);
     if (this.active?.id === id || this.pendingResult?.id === id) throw Error('Wait for the current run to finish before editing this task.');
-    this.replace({ ...prior, ...value, enabled: true, nextAt: value.firstAt });
+    this.replace({ ...prior, ...value, enabled: true, nextAt });
   }
 
   setEnabled(id: unknown, enabled: unknown) {
@@ -230,6 +237,11 @@ export class ScheduledTasks {
     const { id, patch } = this.pendingResult;
     this.updateRun(id, patch);
     this.pendingResult = undefined;
+    const task = this.find(id);
+    if (task.desktopNotification && !task.runs[0]?.manual && patch.unread &&
+        (patch.state === 'finished' || patch.state === 'failed')) {
+      this.deps.notify?.(patch.state);
+    }
   }
 
   private find(id: unknown): ScheduledTask {

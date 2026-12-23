@@ -20,3 +20,5 @@ button:disabled { opacity: .45; cursor: default; }
 #address { flex: 1; min-width: 0; padding: 5px 11px; border: 1px solid #ffffff39; border-radius: 12px; background: #1b182b; }
 :focus-visible { outline: 2px solid #d9bee9; outline-offset: -2px; }
 #note { margin: 4px 3px; font-size: 11px; color: #e5d8f2; }
+[data-command="downloads"] { position: relative; }
+#private-download-count { position: absolute; inset-block-start: 0; inset-inline-end: 0; padding: 0 3px; border-radius: 8px; background: #d9bee9; color: #211e32; font-size: 10px; }

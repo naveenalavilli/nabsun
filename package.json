@@ -66,11 +66,13 @@
     "@microsoft/copilot-sdk": "2.0.15",
     "@modelcontextprotocol/sdk": "^1.24.0",
     "@xmldom/xmldom": "0.9.12",
+    "electron-updater": "6.8.11",
     "fflate": "0.8.3",
     "openai": "^6.10.0",
     "parse5": "7.3.0",
     "pdfjs-dist": "6.5.438",
-    "read-excel-file": "9.3.14"
+    "read-excel-file": "9.3.14",
+    "yaml": "2.9.1"
   },
   "devDependencies": {
     "@electron/asar": "3.4.1",
@@ -83,6 +85,9 @@
     "typescript": "^5.9.3"
   },
   "overrides": {
-    "minimatch@>=7 <11.0.1": "11.0.1"
+    "minimatch@>=7 <11.0.1": "11.0.1",
+    "electron-updater": {
+      "semver": "7.8.6"
+    }
   }
 }

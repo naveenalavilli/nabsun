@@ -370,7 +370,7 @@
 
       // The new tab page is a plain document with no bridge to the browser, so
       // search navigates directly rather than going through the omnibox.
-      const searchUrl = '{{HOME_SEARCH_URL}}';
+      const searchUrl = {{HOME_SEARCH_URL}};
       document.getElementById('search').addEventListener('submit', (e) => {
         e.preventDefault();
         const q = document.getElementById('q').value.trim();
@@ -382,7 +382,8 @@
         const looksLikeUrl = /^[\w-]+(\.[\w-]+)+(:\d+)?(\/.*)?$/.test(q) && !/\s/.test(q);
         location.href = looksLikeUrl
           ? `https://${q}`
-          : (searchUrl.startsWith('https://') ? searchUrl : 'https://www.google.com/search?q=') + encodeURIComponent(q);
+          : (URL.parse(searchUrl)?.protocol === 'https:' ? searchUrl : 'https://www.google.com/search?q={query}')
+            .replace('{query}', encodeURIComponent(q));
       });
     </script>
   </body>

@@ -54,7 +54,7 @@ export function tabTools(): Tool[] {
       async (input, ctx) => {
         const url = input.url === undefined
           ? undefined
-          : resolveNavigationInput(str(input.url), ctx.settings.get().searchEngine);
+          : resolveNavigationInput(str(input.url), ctx.settings.get());
         // Foreground by default: the user is meant to follow along and take over
         // on the page, which they cannot do if the work happens out of sight.
         const background = bool(input.background, false);
@@ -339,8 +339,8 @@ async function readCapped(
 export function isSearchResultsUrl(raw: string): boolean {
   try {
     const url = new URL(raw);
-    return (['google', 'bing'] as const).some(engine => {
-      const search = new URL(searchUrlFor(engine, ''));
+    return (['google', 'bing', 'duckduckgo'] as const).some(searchEngine => {
+      const search = new URL(searchUrlFor({ searchEngine, customSearchUrl: '' }, ''));
       return url.origin === search.origin && url.pathname === search.pathname && url.searchParams.has('q');
     });
   } catch {
@@ -368,7 +368,7 @@ export function webTools(): Tool[] {
       },
       async (input, ctx) => {
         const query = str(input.query);
-        const url = searchUrlFor(ctx.settings.get().searchEngine, query);
+        const url = searchUrlFor(ctx.settings.get(), query);
         ctx.status(`Searching for “${query}”`);
 
         // Reuse the agent's own tab when it already holds a results page, so a

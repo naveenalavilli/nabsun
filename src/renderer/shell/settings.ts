@@ -1,6 +1,7 @@
 import { isImeKey } from './keyboard';
 import { appendLanguageOptions, languagePicker, t, translateUI } from './i18n';
 import { isAssistantReplyLanguage } from '../../shared/interfaceLanguage';
+import { searchEngines, validSearchTemplate } from '../../shared/searchEngines';
 import type { ProviderId, ProviderStatus, Settings } from '../../shared/types';
 import { isOnDevice } from '../../shared/types';
 import { modelPicker } from './model-picker';
@@ -1076,19 +1077,98 @@ export class SettingsView {
     }
     startup.addEventListener('change', () => void this.patch({ startupBehavior: startup.value as Settings['startupBehavior'] }));
     set.append(field('On startup', startup));
+    const login = el('input', { type: 'checkbox', disabled: true });
+    const loginStatus = el('p', { className: 'hint', role: 'status' });
+    const loginControl = el('div', { hidden: true }, [
+      el('label', { className: 'check' }, [login, el('span', { textContent: 'Open Nabsun when I sign in' })]),
+      loginStatus,
+    ]);
+    void window.nabsun.settings.loginItemStatus().then(enabled => {
+      if (enabled === null) return;
+      login.checked = enabled;
+      login.disabled = false;
+      loginControl.hidden = false;
+    }).catch(() => {});
+    login.addEventListener('change', async () => {
+      const requested = login.checked;
+      login.disabled = true;
+      loginStatus.textContent = '';
+      try {
+        login.checked = await window.nabsun.settings.setLoginItem(requested);
+        if (login.checked !== requested) loginStatus.textContent = 'Check your system startup settings to allow this change.';
+      } catch {
+        login.checked = !requested;
+        loginStatus.textContent = 'Could not change startup at sign-in. Try again.';
+      } finally {
+        login.disabled = false;
+      }
+    });
+    set.append(loginControl);
+    const defaultBrowserStatus = el('p', { className: 'hint', role: 'status' });
+    const makeDefault = el('button', { type: 'button', className: 'ghost', textContent: 'Make Nabsun my default browser' });
+    const browserControl = el('div', { hidden: true }, [makeDefault, defaultBrowserStatus]);
+    const showDefault = (current: boolean) => {
+      makeDefault.disabled = current;
+      defaultBrowserStatus.textContent = current ? 'Nabsun is your default browser.' : '';
+    };
+    const refreshDefault = async () => {
+      const current = await window.nabsun.settings.defaultBrowserStatus().catch(() => null);
+      if (current === null) return;
+      browserControl.hidden = false;
+      showDefault(current);
+    };
+    void refreshDefault();
+    window.addEventListener('focus', () => void refreshDefault(), { signal: this.paintAbort.signal });
+    makeDefault.addEventListener('click', async () => {
+      makeDefault.disabled = true;
+      try {
+        const current = await window.nabsun.settings.setDefaultBrowser();
+        showDefault(current);
+        if (!current) defaultBrowserStatus.textContent = 'Select Nabsun in your system’s default browser settings.';
+      } catch {
+        makeDefault.disabled = false;
+        defaultBrowserStatus.textContent = 'Could not change your default browser. Try again in system settings.';
+      }
+    });
+    set.append(browserControl);
 
     const home = el('input', { type: 'text', value: s.homepage });
     home.addEventListener('change', () => void this.patch({ homepage: home.value.trim() }));
     set.append(field('Homepage', home));
 
     const engine = el('select');
-    for (const [name, label] of [['google', 'Google'], ['bing', 'Bing']] as const) {
+    for (const [name, label] of Object.entries(searchEngines)) {
       engine.append(el('option', { value: name, textContent: label, selected: s.searchEngine === name }));
     }
+    const searchUrl = el('input', { type: 'url', value: s.customSearchUrl, maxLength: 2048, placeholder: 'https://example.com/search?q={query}' });
+    const saveEngine = el('button', { type: 'button', className: 'ghost', textContent: 'Save search engine' });
+    const searchStatus = el('p', { className: 'hint', role: 'status' });
+    const custom = el('div', { hidden: s.searchEngine !== 'custom' }, [field('Custom search URL', searchUrl), saveEngine, searchStatus]);
     engine.addEventListener('change', () => {
-      void this.patch({ searchEngine: engine.value as Settings['searchEngine'] });
+      custom.hidden = engine.value !== 'custom';
+      if (custom.hidden) void this.patch({ searchEngine: engine.value as Settings['searchEngine'] });
+      else searchUrl.focus();
     });
-    set.append(field('Search engine', engine));
+    saveEngine.addEventListener('click', async () => {
+      const template = searchUrl.value.trim();
+      if (!validSearchTemplate(template)) {
+        searchStatus.textContent = 'Enter an HTTPS search URL with {query} in a query parameter.';
+        return;
+      }
+      saveEngine.disabled = true;
+      try {
+        await this.savePatch({ searchEngine: 'custom', customSearchUrl: template });
+        searchStatus.textContent = 'Search engine saved.';
+      } catch {
+        searchStatus.textContent = 'Could not save the search engine. Try again.';
+      } finally {
+        saveEngine.disabled = false;
+      }
+    });
+    set.append(field('Search engine', engine), custom);
+    set.append(checkbox('Use HTTPS-only mode', s.httpsOnly,
+      'Upgrade website addresses to HTTPS. Nabsun warns if it cannot open a secure page.',
+      value => void this.patch({ httpsOnly: value })));
 
     const downloadPath = el('input', { type: 'text', readOnly: true, value: s.downloadDirectory, placeholder: 'System Downloads folder' });
     const chooseFolder = el('button', { type: 'button', className: 'ghost', textContent: 'Choose folder' });

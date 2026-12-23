@@ -48,9 +48,10 @@ export interface ScheduledTaskInput {
   name: string;
   url: string;
   prompt: string;
-  cadence: 'once' | 'hourly' | 'daily';
+  cadence: 'once' | 'hourly' | 'daily' | 'weekly' | 'weekdays';
   firstAt: number;
   notifyWhen?: string;
+  desktopNotification?: boolean;
 }
 
 export interface ScheduledTaskRun {
@@ -67,6 +68,12 @@ export interface ScheduledTask extends ScheduledTaskInput {
   enabled: boolean;
   nextAt: number | null;
   runs: ScheduledTaskRun[];
+}
+
+export interface SavedPrompt {
+  id: string;
+  name: string;
+  text: string;
 }
 
 /* ------------------------------------------------------------------ chat -- */
@@ -292,7 +299,8 @@ export interface Settings {
   };
   homepage: string;
   browserNetwork?:{mode:'system'|'direct'|'pac'|'manual';pacUrl:string;proxy:string;integratedDomains:string};
-  searchEngine: 'google' | 'bing';
+  searchEngine: import('./searchEngines').SearchEngine;
+  customSearchUrl: string;
   startupBehavior: 'restore' | 'new-tab';
   downloadDirectory: string;
   askDownloadLocation: boolean;
@@ -333,6 +341,7 @@ export interface Settings {
    */
   verbose: boolean;
   blockAds: boolean;
+  httpsOnly: boolean;
   trackingProtectionExceptions: string[];
   blockFingerprinting: boolean;
   hideCookieNotices: boolean;
@@ -464,7 +473,7 @@ export interface ClearDataRequest {
 }
 
 export interface OmniboxSuggestion {
-  kind: 'search' | 'history' | 'bookmark' | 'url' | 'command' | 'ask';
+  kind: 'search' | 'history' | 'bookmark' | 'url' | 'command' | 'ask' | 'tab';
   title: string;
   subtitle?: string;
   value: string;

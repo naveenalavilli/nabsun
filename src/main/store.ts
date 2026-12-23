@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isAssistantReplyLanguage, isInterfaceLanguage } from '../shared/interfaceLanguage';
 import type { ProviderId, Settings } from '../shared/types';
+import { isSearchEngine, validSearchTemplate } from '../shared/searchEngines';
 
 /** Minimal JSON store with atomic writes and an in-memory cache. */
 export class JsonStore<T extends object> {
@@ -108,6 +109,7 @@ export const DEFAULT_SETTINGS: Settings = {
   homepage: 'nabsun://home',
   browserNetwork:{mode:'system',pacUrl:'',proxy:'',integratedDomains:''},
   searchEngine: 'google',
+  customSearchUrl: '',
   startupBehavior: 'restore',
   downloadDirectory: '',
   askDownloadLocation: false,
@@ -141,6 +143,7 @@ export const DEFAULT_SETTINGS: Settings = {
   extendedThinking: false,
   verbose: false,
   blockAds: true,
+  httpsOnly: false,
   trackingProtectionExceptions: [],
   blockFingerprinting: true,
   hideCookieNotices: true,
@@ -162,9 +165,6 @@ export class SettingsStore {
     // lets the UI ask once about materially new choices without resetting them.
     try {
       const saved = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'settings.json'), 'utf8'));
-      if (saved.searchEngine !== undefined && saved.searchEngine !== 'google' && saved.searchEngine !== 'bing') {
-        this.store.set({ searchEngine: DEFAULT_SETTINGS.searchEngine });
-      }
       if (saved.onboardingCompleted === undefined) this.store.set({ onboardingCompleted: true });
       // Existing users are not presented as having accepted a new agreement.
       // Only genuinely new profiles require the first-use acknowledgement.
@@ -177,13 +177,16 @@ export class SettingsStore {
     // Merge nested defaults so a settings file written by an older build still
     // gains any newly-introduced keys.
     const s = this.store.get();
+    const customSearchUrl = validSearchTemplate(s.customSearchUrl) ? s.customSearchUrl : '';
     return {
       ...DEFAULT_SETTINGS,
       ...s,
       trackingProtectionExceptions: Array.isArray(s.trackingProtectionExceptions) ? s.trackingProtectionExceptions.filter((site): site is string => typeof site === 'string') : [],
       interfaceLanguage: isInterfaceLanguage(s.interfaceLanguage) ? s.interfaceLanguage : 'en',
       assistantReplyLanguage: isAssistantReplyLanguage(s.assistantReplyLanguage) ? s.assistantReplyLanguage : 'match',
-      searchEngine: s.searchEngine === 'bing' ? 'bing' : DEFAULT_SETTINGS.searchEngine,
+      searchEngine: isSearchEngine(s.searchEngine) && (s.searchEngine !== 'custom' || customSearchUrl)
+        ? s.searchEngine : DEFAULT_SETTINGS.searchEngine,
+      customSearchUrl,
       startupBehavior: s.startupBehavior === 'new-tab' ? 'new-tab' : 'restore',
       downloadDirectory: typeof s.downloadDirectory === 'string' && path.isAbsolute(s.downloadDirectory) ? s.downloadDirectory : '',
       askDownloadLocation: s.askDownloadLocation === true,
