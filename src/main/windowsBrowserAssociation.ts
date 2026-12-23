@@ -1,26 +1,18 @@
 import path from 'node:path';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { app } from 'electron';
 
-const runFile = promisify(execFile);
-const userChoices = 'HKCU\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations';
+type ProtocolHandler = (url: string) => Promise<{ path: string }>;
 
-export function isNabsunProgId(output: string): boolean {
-  return /^\s*ProgId[ \t]+REG_SZ[ \t]+Nabsun\.Url[ \t]*\r?$/im.test(output);
-}
-
-/** Read the effective per-user choice without modifying protected OS settings. */
-export async function isWindowsDefaultBrowser(): Promise<boolean> {
-  const registry = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'reg.exe');
-  const choices = await Promise.all(['http', 'https'].map(async scheme => {
-    try {
-      const { stdout } = await runFile(registry, ['query', `${userChoices}\\${scheme}\\UserChoice`, '/v', 'ProgId'], {
-        encoding: 'utf8', windowsHide: true, timeout: 3000, maxBuffer: 8192,
-      });
-      return isNabsunProgId(stdout);
-    } catch {
-      return false;
-    }
-  }));
-  return choices.every(Boolean);
+/** Compare the executable Windows will actually launch for both web protocols. */
+export async function isWindowsDefaultBrowser(
+  getHandler: ProtocolHandler = url => app.getApplicationInfoForProtocol(url),
+  executable = process.execPath,
+): Promise<boolean> {
+  const expected = path.win32.normalize(executable).toLowerCase();
+  try {
+    const handlers = await Promise.all([getHandler('http://'), getHandler('https://')]);
+    return handlers.every(handler => path.win32.normalize(handler.path).toLowerCase() === expected);
+  } catch {
+    return false;
+  }
 }

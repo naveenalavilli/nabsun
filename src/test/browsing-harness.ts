@@ -21,7 +21,7 @@ import { registerInternalProtocol } from '../main/internalPages';
 import { handleCommand, suggestedFileName, type IpcDeps } from '../main/ipc';
 import { PasswordStore } from '../main/passwords';
 import { generatePassword, parsePasswordCsv, passwordCsv, passwordWasExposed, writePasswordCsv } from '../main/passwordTools';
-import { isNabsunProgId } from '../main/windowsBrowserAssociation';
+import { isWindowsDefaultBrowser } from '../main/windowsBrowserAssociation';
 import { applyPrivateBrowserNetwork, openPrivateWindow } from '../main/privateWindow';
 import { defaultNetwork } from '../main/browserNetwork';
 import { MIGRATION_MARKER, migrateProfile, rewriteInternalUrl } from '../main/rebrand';
@@ -1672,10 +1672,12 @@ app.whenReady().then(async () => {
 
     const passwords = new PasswordStore();
     const csvLogins = [{ origin: 'https://csv-login.example', username: 'demo,"é"', password: 'quote,"and\nnewline' }];
-    check('Windows default browser detection matches only the installer ProgId',
-      isNabsunProgId('    ProgId    REG_SZ    nabsun.url\r\n') &&
-      !isNabsunProgId('    ProgId    REG_SZ    Nabsun.Url.other\r\n') &&
-      !isNabsunProgId('    Other    REG_SZ    Nabsun.Url\r\n'));
+    const windowsExecutable = 'C:\\Apps\\Nabsun\\Nabsun.exe';
+    check('Windows default browser detection requires this executable for both protocols',
+      await isWindowsDefaultBrowser(async () => ({ path: 'c:/apps/nabsun/NABSUN.exe' }), windowsExecutable) &&
+      !await isWindowsDefaultBrowser(async url =>
+        ({ path: url === 'http://' ? windowsExecutable : 'C:\\Other\\Nabsun.exe' }), windowsExecutable) &&
+      !await isWindowsDefaultBrowser(async () => { throw Error('Association unavailable'); }, windowsExecutable));
     const csvFile = path.join(tmp, 'password-export.csv');
     await writePasswordCsv(csvFile, 'First export');
     await writePasswordCsv(csvFile, passwordCsv(csvLogins));

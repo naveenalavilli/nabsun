@@ -425,8 +425,8 @@ From regular browser History, remove individual entries or entries last visited
 within a selected period. The bookmark manager can export an HTML file.
 Assistant history supports search by chat name, renaming, and plain-text export
 of messages.
-Use **Assistant options → Saved prompts** to keep reusable instructions on
-this device and add them to a draft for review before sending.
+Use **Assistant options → Saved prompts** to save or edit reusable instructions
+on this device and add them to a draft for review before sending.
 
 The password manager can add and edit logins, generate passwords, and import or
 export a browser-compatible CSV. An exported CSV contains readable passwords,
