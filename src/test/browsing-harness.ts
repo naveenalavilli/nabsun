@@ -1423,15 +1423,33 @@ app.whenReady().then(async () => {
     tabs.activate(tab.id);
     await tab.wc.loadURL(`${origin}/`);
     const wheelScale = tab.wc.getZoomFactor();
-    window.show();
-    window.focus();
-    tab.wc.focus();
+    const showZoomTarget = async (contents: Electron.WebContents) => {
+      window.show();
+      window.focus();
+      contents.focus();
+      // Chromium can finish loading a hidden tab before it has painted a frame
+      // that its compositor can route native wheel and pinch input to.
+      await Promise.race([
+        contents.executeJavaScript(`new Promise(resolve => {
+          const ready = () => {
+            if (document.visibilityState !== 'visible' || !document.hasFocus()) {
+              setTimeout(ready, 25);
+              return;
+            }
+            requestAnimationFrame(() => requestAnimationFrame(resolve));
+          };
+          ready();
+        })`),
+        delay(5000).then(() => { throw Error('The zoom test page did not become visible and focused'); }),
+      ]);
+    };
+    await showZoomTarget(tab.wc);
     tab.wc.debugger.attach();
     const wheel = (deltaY: number) => Promise.race([
       tab.wc.debugger.sendCommand('Input.dispatchMouseEvent', {
         type: 'mouseWheel', x: 40, y: 50, deltaX: 0, deltaY, modifiers: 2,
       }),
-      delay(2500).then(() => { throw Error('The test page did not acknowledge wheel input'); }),
+      delay(5000).then(() => { throw Error('The test page did not acknowledge wheel input'); }),
     ]);
     try {
       await wheel(-120);
@@ -1483,9 +1501,7 @@ app.whenReady().then(async () => {
     const pinchTab = tabs.create(`${origin}/`);
     try {
       await until(() => pinchTab.wc.getTitle() === 'Home Page' && !pinchTab.wc.isLoading());
-      window.show();
-      window.focus();
-      pinchTab.wc.focus();
+      await showZoomTarget(pinchTab.wc);
       const pinchLayoutScale = pinchTab.wc.getZoomFactor();
       pinchTab.wc.debugger.attach();
       const visualScale = () => pinchTab.wc.executeJavaScript('visualViewport.scale') as Promise<number>;
