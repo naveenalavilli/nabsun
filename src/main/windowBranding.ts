@@ -3,7 +3,9 @@ import { app, nativeImage, type BaseWindow, type NativeImage } from 'electron';
 
 // The installed ID matches the installer shortcuts. Source runs use a
 // separate taskbar group so Windows never picks up their Electron executable.
-export const windowsAppId = app.isPackaged ? 'com.nabsun.app' : 'com.nabsun.app.dev';
+export function windowsAppId(): string {
+  return app.isPackaged ? 'com.nabsun.app' : 'com.nabsun.app.dev';
+}
 let windowIcon: NativeImage | undefined;
 
 export function brandWindow(window: BaseWindow): void {
@@ -15,7 +17,7 @@ export function brandWindow(window: BaseWindow): void {
   // The portable launcher stays on disk after its extracted runtime is removed.
   const launcher = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
   window.setAppDetails({
-    appId: windowsAppId,
+    appId: windowsAppId(),
     appIconPath: launcher,
     relaunchCommand: `"${launcher}"`,
     relaunchDisplayName: app.getName(),
