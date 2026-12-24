@@ -28,6 +28,11 @@ async function main() {
       }, localModel: {
         status: async () => structuredClone(modelStatus),
         onStatus: callback => { modelChanged = callback; return () => {}; },
+        select: async modelId => {
+          modelStatus = {...modelStatus, modelId, displayName:'IBM Granite 4.1 3B', totalBytes:2099501664};
+          modelChanged(structuredClone(modelStatus));
+          return structuredClone(modelStatus);
+        },
         download: async () => { downloadCalls++; modelStatus = {...modelStatus,state:'downloading',source:undefined,downloadedBytes:320000000}; modelChanged(structuredClone(modelStatus)); return structuredClone(modelStatus); },
         cancel: () => { cancelCalls++; },
         remove: async () => modelStatus,
@@ -127,8 +132,14 @@ async function main() {
       modelStatus = { state:'available', downloadedBytes:0, totalBytes:1282439264, displayName:'Qwen3 1.7B' };
       modelChanged(structuredClone(modelStatus)); welcome.render(settings);
       check('slim first run shows both sign-ins and the download size', main.querySelector('[data-model-action=codex-cli]').textContent === 'Sign in with ChatGPT' && main.querySelector('[data-model-action=claude-cli]').textContent === 'Sign in with Claude' && main.querySelector('[data-model-action=download]').textContent === 'Download AI for this computer (1.3 GB)');
+      const modelPicker = main.querySelector('[data-model-picker] select');
+      check('Local AI offers exactly one choice between Qwen and Granite', !modelPicker.multiple && Array.from(modelPicker.options).map(option => option.value).join(',') === 'qwen,granite');
+      modelPicker.value = 'granite';
+      modelPicker.dispatchEvent(new Event('change'));
+      await tick();
+      check('selecting Granite updates the download before it starts', main.querySelector('[data-model-picker] select').value === 'granite' && main.querySelector('[data-model-action=download]').textContent.includes('2.1 GB') && downloadCalls === 0);
       main.querySelector('[data-model-action=download]').click(); await tick();
-      check('local download shows calm progress without completing onboarding', downloadCalls === 1 && main.querySelector('progress').value === 24 && !finished);
+      check('local download shows calm progress without completing onboarding', downloadCalls === 1 && main.querySelector('progress').value === 15 && !finished);
       main.querySelector('[data-model-action=cancel]').click();
       check('model download can be cancelled without changing settings', cancelCalls === 1 && !settings.onboardingCompleted);
       const sentReports = [];

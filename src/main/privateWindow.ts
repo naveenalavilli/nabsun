@@ -15,6 +15,7 @@ import { interfaceText } from '../shared/interfaceMessages';
 import { applyPermissionPolicy, applyTrackerBlocking } from './security';
 import { isPrivateWebUrl, TabManager } from './tabs';
 import { isTrustedUiSender, lockUiNavigation } from './uiSecurity';
+import { brandWindow } from './windowBranding';
 
 const privateSessions = new Map<Session, TabManager>();
 let networkQueue: Promise<unknown> = Promise.resolve();
@@ -81,6 +82,7 @@ async function createPrivateWindow(getSettings: () => Settings, owner: BaseWindo
     title: interfaceText(getSettings().interfaceLanguage, 'Private Browsing · Nabsun'), width: 1060, height: 720, minWidth: 360, minHeight: 360,
     backgroundColor: '#211e32', show: false,
   });
+  brandWindow(window);
   const shellFile = path.join(__dirname, '..', 'renderer', 'private', 'index.html');
   const shell = new WebContentsView({ webPreferences: {
     preload: path.join(__dirname, '..', 'preload', 'private.js'),

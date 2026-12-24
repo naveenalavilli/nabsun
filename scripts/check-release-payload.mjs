@@ -96,6 +96,16 @@ if (resources) {
   }
   const copilotTarget = `${process.platform}-${process.arch}`;
   const archive = path.join(resources, 'app.asar');
+  if (process.platform === 'win32') {
+    try {
+      const windowIcon = asar.extractFile(archive, path.join('dist', 'window-icon.png'));
+      if (!windowIcon.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) {
+        problems.push('invalid packaged Windows window icon');
+      }
+    } catch {
+      problems.push('missing packaged Windows window icon');
+    }
+  }
   const profileWorker = path.join('dist', 'main', 'browser-profile-worker.js');
   try {
     const workerFile = fs.statSync(path.join(resources, 'app.asar.unpacked', profileWorker));

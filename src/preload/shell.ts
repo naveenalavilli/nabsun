@@ -173,7 +173,8 @@ const api: ShellApi = {
   },
   localModel: {
     status: () => ipcRenderer.invoke(CH.localModelStatus),
-    download: () => ipcRenderer.invoke(CH.localModelDownload),
+    select: id => ipcRenderer.invoke(CH.localModelSelect, id),
+    download: id => ipcRenderer.invoke(CH.localModelDownload, id),
     cancel: () => ipcRenderer.send(CH.localModelCancel),
     remove: () => ipcRenderer.invoke(CH.localModelRemove),
     onStatus: callback => on(CH.localModelChanged, callback),

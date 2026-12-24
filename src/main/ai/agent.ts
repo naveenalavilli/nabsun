@@ -10,6 +10,7 @@ import type {
   AgentEvent,
   ChatMessage,
   ContentBlock,
+  ProviderId,
   Settings,
   ToolCallBlock,
   ToolSpec,
@@ -295,6 +296,10 @@ export class Agent {
 
   isRunning(sessionId: string): boolean {
     return this.runs.has(sessionId);
+  }
+
+  isUsingProvider(id: ProviderId): boolean {
+    return Array.from(this.runs.values()).some(run => run.providerId === id);
   }
 
   private recordings=new Map<string,RecordedTask>();

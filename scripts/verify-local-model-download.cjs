@@ -6,6 +6,7 @@ const { Readable } = require('node:stream');
 const { app, session } = require('electron');
 const { build } = require('esbuild');
 const modelPin = require('../src/shared/localModel.json');
+const granitePin = require('../src/shared/graniteModel.json');
 
 async function main() {
   const packaging = fs.readFileSync(path.join(__dirname, '../electron-builder.yml'), 'utf8');
@@ -56,11 +57,49 @@ async function main() {
   assert.equal(restored.status().state, 'ready');
   assert.equal(restored.status().source, 'managed');
   assert.equal(restored.providerModelPath(), restored.modelPath);
+  assert.equal(restored.status().modelId, 'qwen');
+  assert.throws(() => restored.select('granite'), /remove the downloaded model/);
 
   fs.writeFileSync(`${manager.modelPath}.verified.json`, '{}');
   const unverified = new LocalModelDownload(root, session.defaultSession, () => null);
   assert.equal(unverified.status().state, 'available');
   assert.equal(unverified.providerModelPath().endsWith('.not-installed'), true);
+
+  const selectionsRoot = path.join(root, 'selection');
+  const choices = new LocalModelDownload(selectionsRoot, session.defaultSession, () => null);
+  assert.throws(() => choices.select('https://example.com/model'), /available Local AI model/);
+  const granite = choices.select('granite');
+  assert.equal(granite.totalBytes, granitePin.bytes);
+  assert.equal(granite.displayName, granitePin.name);
+  assert.equal(choices.providerModelPath().endsWith(`${granitePin.file}.not-installed`), true);
+  await assert.rejects(() => choices.download('qwen'), /selected Local AI model/);
+  assert.equal(new LocalModelDownload(selectionsRoot, session.defaultSession, () => null).status().modelId, 'granite');
+  fs.writeFileSync(choices.modelPath, '');
+  fs.truncateSync(choices.modelPath, granitePin.bytes);
+  fs.writeFileSync(`${choices.modelPath}.verified.json`, JSON.stringify({
+    file: granitePin.file, bytes: granitePin.bytes, sha256: granitePin.sha256, revision: granitePin.revision,
+  }));
+  const installed = new LocalModelDownload(selectionsRoot, session.defaultSession, () => null);
+  assert.equal(installed.status().source, 'managed');
+  assert.throws(() => installed.select('qwen'), /remove the downloaded model/);
+  const removal = installed.remove();
+  assert.equal(installed.readyModelPath(), '');
+  assert.throws(() => installed.select('qwen'), /current download/);
+  await removal;
+  assert.equal(installed.select('qwen').state, 'available');
+  assert.equal(fs.existsSync(path.join(installed.directory, granitePin.file)), false);
+
+  let downloadedUrl;
+  const selecting = new LocalModelDownload(path.join(root, 'model-in-flight'), session.defaultSession,
+    () => null, 2_000, async (_session, _headers, _signal, _progress, url) => {
+      downloadedUrl = url;
+      return Object.assign(Readable.from([]), { statusCode: 403, headers: {} });
+    });
+  selecting.select('granite');
+  const transfer = selecting.download('granite');
+  assert.throws(() => selecting.select('qwen'), /current download/);
+  assert.equal((await transfer).modelId, 'granite');
+  assert.equal(downloadedUrl, `https://huggingface.co/${granitePin.repo}/resolve/${granitePin.revision}/${granitePin.file}`);
 
   const requests = [];
   const stalledRoot = path.join(root, 'stalled-transfer');

@@ -11,6 +11,12 @@ are marked accordingly, and their behavior may differ from the current product.
 
 ## Unreleased
 
+## 2.0.0-rc.1 - Release candidate
+
+- Choose between Qwen3 1.7B (1.3 GB) and IBM Granite 4.1 3B (2.1 GB) when setting up Local AI or changing it in Assistant choice. Nabsun verifies each download and keeps one installed download at a time.
+- Keep an existing Qwen download when upgrading. Choose Granite for more capable browser actions and allow extra time for the first reply on slower computers.
+- Show the Nabsun icon and name in the Windows taskbar.
+
 ## 1.0.17 - Prepared for release
 
 - Import bookmarks and browsing history directly from Chrome, Edge, or Firefox. Bring supported open tabs into Saved workspaces.

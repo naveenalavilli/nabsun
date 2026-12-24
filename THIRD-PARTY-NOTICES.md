@@ -29,8 +29,8 @@ archive and is retained in `vendor/llama/`.
 - **Base model:** https://huggingface.co/Qwen/Qwen3-1.7B
 - **Licence:** Apache License 2.0
 - **Copyright:** © the Qwen team, Alibaba Cloud
-- **How it is used:** the quantised weights are bundled unmodified as the
-  default local model. They are not fine-tuned, retrained or otherwise altered.
+- **How it is used:** the quantised weights are offered as an optional download
+  and used unmodified. Nabsun's installers exclude the model weights.
 
 Apache 2.0 permits redistribution and modification, including inside a larger
 work under a different licence, on the conditions that the licence text and
@@ -46,6 +46,16 @@ per licence, and some allow redistribution under conditions — but each would
 need reading and a judgement call, and several restrict exactly the case here:
 bundling weights inside a redistributed application. Checking a model card's
 licence before its evaluation numbers saves discovering this later.
+
+---
+
+## IBM Granite 4.1 3B (GGUF, Q4_K_M)
+
+- **Upstream:** https://huggingface.co/ibm-granite/granite-4.1-3b-GGUF
+- **Base model for this quantization:** https://huggingface.co/ibm-granite/granite-4.1-3b
+- **Licence:** Apache License 2.0. The full licence text ships as `vendor/models/LICENSE-Apache-2.0.txt`.
+- **Copyright:** IBM and the Granite contributors
+- **How it is used:** Nabsun offers IBM's published quantised weights as an optional download and uses them unmodified.
 
 ---
 

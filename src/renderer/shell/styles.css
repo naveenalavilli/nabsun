@@ -1135,6 +1135,11 @@ legend { padding: 0 6px; color: var(--text-dim); font-size: 11px; text-transform
 .local-model-settings { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
 .local-model-settings progress { flex:1 1 240px; height:8px; border:0; border-radius:999px; accent-color:var(--accent); }
 .local-model-settings .hint { flex:1 1 160px; }
+.local-model-picker { display:grid; gap:6px; margin-block:8px; }
+.local-model-picker p { margin:0; }
+.local-model-choice-error:empty { display:none; }
+.local-model-choice-error { color:var(--danger); }
+.local-model-offer .local-model-picker select { width:fit-content; max-width:100%; min-height:42px; padding:8px 12px; color:var(--text); background:var(--bg); border:1px solid var(--border); border-radius:9px; }
 .setup-banner { display:inline-block; width:auto; text-align:left; margin-bottom:24px; padding:11px 16px; border:1px solid var(--accent); border-radius:9px; background:var(--accent); color:var(--on-accent); white-space:normal; font-weight:700; }
 #workspace .welcome { width:100%; max-width:1060px; margin:0 auto; padding:32px 48px 48px; }
 #workspace .welcome h1 { font-size:clamp(30px,4vw,46px); }

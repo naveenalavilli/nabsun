@@ -11,7 +11,8 @@ import { appearanceSelector } from './appearance';
 import { updatesSection } from './updates';
 import { AssistantsView } from './extensions';
 import { APPROVAL_MODES, ASSISTANT_ACCOUNT_NAMES, approvalMode, approvalSettings, assistantSelection, type AssistantApprovalMode } from '../../shared/assistantSettings';
-import type { LocalModelStatus } from '../../shared/localModel';
+import { LOCAL_MODEL, localModelSize, type LocalModelStatus } from '../../shared/localModel';
+import { localModelPicker } from './localModelPicker';
 import { ActivityView } from './activity';
 import { version as appVersion } from '../../../package.json';
 
@@ -650,6 +651,7 @@ export class SettingsView {
     // Local AI needs no key and no model list; its optional weights can be
     // missing, while the advanced controls still affect RAM and startup.
     if (current?.kind === 'local') {
+      const picker = localModelPicker(status => this.updateLocalModelStatus(status));
       const dot = el('span');
       const label = el('span');
       const detail = el('span', { className: 'muted' });
@@ -667,15 +669,17 @@ export class SettingsView {
       download.addEventListener('click', () => {
         download.disabled = true;
         const revision = this.localModelRevision;
-        void window.nabsun.localModel.download().then(status => {
+        void window.nabsun.localModel.download(this.localModelStatus?.modelId).then(status => {
           if (revision === this.localModelRevision) this.updateLocalModelStatus(status);
           download.disabled = false;
         }).catch(() => { download.disabled = false; });
       });
-      const remove = el('button', { className: 'ghost', textContent: 'Remove downloaded model' });
+      const remove = el('button', { className: 'ghost', textContent: t('Remove downloaded model') });
+      let confirmRemove = false;
       remove.addEventListener('click', () => {
-        if (remove.textContent === 'Remove downloaded model') {
-          remove.textContent = 'Remove 1.3 GB model?';
+        if (!confirmRemove) {
+          confirmRemove = true;
+          remove.textContent = t('Confirm model removal');
           return;
         }
         remove.disabled = true;
@@ -689,13 +693,14 @@ export class SettingsView {
       let visibleControl: HTMLElement | undefined;
       this.updateLocalModelControls = () => {
         const modelStatus = this.localModelStatus;
+        picker.update(modelStatus);
         const downloading = modelStatus?.state === 'downloading' || modelStatus?.state === 'verifying';
         const ready = modelStatus ? modelStatus.state === 'ready' : current.hasCredentials;
         dot.className = `dot ${ready ? 'on' : modelStatus?.state === 'failed' ? 'off' : ''}`;
         label.textContent = ready ? 'Ready' : modelStatus?.state === 'downloading' ? 'Downloading'
           : modelStatus?.state === 'verifying' ? 'Verifying' : 'Ready to download';
         detail.textContent = ready
-          ? modelStatus?.source === 'custom' ? 'Using your model file' : modelStatus?.source === 'bundled' ? 'Using the model included by an earlier build' : 'Downloaded local model'
+          ? modelStatus?.source === 'custom' ? 'Using your model file' : modelStatus?.displayName ?? 'Downloaded local model'
           : modelStatus?.error ?? '';
         statusHint.textContent = ready
           ? 'Answers are generated on your computer. Your questions and included page text are not sent to an online AI service. Browsing websites still uses the internet.'
@@ -714,7 +719,9 @@ export class SettingsView {
             : `${percent}% of ${(modelStatus.totalBytes / 1_000_000_000).toFixed(1)} GB`;
           if (progressText.textContent !== text) progressText.textContent = text;
         } else if (!ready) {
-          download.textContent = modelStatus?.downloadedBytes ? 'Resume local AI download' : 'Download local AI (1.3 GB)';
+          download.textContent = modelStatus?.downloadedBytes ? t('Resume local AI download')
+            : t('Download AI for this computer ({size})').replace('{size}', localModelSize(modelStatus?.totalBytes ?? LOCAL_MODEL.bytes));
+          download.disabled = modelStatus?.selectionLocked === true;
         }
       };
       this.updateLocalModelControls();
@@ -751,6 +758,7 @@ export class SettingsView {
 
       set.append(
         statusField,
+        field('Local AI model', picker.root),
         field('AI download', modelControl, 'Local AI is best for short, simple tasks and may respond slowly on computers with less memory or a slower processor.'),
         field(
           'When to switch',

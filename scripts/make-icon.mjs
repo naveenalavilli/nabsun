@@ -1,5 +1,5 @@
 /**
- * Generates build/icon.png — a 1024x1024 app icon.
+ * Generates the 1024x1024 app icon used for packaging and native windows.
  *
  * Written by hand rather than pulled from a design tool so the repo has no
  * external design-tool dependency. electron-builder
@@ -124,8 +124,13 @@ const png = Buffer.concat([
   chunk('IEND', Buffer.alloc(0)),
 ]);
 
-const outDir = path.join(root, 'build');
-fs.mkdirSync(outDir, { recursive: true });
-const outFile = path.join(outDir, 'icon.png');
-fs.writeFileSync(outFile, png);
-console.log(`[icon] wrote ${outFile} (${SIZE}x${SIZE}, ${png.length} bytes)`);
+export function writeAppIcon(file) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, png);
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const file = path.join(root, 'build', 'icon.png');
+  writeAppIcon(file);
+  console.log(`[icon] wrote ${file} (${SIZE}x${SIZE}, ${png.length} bytes)`);
+}

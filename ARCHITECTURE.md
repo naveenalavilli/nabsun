@@ -180,10 +180,12 @@ Adapters support Anthropic, OpenAI, Ollama, optional local AI, and delegated
 Codex, Claude Code, and GitHub Copilot.
 
 The local adapter starts the included `llama-server` lazily, reuses it across
-turns, and stops it on shutdown. It serves a verified, app-managed Qwen3 1.7B
-GGUF model over authenticated loopback. A first-run manager downloads, resumes,
-verifies, and removes those optional weights. Legacy bundled and custom model
-paths retain priority for compatibility; model and engine paths remain configurable.
+turns, and stops it on shutdown. It serves the selected Qwen3 1.7B or IBM Granite 4.1 3B
+GGUF over authenticated loopback. The download manager persists a single selection,
+resumes and verifies downloads against the selected model pin, and requires removal
+of an installed managed model before switching. Existing Qwen files and receipts
+keep their names. Bundled files match the selected model, and a custom model path
+overrides the selection. Model and engine paths remain configurable.
 
 Codex and Claude Code delegate their internal loop and expose Nabsun through MCP.
 Prompts travel over stdin. Launcher resolution supports native binaries, npm

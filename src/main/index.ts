@@ -50,6 +50,8 @@ import {applyBrowserNetwork,defaultNetwork} from './browserNetwork';
 import { DEFAULT_SETTINGS, SecretStore, SettingsStore } from './store';
 import { SoulStore, soulPath } from './soul';
 import { LocalModelDownload } from './localModelDownload';
+import { LOCAL_MODELS } from '../shared/localModel';
+import { windowsAppId } from './windowBranding';
 
 // A terminal or launcher can close its output pipes while the browser is open.
 // Losing console output should not interrupt the browser with an error dialog.
@@ -91,7 +93,7 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 app.setName('Nabsun');
-if (process.platform === 'win32') app.setAppUserModelId('com.nabsun.app');
+if (process.platform === 'win32') app.setAppUserModelId(windowsAppId);
 app.userAgentFallback = app.userAgentFallback.replace(/\s+(?:Nabsun|Electron)\/[^\s]+/gi, '');
 
 let appWindow: AppWindow | null = null;
@@ -236,20 +238,23 @@ async function boot() {
   const localModelDownload = new LocalModelDownload(
     userDataPath,
     session.fromPartition('persist:nabsun'),
-    () => {
+    id => {
       const custom = settings.get().localModel.modelPath.trim();
-      if (custom && regularFile(custom)) return { path: custom, source: 'custom' };
-      if (regularFile(bundled.modelPath)) return { path: bundled.modelPath, source: 'bundled' };
+      if (custom) return { path: custom, source: 'custom' };
+      const included = path.join(path.dirname(bundled.modelPath), LOCAL_MODELS[id].file);
+      if (regularFile(included)) return { path: included, source: 'bundled' };
       return null;
     },
   );
 
   const localPaths = () => {
     const configured = settings.get().localModel;
+    const selected = localModelDownload.modelPath;
+    const included = path.join(path.dirname(bundled.modelPath), path.basename(selected));
     return {
       serverPath: configured.serverPath.trim() || bundled.serverPath,
       modelPath: configured.modelPath.trim() ||
-        (regularFile(bundled.modelPath) ? bundled.modelPath : localModelDownload.providerModelPath()),
+        (regularFile(included) ? included : localModelDownload.providerModelPath()),
       visionProjectorPath: configured.modelPath.trim() ? configured.visionProjectorPath?.trim() || undefined : undefined,
     };
   };

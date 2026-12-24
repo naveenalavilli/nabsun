@@ -6,7 +6,7 @@ import path from 'node:path';
 import { type Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { net, type IncomingMessage, type Session } from 'electron';
-import { LOCAL_MODEL, type LocalModelSource, type LocalModelStatus } from '../shared/localModel';
+import { DEFAULT_LOCAL_MODEL_ID, LOCAL_MODELS, isLocalModelId, type LocalModelId, type LocalModelSource, type LocalModelStatus } from '../shared/localModel';
 
 type ExistingModel = { path: string; source: Exclude<LocalModelSource, 'managed'> } | null;
 
@@ -16,13 +16,6 @@ interface Receipt {
   sha256: string;
   revision: string;
 }
-
-const receiptForModel: Receipt = {
-  file: LOCAL_MODEL.file,
-  bytes: LOCAL_MODEL.bytes,
-  sha256: LOCAL_MODEL.sha256,
-  revision: LOCAL_MODEL.revision,
-};
 
 function isRegularFile(file: string): boolean {
   try { return fs.statSync(file).isFile(); } catch { return false; }
@@ -42,11 +35,11 @@ export function safeDownloadHost(raw: string): boolean {
 // Electron fetch rejects manual redirects before exposing the response. The
 // native request exposes each destination before following it.
 function requestModel(browserSession: Session, headers: Record<string, string>,
-  signal: AbortSignal, progress: () => void): Promise<IncomingMessage & Readable> {
+  signal: AbortSignal, progress: () => void, url: string): Promise<IncomingMessage & Readable> {
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();
     const request = net.request({
-      url: LOCAL_MODEL.url, session: browserSession, redirect: 'manual',
+      url, session: browserSession, redirect: 'manual',
       credentials: 'omit', bypassCustomProtocolHandlers: true, headers,
     });
     let redirects = 0;
@@ -81,10 +74,14 @@ function requestModel(browserSession: Session, headers: Record<string, string>,
  */
 export class LocalModelDownload extends EventEmitter {
   readonly directory: string;
-  readonly modelPath: string;
-  readonly partialPath: string;
-  private readonly receiptPath: string;
+  private readonly choicePath: string;
+  private modelId = DEFAULT_LOCAL_MODEL_ID;
+  private get model() { return LOCAL_MODELS[this.modelId]; }
+  get modelPath() { return path.join(this.directory, this.model.file); }
+  get partialPath() { return `${this.modelPath}.partial`; }
+  private get receiptPath() { return `${this.modelPath}.verified.json`; }
   private managedReady = false;
+  private removing = false;
   private active: Promise<LocalModelStatus> | null = null;
   private controller: AbortController | null = null;
   private phase: LocalModelStatus['state'] | null = null;
@@ -95,22 +92,46 @@ export class LocalModelDownload extends EventEmitter {
   constructor(
     userDataPath: string,
     private readonly browserSession: Session,
-    private readonly existingModel: () => ExistingModel,
+    private readonly existingModel: (id: LocalModelId) => ExistingModel,
     private readonly idleTimeoutMs = 60_000,
     private readonly fetchModel = requestModel,
   ) {
     super();
     this.directory = path.join(userDataPath, 'models');
-    this.modelPath = path.join(this.directory, LOCAL_MODEL.file);
-    this.partialPath = `${this.modelPath}.partial`;
-    this.receiptPath = `${this.modelPath}.verified.json`;
+    this.choicePath = path.join(this.directory, 'selected-model.json');
     fs.mkdirSync(this.directory, { recursive: true, mode: 0o700 });
+    try {
+      const saved: unknown = JSON.parse(fs.readFileSync(this.choicePath, 'utf8'));
+      if (isLocalModelId(saved)) this.modelId = saved;
+    } catch { /* Profiles from before model selection default to Qwen. */ }
+    if (!this.hasVerifiedManagedModel(this.modelId)) {
+      const installed = (Object.keys(LOCAL_MODELS) as LocalModelId[]).find(id => this.hasVerifiedManagedModel(id));
+      if (installed) this.modelId = installed;
+    }
     this.managedReady = this.hasVerifiedManagedModel();
+  }
+
+  select(id: unknown): LocalModelStatus {
+    if (!isLocalModelId(id)) throw new Error('Choose an available Local AI model.');
+    if (id === this.modelId) return this.status();
+    if (this.active || this.removing || this.readyModelPath() || this.existingModel(this.modelId)?.source === 'custom') {
+      throw new Error('Finish the current download, or remove the downloaded model before switching.');
+    }
+    const pending = `${this.choicePath}.tmp`;
+    fs.writeFileSync(pending, JSON.stringify(id), { mode: 0o600 });
+    fs.renameSync(pending, this.choicePath);
+    this.modelId = id;
+    this.managedReady = this.hasVerifiedManagedModel();
+    this.lastError = '';
+    this.failure = undefined;
+    this.phase = null;
+    this.changed();
+    return this.status();
   }
 
   /** Synchronous because provider path resolution occurs for every local turn. */
   readyModelPath(): string {
-    return this.managedReady && isRegularFile(this.modelPath) ? this.modelPath : '';
+    return this.managedReady && !this.removing && isRegularFile(this.modelPath) ? this.modelPath : '';
   }
 
   /** Never expose an unverified crash remnant to llama.cpp. */
@@ -119,16 +140,20 @@ export class LocalModelDownload extends EventEmitter {
   }
 
   status(): LocalModelStatus {
-    const existing = this.existingModel();
-    if (existing && isRegularFile(existing.path)) return this.makeStatus('ready', LOCAL_MODEL.bytes, existing.source);
-    if (this.managedReady && isRegularFile(this.modelPath)) return this.makeStatus('ready', LOCAL_MODEL.bytes, 'managed');
-    const downloaded = Math.min(this.partialBytes(), LOCAL_MODEL.bytes);
-    const result = this.makeStatus(this.phase ?? (this.lastError ? 'failed' : 'available'), downloaded, undefined, this.lastError || undefined);
+    const existing = this.existingModel(this.modelId);
+    if (existing && isRegularFile(existing.path)) return this.makeStatus('ready', this.model.bytes, existing.source);
+    if (this.readyModelPath()) return this.makeStatus('ready', this.model.bytes, 'managed');
+    const downloaded = Math.min(this.partialBytes(), this.model.bytes);
+    const result = this.makeStatus(this.phase ?? (this.lastError ? 'failed' : 'available'), downloaded,
+      existing?.source === 'custom' ? 'custom' : undefined, this.lastError || undefined);
     if (result.state === 'failed') result.failure = this.failure;
     return result;
   }
 
-  download(): Promise<LocalModelStatus> {
+  download(id: LocalModelId | undefined = this.modelId): Promise<LocalModelStatus> {
+    if (id !== this.modelId || this.removing || this.existingModel(this.modelId)?.source === 'custom') {
+      return Promise.reject(new Error('Check the selected Local AI model and try again.'));
+    }
     const status = this.status();
     if (status.state === 'ready') return Promise.resolve(status);
     if (this.active) return this.active;
@@ -159,18 +184,21 @@ export class LocalModelDownload extends EventEmitter {
   }
 
   async remove(): Promise<LocalModelStatus> {
-    if (this.active) throw new Error('Cancel the model download before removing it.');
-    const external = this.existingModel();
+    if (this.active || this.removing) throw new Error('Cancel the model download before removing it.');
+    const external = this.existingModel(this.modelId);
     if (external) throw new Error('A bundled or custom model is active. Change its path instead.');
-    await Promise.all([
-      fs.promises.rm(this.modelPath, { force: true }),
-      fs.promises.rm(this.partialPath, { force: true }),
-      fs.promises.rm(this.receiptPath, { force: true }),
-    ]);
-    this.managedReady = false;
-    this.phase = null;
-    this.lastError = '';
-    this.changed();
+    this.removing = true;
+    try {
+      await fs.promises.rm(this.modelPath, { force: true });
+      await fs.promises.rm(this.partialPath, { force: true });
+      await fs.promises.rm(this.receiptPath, { force: true });
+      this.phase = null;
+      this.lastError = '';
+    } finally {
+      this.removing = false;
+      this.managedReady = this.hasVerifiedManagedModel();
+      this.changed();
+    }
     return this.status();
   }
 
@@ -180,7 +208,9 @@ export class LocalModelDownload extends EventEmitter {
     source?: LocalModelSource,
     error?: string,
   ): LocalModelStatus {
-    return { state, source, downloadedBytes, totalBytes: LOCAL_MODEL.bytes, displayName: LOCAL_MODEL.name, error };
+    return { state, source, downloadedBytes, totalBytes: this.model.bytes, displayName: this.model.name, error,
+      modelId: this.modelId, selectionLocked: this.removing || state === 'downloading' || state === 'verifying' ||
+        Boolean(this.readyModelPath()) || this.existingModel(this.modelId)?.source === 'custom' };
   }
 
   private changed(force = true): void {
@@ -197,12 +227,18 @@ export class LocalModelDownload extends EventEmitter {
     } catch { return 0; }
   }
 
-  private hasVerifiedManagedModel(): boolean {
+  private receipt(id = this.modelId): Receipt {
+    const { file, bytes, sha256, revision } = LOCAL_MODELS[id];
+    return { file, bytes, sha256, revision };
+  }
+
+  private hasVerifiedManagedModel(id = this.modelId): boolean {
     try {
-      const file = fs.lstatSync(this.modelPath);
-      const receipt = JSON.parse(fs.readFileSync(this.receiptPath, 'utf8')) as Receipt;
-      return file.isFile() && !file.isSymbolicLink() && file.size === LOCAL_MODEL.bytes &&
-        JSON.stringify(receipt) === JSON.stringify(receiptForModel);
+      const modelPath = path.join(this.directory, LOCAL_MODELS[id].file);
+      const file = fs.lstatSync(modelPath);
+      const receipt = JSON.parse(fs.readFileSync(`${modelPath}.verified.json`, 'utf8')) as Receipt;
+      return file.isFile() && !file.isSymbolicLink() && file.size === LOCAL_MODELS[id].bytes &&
+        JSON.stringify(receipt) === JSON.stringify(this.receipt(id));
     } catch { return false; }
   }
 
@@ -211,7 +247,7 @@ export class LocalModelDownload extends EventEmitter {
     const partial = await fs.promises.lstat(this.partialPath).catch(() => null);
     if (partial?.isSymbolicLink() || (partial && !partial.isFile())) throw new Error('Unsafe partial model path');
     let start = partial?.size ?? 0;
-    if (start > LOCAL_MODEL.bytes) {
+    if (start > this.model.bytes) {
       await fs.promises.rm(this.partialPath, { force: true });
       start = 0;
     }
@@ -220,7 +256,7 @@ export class LocalModelDownload extends EventEmitter {
     // A process can exit after the final byte is flushed but before checksum
     // verification. Resume that state locally instead of issuing an invalid
     // `Range: bytes=<length>-` request and discarding a complete download.
-    if (start < LOCAL_MODEL.bytes) {
+    if (start < this.model.bytes) {
       const stalled = new AbortController();
       const watchdog = setTimeout(() => stalled.abort(), this.idleTimeoutMs);
       try {
@@ -236,12 +272,12 @@ export class LocalModelDownload extends EventEmitter {
     }
     if (signal.aborted) throw new Error('Download cancelled');
     const size = (await fs.promises.stat(this.partialPath)).size;
-    if (size !== LOCAL_MODEL.bytes) throw new Error(`Model download has the wrong size (${size})`);
+    if (size !== this.model.bytes) throw new Error(`Model download has the wrong size (${size})`);
 
     this.phase = 'verifying';
     this.changed();
     const digest = await this.sha256(this.partialPath, signal);
-    if (digest !== LOCAL_MODEL.sha256) {
+    if (digest !== this.model.sha256) {
       await fs.promises.rm(this.partialPath, { force: true });
       throw new Error('Model checksum did not match');
     }
@@ -250,7 +286,7 @@ export class LocalModelDownload extends EventEmitter {
     await fs.promises.rm(this.modelPath, { force: true });
     await fs.promises.rename(this.partialPath, this.modelPath);
     await fs.promises.chmod(this.modelPath, 0o600).catch(() => undefined);
-    await fs.promises.writeFile(this.receiptPath, `${JSON.stringify(receiptForModel)}\n`, { encoding: 'utf8', mode: 0o600 });
+    await fs.promises.writeFile(this.receiptPath, `${JSON.stringify(this.receipt())}\n`, { encoding: 'utf8', mode: 0o600 });
     this.managedReady = true;
     this.phase = null;
     this.lastError = '';
@@ -261,7 +297,7 @@ export class LocalModelDownload extends EventEmitter {
   private async transfer(start: number, signal: AbortSignal, progress: () => void): Promise<void> {
     const headers: Record<string, string> = { Accept: 'application/octet-stream', 'Accept-Encoding': 'identity' };
     if (start) headers.Range = `bytes=${start}-`;
-    const response = await this.fetchModel(this.browserSession, headers, signal, progress);
+    const response = await this.fetchModel(this.browserSession, headers, signal, progress, this.model.url);
     const header = (name: string) => {
       const value = response.headers[name];
       return Array.isArray(value) ? value.join(', ') : value ?? '';
@@ -275,7 +311,7 @@ export class LocalModelDownload extends EventEmitter {
       let received = start;
       if (append && status === 206) {
         const range = header('content-range');
-        if (!range.startsWith(`bytes ${start}-`) || !range.endsWith(`/${LOCAL_MODEL.bytes}`)) {
+        if (!range.startsWith(`bytes ${start}-`) || !range.endsWith(`/${this.model.bytes}`)) {
           throw new Error('Model service returned an invalid resume range');
         }
       } else if (append && status === 200) {
@@ -287,7 +323,7 @@ export class LocalModelDownload extends EventEmitter {
       }
       const meter = new Transform({ transform: (chunk: Buffer, _encoding, callback) => {
         received += chunk.length;
-        if (received > LOCAL_MODEL.bytes) { callback(new Error('Model download exceeded its expected size')); return; }
+        if (received > this.model.bytes) { callback(new Error('Model download exceeded its expected size')); return; }
         progress();
         this.changed(false);
         callback(null, chunk);

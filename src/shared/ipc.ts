@@ -1,6 +1,6 @@
 import type {DatasetSummary,Workflow,RecordedTask,Batch,BatchReport} from './workflows';
 import type { UpdateStatus } from './updates';
-import type { LocalModelStatus } from './localModel';
+import type { LocalModelId, LocalModelStatus } from './localModel';
 import type {LocalFolder} from './localFiles';
 import type {VoiceAvailability,VoiceEvent} from './voice';
 import type {
@@ -175,6 +175,7 @@ export const CH = {
   setDefaultBrowser: 'settings:set-default-browser',
   localModelStatus: 'local-model:status',
   localModelDownload: 'local-model:download',
+  localModelSelect: 'local-model:select',
   localModelCancel: 'local-model:cancel',
   localModelRemove: 'local-model:remove',
   localModelChanged: 'local-model:changed',
@@ -470,7 +471,8 @@ export interface ShellApi {
 
   localModel: {
     status(): Promise<LocalModelStatus>;
-    download(): Promise<LocalModelStatus>;
+    select(id: LocalModelId): Promise<LocalModelStatus>;
+    download(id?: LocalModelId): Promise<LocalModelStatus>;
     cancel(): void;
     remove(): Promise<LocalModelStatus>;
     onStatus(cb: (status: LocalModelStatus) => void): () => void;

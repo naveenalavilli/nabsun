@@ -14,6 +14,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { writeAppIcon } from './make-icon.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const out = path.join(root, 'dist');
@@ -150,6 +151,7 @@ function copyStatic() {
 
 async function main() {
   fs.mkdirSync(out, { recursive: true });
+  writeAppIcon(path.join(out, 'window-icon.png'));
 
   if (watch) {
     const contexts = await Promise.all(configs.map((c) => context(c)));

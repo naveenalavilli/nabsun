@@ -8,7 +8,8 @@ import {
   SETUP_CONFIRMATION_VERSION,
   USAGE_AGREEMENT_VERSION,
 } from '../../shared/assistantSettings';
-import type { LocalModelStatus } from '../../shared/localModel';
+import { LOCAL_MODEL, localModelSize, type LocalModelStatus } from '../../shared/localModel';
+import { localModelPicker } from './localModelPicker';
 
 const examples = [
   { label: 'Fill a form', prompt: 'Fill this form using the details I provide. Ask me for anything missing and let me review it before submitting.', steps: ['Find the right fields', 'Enter the details you provide', 'Leave the form ready for your review'], note: 'Open the form first. Add your details to the draft before sending.' },
@@ -25,6 +26,7 @@ export class OnboardingView {
   private selectedExample = 0;
   private step = 0;
   private modelStatus: LocalModelStatus | null = null;
+  private modelRevision = 0;
   private reconfirming = false;
 
   constructor(
@@ -32,13 +34,16 @@ export class OnboardingView {
     private finish: (next: Settings, destination: 'chat' | 'settings' | 'company-ai' | 'browse' | 'resume', prompt?: string, account?: ProviderId) => void,
   ) {
     void window.nabsun.localModel.status().then(status => {
+      if (this.modelRevision) return;
       this.modelStatus = status;
       this.renderModelOffer();
     }).catch(() => {
-      this.modelStatus = { state: 'failed', downloadedBytes: 0, totalBytes: 1_282_439_264, displayName: 'Qwen3 1.7B', error: 'Could not check the local model.' };
+      if (this.modelRevision) return;
+      this.modelStatus = { state: 'failed', downloadedBytes: 0, totalBytes: LOCAL_MODEL.bytes, displayName: LOCAL_MODEL.name, selectionLocked: true, error: 'Could not check the local model.' };
       this.renderModelOffer();
     });
     window.nabsun.localModel.onStatus(status => {
+      this.modelRevision++;
       this.modelStatus = status;
       this.renderModelOffer();
     });
@@ -169,7 +174,7 @@ export class OnboardingView {
     const root = this.root.querySelector<HTMLElement>('#local-model-offer');
     if (!root) return;
     const status = this.modelStatus;
-    const size = status ? `${(status.totalBytes / 1_000_000_000).toFixed(1)} GB` : '1.3 GB';
+    const size = localModelSize(status?.totalBytes ?? LOCAL_MODEL.bytes);
     const sun = '<span class="local-model-sun" aria-hidden="true"><span></span></span>';
     const keepAction = this.reconfirming ? 'keep' : 'skip';
     const keepLabel = this.reconfirming ? 'Keep current setup' : 'Just browse';
@@ -182,7 +187,8 @@ export class OnboardingView {
       card = `<div class="local-model-card is-checking">${sun}<div><h2>AI on this computer</h2><p>Checking whether Local AI is ready.</p></div></div>`;
     } else if (status.state === 'ready') {
       const source = status.source === 'custom' ? 'Your selected model is ready.' : status.source === 'bundled' ? 'Your included model is ready.' : 'Your private model is downloaded and ready.';
-      card = `<div class="local-model-card is-ready">${sun}<div><h2>AI on this computer</h2><p>${t(source)} ${t('Best for short, simple tasks.')}</p></div>
+      const readyName = status.source === 'managed' || status.source === 'bundled' ? status.displayName : t('AI on this computer');
+      card = `<div class="local-model-card is-ready">${sun}<div><h2>${escapeHtml(readyName)}</h2><p>${t(source)} ${t('Best for short, simple tasks.')}</p></div>
         <button class="ghost local-model-cta" data-model-action="local">Start with local AI</button></div>`;
     } else if (status.state === 'downloading' || status.state === 'verifying') {
       const percent = Math.min(100, Math.floor(status.downloadedBytes / status.totalBytes * 100));
@@ -201,9 +207,19 @@ export class OnboardingView {
       }
     }
     root.innerHTML = `<div class="welcome-account-choices" role="group" aria-label="Connect an assistant">${accountButtons}</div>
-      ${card}${reportOffer}
+      ${card}<div data-model-picker></div>${reportOffer}
       <div class="local-model-actions"><button class="welcome-skip" data-model-action="${keepAction}">${browseLabel}</button></div>`;
     translateUI(root);
+    if (status && status.state !== 'ready' && status.state !== 'downloading' && status.state !== 'verifying') {
+      const picker = localModelPicker(next => {
+        if (next === this.modelStatus || next.modelId === this.modelStatus?.modelId) return;
+        this.modelStatus = next;
+        this.renderModelOffer();
+      });
+      picker.update(status);
+      root.querySelector('[data-model-picker]')!.append(picker.root);
+      translateUI(picker.root);
+    }
     const report = root.querySelector<HTMLButtonElement>('[data-download-report]');
     if (report && status?.failure) {
       const { stage, code } = status.failure;
@@ -230,7 +246,7 @@ export class OnboardingView {
         const action = button.dataset.modelAction!;
         if (action === 'download') {
           button.disabled = true;
-          void window.nabsun.localModel.download().catch(() => undefined);
+          void window.nabsun.localModel.download(status?.modelId).catch(() => { button.disabled = false; });
         } else if (action === 'cancel') {
           window.nabsun.localModel.cancel();
         } else {

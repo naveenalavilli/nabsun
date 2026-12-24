@@ -47,10 +47,9 @@ Open the `.deb` with your package installer or install it with `sudo apt install
 
 ### Local AI and download checks
 
-Nabsun includes the local inference engine and offers the optional
-Qwen3 1.7B model on first launch. The one-time model download is about 1.3 GB,
-can be cancelled or resumed, and is checked against its pinned SHA-256 before
-use. Existing bundled and custom model files continue to work. After the model
+Nabsun includes the local inference engine. Choose **Qwen3 1.7B** (1.3 GB) for a smaller download or **IBM Granite 4.1 3B** (2.1 GB) for better browser tool use. Granite may take longer to start on a slower computer.
+Choose a model during setup or in **Settings → Assistant choice**. Nabsun keeps one downloaded model at a time. To switch, use **Remove downloaded model**, then select and download the other model.
+Downloads can be cancelled or resumed and are checked against their pinned SHA-256 before use. An existing Qwen download carries over when you upgrade. Earlier bundled weights and custom model files continue to work. After the model
 is installed, local inference works offline; downloading it, accessing websites,
 and using cloud assistants require internet access.
 

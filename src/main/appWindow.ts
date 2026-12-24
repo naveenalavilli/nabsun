@@ -7,6 +7,7 @@ import type { SettingsStore } from './store';
 import { TabManager } from './tabs';
 import { bindWheelZoom } from './viewZoom';
 import { lockUiNavigation } from './uiSecurity';
+import { brandWindow } from './windowBranding';
 
 /** Height of the tab strip plus the toolbar, in CSS pixels. */
 const TOP_CHROME_H = 88;
@@ -25,6 +26,7 @@ class AssistantWindow extends BaseWindow {
 
   constructor(width: number, height: number) {
     super({ title: 'Nabsun Assistant', width, height, minWidth: 380, minHeight: 480, show: false, backgroundColor: '#f4f2eb' });
+    brandWindow(this);
     this.view = new WebContentsView({ webPreferences: {
       partition: 'assistant-ui', preload: path.join(__dirname, '..', 'preload', 'shell.js'),
       contextIsolation: true, nodeIntegration: false, sandbox: true,
@@ -102,6 +104,7 @@ export class AppWindow {
       backgroundColor: '#f4f2eb',
       title: 'Nabsun',
     });
+    brandWindow(this.window);
 
     // The mouse's side buttons. Windows delivers these as app commands rather
     // than as key events, so no menu accelerator can pick them up — and they
