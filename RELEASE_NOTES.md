@@ -9,6 +9,11 @@ history. **Published** dates use America/Chicago. A tag, a draft release or a
 package-version change is not treated as proof of publication. Earlier versions
 are marked accordingly, and their behavior may differ from the current product.
 
+## 2.0.0-rc.4 - Release candidate
+
+- Restore Nabsun’s original browser identity so Google sign-in can work again. Keep the compatibility setting for WhatsApp Web and offer a fresh sign-in link if Google rejects a session.
+- Show a clearer message when Local AI takes longer to reply. If the model sends no progress for four minutes, end the request and let you try again or choose a smaller model.
+
 ## 2.0.0-rc.3 - Release candidate
 
 - Keep Local AI working when you import a configuration. Importing context size or thread settings preserves the model and engine files you chose. Profiles affected by earlier imports recover the missing settings.

@@ -88,6 +88,7 @@ export const CH = {
   // window chrome
   winMinimize: 'win:minimize',
   winMenu: 'win:menu',
+  googleSignInHelp: 'win:google-sign-in-help',
   siteControlsMenu: 'win:site-controls-menu',
   winMaximize: 'win:maximize',
   winClose: 'win:close',
@@ -364,6 +365,7 @@ export interface ShellApi {
 
   window: {
     showMenu(): void;
+    googleSignInHelp(): Promise<void>;
     showSiteControls(x: number, y: number): void;
     minimize(): void;
     maximize(): void;

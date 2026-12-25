@@ -20,6 +20,7 @@ import type { InterfaceLanguage } from '../shared/interfaceLanguage';
 import type { HistoryStore } from './history';
 import type { PageZoom } from '../shared/pageZoom';
 import { brandWindow } from './windowBranding';
+import { applySiteBrowserIdentity } from './siteBrowserIdentity';
 
 /** Isolated world reserved for the agent bridge; page scripts cannot reach it. */
 const AGENT_WORLD_ID = 1729;
@@ -617,6 +618,7 @@ export class TabManager extends EventEmitter {
 
   private wire(tab: Tab) {
     const wc = tab.wc;
+    applySiteBrowserIdentity(wc);
     if (this.opts.privacySettings) protectPage(wc, this.opts.privacySettings);
     const update = () => this.emitUpdate();
     // Isolated mode applies zoom without affecting other tabs on the same site.

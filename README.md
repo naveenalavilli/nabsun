@@ -58,6 +58,8 @@ computers with less memory or a slower processor. You can start with your
 ChatGPT, Claude, or GitHub Copilot account, use a model hosted by your company, or just browse
 and choose an assistant later.
 
+If a Local AI reply takes too long, select **Stop** and try a short question with **Use this page** turned off. Nabsun ends a reply if the model stops responding. On a slower computer, Qwen is the smaller Local AI option under **Settings → Assistant choice**.
+
 Windows v1.0.6 builds are unsigned, and its Mac build uses ad-hoc signing without
 notarization. New production Mac versions are blocked unless signing and notarization pass.
 Compare your download with the release's `SHA256SUMS.txt`, for example:
@@ -69,6 +71,10 @@ Get-FileHash .\Nabsun-<version>-x64-setup.exe -Algorithm SHA256
 On Mac, use `shasum -a 256` followed by the downloaded ZIP's path. A matching
 checksum confirms the file matches that release; it does not establish publisher
 identity or guarantee safety.
+
+### Google sign-in
+
+If Google blocks sign-in, select **Google sign-in help** beside the address bar. Start a fresh sign-in in Chrome, Firefox, or another browser Google supports. The account session stays in that browser. [Google’s supported-browser guidance](https://support.google.com/accounts/answer/7675428)
 
 ## Use the assistant
 

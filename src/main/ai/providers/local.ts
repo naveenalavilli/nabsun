@@ -29,6 +29,7 @@ export interface LocalOptions {
 export const DEFAULT_LOCAL_OPTIONS: LocalOptions = { contextSize: 8192, threads: 0 };
 const IDLE_WARMUP_MS = 45_000;
 const ENGINE_STOP_GRACE_MS = 1_500;
+const LOCAL_REPLY_IDLE_MS = 4 * 60_000;
 
 /** Escalate only for this child, and cancel escalation once its process exits. */
 export function stopLocalEngine(child: ChildProcess, graceMs = process.platform === 'win32' ? 0 : ENGINE_STOP_GRACE_MS): void {
@@ -115,6 +116,7 @@ export class LocalProvider implements Provider {
   readonly label = 'Local AI (on-device)';
 
   private server: ChildProcess | null = null;
+  private stalledServer: ChildProcess | null = null;
   private serverClosed: Promise<void> | null = null;
   private port = 0;
   /**
@@ -148,6 +150,7 @@ export class LocalProvider implements Provider {
   constructor(
     private readonly getPaths: () => LocalPaths,
     private readonly getOptions: () => LocalOptions,
+    private readonly replyIdleMs = LOCAL_REPLY_IDLE_MS,
   ) {}
 
   /**
@@ -265,7 +268,34 @@ export class LocalProvider implements Provider {
         timeout: 900_000,
         maxRetries: 0,
       });
-      yield* normalizeLocalOutput(streamChatCompletions(client, req), req.jsonSchema ? [] : req.tools);
+      const server = this.server;
+      const stalled = new Error('Local AI stopped responding. Try a shorter request or choose a smaller model in Assistant choice.');
+      const controller = new AbortController();
+      const signal = AbortSignal.any([req.signal, controller.signal]);
+      const timer = setTimeout(() => controller.abort(stalled), this.replyIdleMs);
+      const events = normalizeLocalOutput(
+        streamChatCompletions(client, { ...req, signal }, () => { if (!signal.aborted) timer.refresh(); }),
+        req.jsonSchema ? [] : req.tools,
+      );
+      try {
+        for (;;) {
+          const next = await stopWaiting(signal, () => events.next());
+          signal.throwIfAborted();
+          if (next.done) break;
+          yield next.value;
+        }
+      } catch (error) {
+        req.signal.throwIfAborted();
+        if (controller.signal.reason === stalled) {
+          if (this.server === server) this.stalledServer = server;
+          throw stalled;
+        }
+        throw error;
+      } finally {
+        clearTimeout(timer);
+        controller.abort();
+        void events.return(undefined).catch(() => {});
+      }
     } finally {
       this.inFlight.delete(request);
       this.unloadIfUnused();
@@ -316,7 +346,8 @@ export class LocalProvider implements Provider {
   }
 
   private unloadIfUnused(): void {
-    if (!this.selected && !hasLiveRequests(this.holds) && !hasLiveRequests(this.inFlight) &&
+    const stalled = this.stalledServer !== null && this.stalledServer === this.server;
+    if ((!this.selected || stalled) && !hasLiveRequests(this.holds) && !hasLiveRequests(this.inFlight) &&
         !hasLiveRequests(this.starting?.waiters ?? [])) this.stop();
   }
 
@@ -351,7 +382,8 @@ export class LocalProvider implements Provider {
       this.heldConfiguration = configuration;
     }
     if (this.server && !this.server.killed && this.port) {
-      if (hasLiveRequests(this.inFlight) || !this.configurationChanges(configuration).length) return;
+      if (hasLiveRequests(this.inFlight) ||
+          (this.stalledServer !== this.server && !this.configurationChanges(configuration).length)) return;
       this.closeServer();
     }
     if (this.starting && !hasLiveRequests(this.starting.waiters) &&
@@ -554,6 +586,7 @@ export class LocalProvider implements Provider {
     const child = this.server;
     const result = this.serverClosed;
     this.server = null;
+    this.stalledServer = null;
     this.serverClosed = null;
     this.port = 0;
     this.active = null;

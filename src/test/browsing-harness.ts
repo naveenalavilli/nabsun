@@ -16,6 +16,7 @@ import { DownloadManager } from '../main/downloads';
 import { exportBookmarkHtml, parseBookmarkExport } from '../main/bookmarkImport';
 import { readImportProfile } from '../main/browserImport';
 import { chromiumImportFixture, firefoxImportFixture } from './browserImportFixtures';
+import { googleSignInRecoveryUrl } from '../shared/googleSignIn';
 import { SavedWorkspaces } from '../main/savedWorkspaces';
 import { ChromeExtensionManager } from '../main/integrations/extensions';
 import { HistoryStore, searchTemplateFor } from '../main/history';
@@ -30,6 +31,7 @@ import { MIGRATION_MARKER, migrateProfile, rewriteInternalUrl } from '../main/re
 import { shouldBlockRequest } from '../main/blockedHosts';
 import { protectPage } from '../main/pagePrivacy';
 import { applyPermissionPolicy, applyTrackerBlocking } from '../main/security';
+import { applySiteBrowserIdentity } from '../main/siteBrowserIdentity';
 import { SettingsStore } from '../main/store';
 import { TabManager, delay } from '../main/tabs';
 
@@ -89,6 +91,14 @@ function startServer(): Promise<{ server: Server; origin: string }> {
     } else if (req.url === '/identity') {
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify(req.headers));
+    } else if (req.url === '/identity-compat' || req.url === '/identity-native') {
+      const header = JSON.stringify(req.headers['user-agent'] ?? '').replace(/</g, '\\u003c');
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end(`<script>window.initialIdentity = [${header}, navigator.userAgent];</script>
+        <a id="leave" href="/identity-redirect">Leave the compatibility page</a>`);
+    } else if (req.url === '/identity-redirect') {
+      res.writeHead(302, { Location: '/identity-native' });
+      res.end();
     } else if (req.url === '/popup-post') {
       let body = '';
       req.on('data', chunk => { body += chunk; });
@@ -715,6 +725,22 @@ app.whenReady().then(async () => {
       })()`);
       check('network and JavaScript user agents agree', identity.network === identity.javascript);
       check('client hints preserve the native platform', identity.networkPlatform === JSON.stringify(identity.platform));
+      const wc = native.webContents;
+      const realIdentity = wc.session.getUserAgent();
+      const compatibleIdentity = realIdentity.replace(/\s+(?:Nabsun|Electron)\/[^\s]+/gi, '');
+      applySiteBrowserIdentity(wc, url => URL.parse(url)?.pathname === '/identity-compat');
+      const matchesIdentity = async (expected: string) => {
+        const [request, page] = await wc.executeJavaScript('window.initialIdentity');
+        return request === expected && page === expected;
+      };
+      await native.loadURL(origin + '/identity-compat');
+      check('the compatibility page receives the same browser identity in its first request and script',
+        compatibleIdentity !== realIdentity && await matchesIdentity(compatibleIdentity));
+      const navigated = new Promise<void>(resolve => wc.once('did-finish-load', () => resolve()));
+      await wc.executeJavaScript('document.querySelector("#leave").click()');
+      await navigated;
+      check('a redirect away from the compatibility page restores the native browser identity',
+        wc.getURL() === origin + '/identity-native' && await matchesIdentity(realIdentity));
     } finally { native.destroy(); }
 
     await until(() => !tab.wc.isLoading());
@@ -1501,6 +1527,14 @@ app.whenReady().then(async () => {
     tabs.activate(tab.id);
     await tab.wc.loadURL(`${origin}/`);
     const wheelScale = tab.wc.getZoomFactor();
+    const googleRejection = 'https://accounts.google.com/v3/signin/rejected?continue=';
+    check('Google sign-in recovery starts a fresh Gmail session without transferring the rejected sign-in URL',
+      googleSignInRecoveryUrl(googleRejection + encodeURIComponent('https://mail.google.com/mail/?fixture=1')) === 'https://mail.google.com/' &&
+      googleSignInRecoveryUrl(googleRejection + encodeURIComponent('https://example.test/return')) === 'https://accounts.google.com/');
+    check('Google sign-in help only applies to an actual Google rejection',
+      ['https://accounts.google.com/v3/signin/identifier', 'https://accounts.google.com.example.test/v3/signin/rejected',
+        'http://accounts.google.com/v3/signin/rejected', 'https://example.test/?next=' + googleRejection,
+      ].every(url => googleSignInRecoveryUrl(url) === null));
     const showZoomTarget = async (contents: Electron.WebContents) => {
       window.show();
       window.focus();

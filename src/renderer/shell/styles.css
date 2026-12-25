@@ -1551,6 +1551,11 @@ legend { padding: 0 6px; color: var(--text-dim); font-size: 11px; text-transform
 #update-btn svg { fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex:none; }
 #update-version { font-size:10px; padding-left:7px; border-left:1px solid currentColor; }
 #update-btn[hidden] { display:none !important; }
+#toolbar #google-sign-in-help { width:auto; padding-inline:8px; gap:5px; white-space:nowrap; }
+#google-sign-in-help[hidden] { display:none !important; }
+@media (max-width: 750px) {
+  #google-sign-in-help span { display:none; }
+}
 @media(max-width:1000px) { #update-version { display:none; } }
 #scheduled-task-bell { position: relative; }
 #scheduled-task-badge { position: absolute; inset: 0 0 auto auto; min-width: 15px; padding: 0 3px; border-radius: 12px; background: var(--accent-text); color: var(--bg); font-size: 10px; line-height: 15px; text-align: center; }

@@ -944,6 +944,9 @@ export class Agent {
         conversationKey: sessionId,
       });
 
+      const slowLocalReply = provider.id === 'local'
+        ? setTimeout(() => emit({ type: 'local_phase', messageId, phase: 'slow' }), 30_000)
+        : undefined;
       let streamDone = false;
       try {
         while (!streamDone) {
@@ -952,6 +955,9 @@ export class Agent {
           if (next.done) break;
           const event = next.value;
           signal.throwIfAborted();
+          if (event.type === 'text' || event.type === 'thinking' || event.type === 'tool_use' || event.type === 'stop') {
+            clearTimeout(slowLocalReply);
+          }
           switch (event.type) {
             case 'text':
               stepText += event.delta;
@@ -978,6 +984,7 @@ export class Agent {
         }
 
       } finally {
+        clearTimeout(slowLocalReply);
         streamActive=false;delegation?.revoke();
         // A provider can leave return() queued behind a stalled next().
         if (!streamDone) void Promise.resolve().then(() => stream.return()).catch(() => {});

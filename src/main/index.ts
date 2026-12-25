@@ -94,7 +94,6 @@ if (!app.requestSingleInstanceLock()) {
 
 app.setName('Nabsun');
 if (process.platform === 'win32') app.setAppUserModelId(windowsAppId());
-app.userAgentFallback = app.userAgentFallback.replace(/\s+(?:Nabsun|Electron)\/[^\s]+/gi, '');
 
 let appWindow: AppWindow | null = null;
 let quitting = false;

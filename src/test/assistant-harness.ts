@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { app, BaseWindow, dialog, ipcMain, Menu, protocol, session, WebContentsView } from 'electron';
+import { app, BaseWindow, clipboard, dialog, ipcMain, Menu, protocol, session, WebContentsView } from 'electron';
 import { detachedTabDragType } from '../shared/tabDrag';
 import { AppWindow } from '../main/appWindow';
 import { registerInternalProtocol } from '../main/internalPages';
@@ -1336,6 +1336,32 @@ async function main() {
     await until(()=>win.assistant.webContents.executeJavaScript('document.querySelector("#local-folder-access").hidden'));
     console.log('PASS folder button opens chat-bound access, shows read-only mode and location, cancellation adds nothing, and Disconnect revokes it');
 
+    const googleTab = win.tabs.active!;
+    const rejected = 'https://accounts.google.com/v3/signin/rejected?continue=https%3A%2F%2Fmail.google.com%2Fmail%2F&state=fixture';
+    const originalState = win.state;
+    const showSignInDialog = dialog.showMessageBox;
+    const writeSignInLink = clipboard.writeText;
+    let copiedLink = '';
+    try {
+      Object.defineProperty(googleTab, 'url', { configurable: true, get: () => rejected });
+      dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false });
+      clipboard.writeText = async value => { copiedLink = value; };
+      win.send(CH.windowState, {
+        ...originalState,
+        tabs: originalState.tabs.map(tab => tab.id === googleTab.id ? { ...tab, url: rejected, error: null } : tab),
+      });
+      await until(() => win.shell.webContents.executeJavaScript('!document.querySelector("#google-sign-in-help").hidden'));
+      await win.shell.webContents.executeJavaScript('document.querySelector("#google-sign-in-help").click()');
+      await until(() => copiedLink === 'https://mail.google.com/');
+    } finally {
+      Reflect.deleteProperty(googleTab, 'url');
+      dialog.showMessageBox = showSignInDialog;
+      clipboard.writeText = writeSignInLink;
+      win.pushState();
+    }
+    await until(() => win.shell.webContents.executeJavaScript('document.querySelector("#google-sign-in-help").hidden'));
+    console.log('PASS Google rejection shows browser-owned help and copies a fresh Gmail link without session parameters');
+
     const permissionSession=fs.readdirSync(path.join(tmp,'sessions')).find(name=>name.endsWith('.json'))!.slice(0,-5);
     const loaderMessage = 'local-loader-fixture';
     win.send(CH.agentEvent, { type: 'turn_start', sessionId: permissionSession, messageId: loaderMessage });
@@ -1347,6 +1373,11 @@ async function main() {
     `));
     win.send(CH.agentEvent, { type: 'local_phase', messageId: loaderMessage, phase: 'preparing' });
     await until(() => startupUI.executeJavaScript('document.querySelector(".activity.is-startup").textContent.includes("Preparing your reply")'));
+    win.send(CH.agentEvent, { type: 'local_phase', messageId: loaderMessage, phase: 'slow' });
+    await until(() => startupUI.executeJavaScript(`
+      document.querySelector('.activity.is-startup').textContent.includes('taking longer than usual') &&
+      !document.querySelector('#stop').hidden
+    `));
     win.send(CH.agentEvent, { type: 'text_delta', messageId: loaderMessage, delta: 'The reply has started.' });
     await until(() => startupUI.executeJavaScript('document.querySelector(".activity:not(.is-startup) .activity-label")?.textContent.includes("Working")'));
     win.send(CH.agentEvent, { type: 'tool_start', messageId: loaderMessage, toolCallId: 'order-fixture', name: 'browser_snapshot', input: {} });
@@ -1372,6 +1403,12 @@ async function main() {
       `[...document.querySelectorAll('#transcript button')].filter(button => button.textContent === 'Open Assistant choice').length`,
     ), 2);
     console.log('PASS provider errors explain what to do and link to Assistant choice');
+    const stalledReply = 'Local AI stopped responding. Try a shorter request or choose a smaller model in Assistant choice.';
+    win.send(CH.agentEvent, { type: 'error', sessionId: permissionSession, message: stalledReply });
+    await until(() => startupUI.executeJavaScript(`
+      [...document.querySelectorAll('#transcript .error-box')].some(notice =>
+        notice.textContent.includes('Local AI stopped responding') && notice.querySelector('button')?.textContent === 'Open Assistant choice')
+    `));
     const evaluate=defineTool({name:'browser_evaluate',description:'permission fixture',risk:'dangerous',properties:{}},async()=> 'ok');
     approvals.setEmitter(req=>win.send(CH.agentApprovalRequest,req));
     const requestPermission=()=>approvals.request(evaluate,{script:'document.title'},new AbortController().signal,{sessionId:permissionSession,origin:'https://fixture.example'});

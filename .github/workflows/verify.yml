@@ -637,10 +637,16 @@ jobs:
           cache: npm
       - run: npm ci --include=dev
       - run: npm run setup
+      - name: Fetch verified Linux engine and model weights
+        timeout-minutes: 20
+        run: npm run fetch:model -- --all-models
       - name: Build Linux packages
-        run: |
-          npm run fetch:model -- --engine-only
-          npm run dist:linux -- --x64 --publish never
+        run: npm run dist:linux -- --x64 --publish never
+      - name: Verify Qwen and Granite inference on Linux
+        timeout-minutes: 20
+        env:
+          NABSUN_REQUIRE_LOCAL: '1'
+        run: npm run verify:local
       - name: Verify Linux downloads
         id: linux
         run: |

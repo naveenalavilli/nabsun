@@ -71,6 +71,7 @@ const api: ShellApi = {
   },
 
   window: {
+    googleSignInHelp: () => ipcRenderer.invoke(CH.googleSignInHelp),
     minimize: () => ipcRenderer.send(CH.winMinimize),
     showMenu: () => ipcRenderer.send(CH.winMenu),
     showSiteControls: (x, y) => ipcRenderer.send(CH.siteControlsMenu, x, y),

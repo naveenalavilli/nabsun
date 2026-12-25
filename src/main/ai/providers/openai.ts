@@ -66,6 +66,7 @@ export class OpenAIProvider implements Provider {
 export async function* streamChatCompletions(
   client: OpenAI,
   req: StreamRequest,
+  onProgress?: () => void,
 ): AsyncGenerator<StreamEvent> {
   {
     const messages = toOpenAIMessages(req.system, splitToolResultImages(req.messages));
@@ -88,6 +89,12 @@ export async function* streamChatCompletions(
     let stopReason = 'end_turn';
 
     for await (const chunk of stream) {
+      const choice = chunk.choices?.[0];
+      const delta = choice?.delta;
+      const reasoning = (delta as { reasoning_content?: string } | undefined)?.reasoning_content;
+      if (chunk.usage || choice?.finish_reason || delta?.content || reasoning || delta?.tool_calls?.length) {
+        onProgress?.();
+      }
       if (chunk.usage) {
         yield {
           type: 'usage',
@@ -98,14 +105,11 @@ export async function* streamChatCompletions(
           },
         };
       }
-      const choice = chunk.choices?.[0];
       if (!choice) continue;
 
-      const delta = choice.delta;
       if (delta?.content) yield { type: 'text', delta: delta.content };
 
       // Reasoning summaries are exposed by some models under a non-standard key.
-      const reasoning = (delta as { reasoning_content?: string } | undefined)?.reasoning_content;
       if (reasoning) yield { type: 'thinking', delta: reasoning };
 
       for (const tc of delta?.tool_calls ?? []) {

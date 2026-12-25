@@ -13,7 +13,7 @@ import { AutomaticUpdates } from './automaticUpdates';
 import { generatePassword, parsePasswordCsv, passwordCsv, passwordWasExposed, writePasswordCsv, type LoginInput } from './passwordTools';
 import { isWindowsDefaultBrowser } from './windowsBrowserAssociation';
 import { once } from 'node:events';
-import { app, dialog, Menu, Notification, screen, session, shell } from 'electron';
+import { app, clipboard, dialog, Menu, Notification, screen, session, shell } from 'electron';
 import { pathToFileURL } from 'node:url';
 import { uiIpc } from './uiSecurity';
 import { UpdateChecker } from './updates';
@@ -26,6 +26,8 @@ import { randomUUID } from 'node:crypto';
 import type { SavedPrompt } from '../shared/types';
 import { CH } from '../shared/ipc';
 import { isAssistantReplyLanguage, isInterfaceLanguage } from '../shared/interfaceLanguage';
+import { interfaceText } from '../shared/interfaceMessages';
+import { googleSignInRecoveryUrl } from '../shared/googleSignIn';
 import { approvalMode, approvalSettings, needsUsageAgreement } from '../shared/assistantSettings';
 import type {
   ApprovalDecision,
@@ -638,6 +640,40 @@ export function registerIpc(deps: IpcDeps): void {
   const canSetDefaultBrowser = canRegisterLoginItem;
   const isDefaultBrowser = () => process.platform === 'win32' ? isWindowsDefaultBrowser()
     : app.isDefaultProtocolClient('http') && app.isDefaultProtocolClient('https');
+  ipcMain.handle(CH.googleSignInHelp, async (event) => {
+    if (event.sender !== win.shell.webContents) return;
+    const tab = win.tabs.active;
+    const target = googleSignInRecoveryUrl(tab?.url ?? '');
+    if (!target) return;
+    const stillRejected = () => !win.window.isDestroyed() && win.tabs.active === tab &&
+      googleSignInRecoveryUrl(tab?.url ?? '') === target;
+    const canOpen = !app.isDefaultProtocolClient('https') && !(await isDefaultBrowser());
+    if (!stillRejected()) return;
+    const t = (source: string) => interfaceText(settings.get().interfaceLanguage, source);
+    const title = t('Google sign-in help');
+    const detail = t('Sign in using Chrome, Firefox, or another browser Google supports. Your sign-in stays in that browser.');
+    const { response } = await dialog.showMessageBox(win.window, {
+      title, detail, type: 'info',
+      message: t('Google blocked sign-in in Nabsun.'),
+      buttons: [t('Cancel'), t('Copy sign-in link'), ...(canOpen ? [t('Open in default browser')] : [])],
+      defaultId: canOpen ? 2 : 1, cancelId: 0, noLink: true,
+    });
+    if (!stillRejected()) return;
+    if (response === 1) await clipboard.writeText(target);
+    if (response === 2 && canOpen) {
+      try {
+        await shell.openExternal(target);
+      } catch {
+        if (!stillRejected()) return;
+        const retry = await dialog.showMessageBox(win.window, {
+          title, detail, type: 'info',
+          message: t('Could not open your default browser.'),
+          buttons: [t('Cancel'), t('Copy sign-in link')], defaultId: 1, cancelId: 0, noLink: true,
+        });
+        if (retry.response === 1 && stillRejected()) await clipboard.writeText(target);
+      }
+    }
+  });
   ipcMain.handle(CH.defaultBrowserStatus, () => canSetDefaultBrowser ? isDefaultBrowser() : null);
   ipcMain.handle(CH.setDefaultBrowser, async () => {
     if (!canSetDefaultBrowser) throw Error('Default browser registration is unavailable.');

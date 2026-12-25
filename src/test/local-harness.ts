@@ -13,6 +13,7 @@
  *   node dist/test/local-harness.js
  */
 import path from 'node:path';
+import { createServer } from 'node:http';
 import { estimateTokens, fitToContext as fitForTest, shapeRequest } from '../main/ai/agent';
 import { LocalProvider, bundledPaths, normalizeLocalOutput, stopLocalEngine } from '../main/ai/providers/local';
 import assert from 'node:assert/strict';
@@ -25,7 +26,7 @@ import { DEFAULT_SETTINGS } from '../main/store';
 import { browserTools } from '../main/ai/tools/browser';
 import type { Tool } from '../main/ai/tools/types';
 import { tabTools, webTools, memoryTools } from '../main/ai/tools/workspace';
-import type { StreamEvent } from '../main/ai/provider';
+import type { StreamEvent, StreamRequest } from '../main/ai/provider';
 import type { ToolSpec } from '../shared/types';
 import { LOCAL_MODELS } from '../shared/localModel';
 
@@ -104,6 +105,66 @@ async function waitFor<T>(read: () => T | undefined | null, timeout: number): Pr
     await delay(20);
   }
   throw new Error('Timed out waiting for the local engine fixture.');
+}
+
+async function verifyReplyWatchdog() {
+  const server = createServer(async (request, response) => {
+    let body = '';
+    for await (const chunk of request) body += chunk;
+    const { model } = JSON.parse(body) as { model: string };
+    response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    response.flushHeaders();
+    if (model === 'no response') return;
+
+    let sent = 0;
+    const timer = setInterval(() => {
+      response.write('data: ' + JSON.stringify({ choices: [{ delta: { content: 'Yes' }, finish_reason: null }] }) + '\n\n');
+      if (++sent === 5) {
+        response.end('data: ' + JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] }) + '\n\ndata: [DONE]\n\n');
+      }
+    }, 100);
+    response.once('close', () => clearInterval(timer));
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const provider = new LocalProvider(() => ({ serverPath: '', modelPath: '' }), () => DEFAULT_SETTINGS.localModel, 250);
+  Reflect.set(provider, 'port', (server.address() as { port: number }).port);
+  Reflect.set(provider, 'server', new EventEmitter());
+  const prepare = mock.method(provider, 'prepare', async () => {});
+  const stopped = mock.method(provider, 'stop', () => {
+    Reflect.set(provider, 'server', null);
+    Reflect.set(provider, 'stalledServer', null);
+  });
+  const release = provider.holdConfiguration();
+  const request: StreamRequest = {
+    model: 'no response', messages: [{ role: 'user', content: [{ type: 'text', text: 'Test' }] }],
+    system: '', tools: [], maxTokens: 8, thinking: false, signal: new AbortController().signal,
+  };
+  const collect = async (req: StreamRequest) => {
+    const events: StreamEvent[] = [];
+    for await (const event of provider.stream(req)) events.push(event);
+    return events;
+  };
+  try {
+    const ongoing = collect({ ...request, model: 'ongoing reply' });
+    await assert.rejects(collect(request), /Local AI stopped responding/);
+    assert.equal(stopped.mock.callCount(), 0, 'a stalled reply must not shut down another request');
+    assert.deepEqual((await ongoing).at(-1), { type: 'stop', reason: 'end_turn' });
+    assert.equal(stopped.mock.callCount(), 0, 'a held configuration must remain available until released');
+    release();
+    assert.equal(stopped.mock.callCount(), 1, 'the stalled engine is recycled once all work finishes');
+
+    const controller = new AbortController();
+    const pending = collect({ ...request, signal: controller.signal });
+    controller.abort(new Error('User pressed Stop'));
+    await assert.rejects(pending, /User pressed Stop/);
+    console.log('PASS Local AI stops a silent stream, leaves a parallel reply running, and preserves cancellation');
+  } finally {
+    release();
+    prepare.mock.restore();
+    stopped.mock.restore();
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
 }
 
 async function verifyEngineStop() {
@@ -215,6 +276,7 @@ async function verifyStartupSignalExit(provider: LocalProvider) {
 
 async function main() {
   await verifyEngineStop();
+  await verifyReplyWatchdog();
   async function* mockOutput(...events: StreamEvent[]) { yield* events; }
   const stop = { type: 'stop', reason: 'end_turn' } as const;
   const textSent: string[] = [];

@@ -381,7 +381,9 @@ export class ChatView {
         break;
 
       case 'local_phase':
-        this.setActivity(event.phase === 'starting' ? 'Getting the assistant ready…' : 'Preparing your reply…', true);
+        this.setActivity(event.phase === 'starting' ? 'Getting the assistant ready…'
+          : event.phase === 'slow' ? 'Local AI is taking longer than usual. You can stop and try a shorter request.'
+          : 'Preparing your reply…', true);
         break;
 
       case 'text_delta':
@@ -992,11 +994,12 @@ export class ChatView {
       ? 'Set up an assistant to send messages. Connect an account you already use or explore the AI options for this computer.'
       : kind === 'error' ? errorMessage(new Error(text), 'The assistant could not finish this request. Review any completed actions before trying again.') : text);
     const copilotIssue = kind === 'error' && text.startsWith('GitHub Copilot could not ');
-    if (recovery || needsLocalSetup || copilotIssue || text.startsWith('Browser controls couldn’t start.')) {
+    const localStalled = kind === 'error' && text.startsWith('Local AI stopped responding.');
+    if (recovery || needsLocalSetup || copilotIssue || localStalled || text.startsWith('Browser controls couldn’t start.')) {
       const repair = document.createElement('button');
       repair.type = 'button';
       repair.className = 'ghost';
-      repair.textContent = recovery || copilotIssue ? 'Open Assistant choice' : needsLocalSetup ? 'Set up assistant' : 'Open Assistants';
+      repair.textContent = recovery || copilotIssue || localStalled ? 'Open Assistant choice' : needsLocalSetup ? 'Set up assistant' : 'Open Assistants';
       repair.addEventListener('click', () => window.nabsun.window.openWorkspace('settings', 'assistant-choice'));
       el.append(document.createElement('br'), repair);
     }

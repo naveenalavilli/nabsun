@@ -1,6 +1,7 @@
 import { isImeKey } from './keyboard';
 import { applyInterfaceLanguage, t, translateUI } from './i18n';
 import { APPROVAL_MODES, approvalMode, needsSetupPrompt, needsUsageAgreement } from '../../shared/assistantSettings';
+import { googleSignInRecoveryUrl } from '../../shared/googleSignIn';
 import type { DownloadEntry, ExtensionStatus, ProviderId, Settings, TabState, WindowState } from '../../shared/types';
 import { WorkflowsView } from './workflows';
 import {ActivityView} from './activity';
@@ -188,6 +189,7 @@ function renderToolbar(next: WindowState) {
   reload.title = active?.loading ? 'Stop loading' : 'Reload (Ctrl+R)';
 
   const url = active?.url ?? '';
+  $('#google-sign-in-help').hidden = !!active?.error || !googleSignInRecoveryUrl(url);
   $('#site-controls').hidden = !!active?.error || !/^https?:\/\//i.test(url);
   if (/^nabsun:\/\/settings\/?$/.test(url)) {
     omnibox.classList.remove('placeholder');
@@ -224,6 +226,11 @@ function closeNewTabAddress() {
 }
 
 function wireToolbar() {
+  const googleHelp = $<HTMLButtonElement>('#google-sign-in-help');
+  googleHelp.addEventListener('click', () => {
+    googleHelp.disabled = true;
+    void window.nabsun.window.googleSignInHelp().catch(() => {}).finally(() => { googleHelp.disabled = false; });
+  });
   $('#nav-back').addEventListener('click', () => {
     const id = activeTabId();
     if (id) window.nabsun.tabs.back(id);
