@@ -108,25 +108,29 @@ async function waitFor<T>(read: () => T | undefined | null, timeout: number): Pr
 }
 
 async function verifyReplyWatchdog() {
+  const received = new Set<string>();
   const server = createServer(async (request, response) => {
     let body = '';
     for await (const chunk of request) body += chunk;
     const { model } = JSON.parse(body) as { model: string };
     response.writeHead(200, { 'Content-Type': 'text/event-stream' });
     response.flushHeaders();
-    if (model === 'no response') return;
+    received.add(model);
+    if (model !== 'ongoing reply') return;
 
+    const token = 'data: ' + JSON.stringify({ choices: [{ delta: { content: 'Yes' }, finish_reason: null }] }) + '\n\n';
+    response.write(token);
     let sent = 0;
     const timer = setInterval(() => {
-      response.write('data: ' + JSON.stringify({ choices: [{ delta: { content: 'Yes' }, finish_reason: null }] }) + '\n\n');
-      if (++sent === 5) {
+      response.write(token);
+      if (++sent === 7) {
         response.end('data: ' + JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] }) + '\n\ndata: [DONE]\n\n');
       }
-    }, 100);
+    }, 500);
     response.once('close', () => clearInterval(timer));
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const provider = new LocalProvider(() => ({ serverPath: '', modelPath: '' }), () => DEFAULT_SETTINGS.localModel, 250);
+  const provider = new LocalProvider(() => ({ serverPath: '', modelPath: '' }), () => DEFAULT_SETTINGS.localModel, 3_000);
   Reflect.set(provider, 'port', (server.address() as { port: number }).port);
   Reflect.set(provider, 'server', new EventEmitter());
   const prepare = mock.method(provider, 'prepare', async () => {});
@@ -145,18 +149,21 @@ async function verifyReplyWatchdog() {
     return events;
   };
   try {
-    const ongoing = collect({ ...request, model: 'ongoing reply' });
-    await assert.rejects(collect(request), /Local AI stopped responding/);
-    assert.equal(stopped.mock.callCount(), 0, 'a stalled reply must not shut down another request');
-    assert.deepEqual((await ongoing).at(-1), { type: 'stop', reason: 'end_turn' });
+    const expiry = assert.rejects(collect(request), /Local AI stopped responding/).then(() => {
+      assert.ok(received.has(request.model), 'the request reached the server before its reply stalled');
+      assert.equal(stopped.mock.callCount(), 0, 'a stalled reply must not shut down another request');
+    });
+    const [, ongoing] = await Promise.all([expiry, collect({ ...request, model: 'ongoing reply' })]);
+    assert.deepEqual(ongoing.at(-1), { type: 'stop', reason: 'end_turn' });
     assert.equal(stopped.mock.callCount(), 0, 'a held configuration must remain available until released');
     release();
     assert.equal(stopped.mock.callCount(), 1, 'the stalled engine is recycled once all work finishes');
 
     const controller = new AbortController();
-    const pending = collect({ ...request, signal: controller.signal });
-    controller.abort(new Error('User pressed Stop'));
-    await assert.rejects(pending, /User pressed Stop/);
+    const pending = assert.rejects(collect({ ...request, model: 'cancelled reply', signal: controller.signal }), /User pressed Stop/);
+    await Promise.all([pending, waitFor(() => received.has('cancelled reply'), 2_000).then(() => {
+      controller.abort(new Error('User pressed Stop'));
+    })]);
     console.log('PASS Local AI stops a silent stream, leaves a parallel reply running, and preserves cancellation');
   } finally {
     release();
