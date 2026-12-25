@@ -9,6 +9,11 @@ history. **Published** dates use America/Chicago. A tag, a draft release or a
 package-version change is not treated as proof of publication. Earlier versions
 are marked accordingly, and their behavior may differ from the current product.
 
+## 2.0.0-rc.3 - Release candidate
+
+- Keep Local AI working when you import a configuration. Importing context size or thread settings preserves the model and engine files you chose. Profiles affected by earlier imports recover the missing settings.
+- Treat completed Local AI and OpenAI-compatible tasks as successful so you can save eligible tasks as workflows.
+
 ## 2.0.0-rc.2 - Release candidate
 
 - Start loading Local AI while you write your first message and keep it ready as you type. The assistant shows its startup progress and keeps a working indicator visible during the reply.

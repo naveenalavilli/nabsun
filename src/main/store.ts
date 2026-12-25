@@ -180,6 +180,8 @@ export class SettingsStore {
     // gains any newly-introduced keys.
     const s = this.store.get();
     const customSearchUrl = validSearchTemplate(s.customSearchUrl) ? s.customSearchUrl : '';
+    const local = s.localModel;
+    const localDefaults = DEFAULT_SETTINGS.localModel;
     return {
       ...DEFAULT_SETTINGS,
       ...s,
@@ -196,6 +198,15 @@ export class SettingsStore {
       models: { ...DEFAULT_SETTINGS.models, ...s.models },
       baseUrls: { ...DEFAULT_SETTINGS.baseUrls, ...s.baseUrls },
       cliPaths: { ...DEFAULT_SETTINGS.cliPaths, ...s.cliPaths },
+      localModel: {
+        serverPath: typeof local?.serverPath === 'string' ? local.serverPath : localDefaults.serverPath,
+        modelPath: typeof local?.modelPath === 'string' ? local.modelPath : localDefaults.modelPath,
+        visionProjectorPath: typeof local?.visionProjectorPath === 'string'
+          ? local.visionProjectorPath : localDefaults.visionProjectorPath,
+        contextSize: Number.isSafeInteger(local?.contextSize) && local.contextSize > 0
+          ? local.contextSize : localDefaults.contextSize,
+        threads: Number.isSafeInteger(local?.threads) && local.threads >= 0 ? local.threads : localDefaults.threads,
+      },
       autoApprove: { ...DEFAULT_SETTINGS.autoApprove, ...s.autoApprove },
       alwaysAllowTools: s.alwaysAllowTools ?? [],
       integrationControls:{plugins:s.integrationControls?.plugins===true,mcp:s.integrationControls?.mcp===true,extensions:s.integrationControls?.extensions===true},
@@ -214,7 +225,13 @@ export class SettingsStore {
   /** User-requested saves are durable before IPC reports success.
    * Background layout updates continue to use the debounced set(). */
   save(patch: Partial<Settings>): Settings {
-    this.store.commit({ ...this.get(), ...patch });
+    const current = this.get();
+    this.store.commit({
+      ...current,
+      ...patch,
+      // Configuration import strips file paths and can supply just one tuning field.
+      localModel: { ...current.localModel, ...patch.localModel },
+    });
     const next = this.get();
     for (const l of this.listeners) l(next);
     return next;

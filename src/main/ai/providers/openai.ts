@@ -116,8 +116,15 @@ export async function* streamChatCompletions(
         pending.set(tc.index, slot);
       }
 
-      if (choice.finish_reason) {
-        stopReason = choice.finish_reason === 'tool_calls' ? 'tool_use' : choice.finish_reason;
+      switch (choice.finish_reason) {
+        case 'stop':
+          stopReason = 'end_turn';
+          break;
+        case 'tool_calls':
+          stopReason = 'tool_use';
+          break;
+        default:
+          if (choice.finish_reason) stopReason = choice.finish_reason;
       }
     }
 

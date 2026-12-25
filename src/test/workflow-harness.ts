@@ -15,6 +15,7 @@ import { beginBatchRepair } from '../main/data/repair';
 import { Agent } from '../main/ai/agent';
 import { ApprovalManager } from '../main/ai/approvals';
 import { SessionStore } from '../main/ai/sessions';
+import { OpenAIProvider } from '../main/ai/providers/openai';
 import { SettingsStore } from '../main/store';
 import { HistoryStore } from '../main/history';
 import { TabManager, delay } from '../main/tabs';
@@ -82,6 +83,7 @@ class RecordProvider implements Provider {
   readonly id = 'anthropic' as const;
   readonly label = 'Record fixture';
   calls = 0;
+  constructor(private readonly completion: OpenAIProvider) {}
   async listModels() {
     return ['fixture'];
   }
@@ -124,7 +126,7 @@ class RecordProvider implements Provider {
         input: { ref: ref('Save entry') },
       };
     else {
-      yield { type: 'stop', reason: 'end_turn' };
+      yield* this.completion.stream(req);
       return;
     }
     yield { type: 'stop', reason: 'tool_use' };
@@ -136,6 +138,18 @@ async function main() {
   const received: string[] = [];
   const server = http.createServer((req, res) => {
     res.setHeader('Connection', 'close');
+    const completion = /^\/(?:([a-z_]+)\/)?v1\/chat\/completions$/.exec(req.url ?? '');
+    if (completion) {
+      res.setHeader('Content-Type', 'text/event-stream');
+      res.write('data: ' + JSON.stringify({
+        choices: [{ delta: { content: 'The entry was saved.' }, finish_reason: null }],
+      }) + '\n\n');
+      res.write('data: ' + JSON.stringify({
+        choices: [{ delta: {}, finish_reason: completion[1] ?? 'stop' }],
+      }) + '\n\n');
+      res.end('data: [DONE]\n\n');
+      return;
+    }
     if (req.url === '/save') {
       let body = '';
       req.on('data', (chunk) => (body += chunk));
@@ -206,7 +220,7 @@ async function main() {
   });
   tabs.setBounds({ x: 0, y: 0, width: 1100, height: 800 });
   const approvals = new ApprovalManager(settings),
-    provider = new RecordProvider();
+    provider = new RecordProvider(new OpenAIProvider(() => 'fixture', () => `${url}/v1`));
   const agent = new Agent({
     files,
     datasets,
@@ -226,6 +240,7 @@ async function main() {
     await delay(100);
     await agent.send(chat.id, 'Enter Row1 as Customer and save the entry.');
     assert.deepEqual(received, ['Row1']);
+    assert.equal(sessions.load(chat.id)?.messages.at(-1)?.stopReason, 'end_turn');
     const workflow = workflows.fromTrace(
       'Customer entry',
       agent.recordedTask(chat.id),
@@ -241,6 +256,16 @@ async function main() {
     console.log(
       'PASS successful agent task records a versioned, parameterized workflow with postconditions',
     );
+    for (const reason of ['length', 'content_filter']) {
+      const completion = new OpenAIProvider(() => 'fixture', () => `${url}/${reason}/v1`);
+      const events: StreamEvent[] = [];
+      for await (const event of completion.stream({
+        model: 'fixture', system: '', messages: [{ role: 'user', content: [{ type: 'text', text: 'Test' }] }],
+        tools: [], maxTokens: 32, thinking: false, signal: AbortSignal.timeout(5000),
+      })) events.push(event);
+      assert.deepEqual(events.at(-1), { type: 'stop', reason });
+    }
+    console.log('PASS response length and content policy stops stay distinct from successful completion');
     {
       // The server belongs to this parent process and survives the worker kill.
       received.length = 0;

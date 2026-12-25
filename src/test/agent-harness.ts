@@ -29,7 +29,7 @@ import { assertLive, type Tool } from '../main/ai/tools/types';
 import { assertFetchAllowed, tabTools, webTools } from '../main/ai/tools/workspace';
 import { redactArgs, sanitizeSettings, withoutSecrets } from '../main/ipc';
 import { HistoryStore } from '../main/history';
-import { SecretStore, SettingsStore } from '../main/store';
+import { DEFAULT_SETTINGS, SecretStore, SettingsStore } from '../main/store';
 import { TabManager } from '../main/tabs';
 
 let failures = 0;
@@ -1292,6 +1292,39 @@ app.whenReady().then(async () => {
       nestedExe.localModel?.contextSize === 4096 && nestedExe.localModel?.threads === 2,
       JSON.stringify(nestedExe.localModel),
     );
+    const previousLocalModel = settings.get().localModel;
+    const trustedLocalModel = {
+      ...previousLocalModel,
+      serverPath: path.join(tmp, 'trusted-engine'),
+      modelPath: path.join(tmp, 'trusted-model.gguf'),
+      visionProjectorPath: path.join(tmp, 'trusted-projector.gguf'),
+    };
+    try {
+      settings.save({ localModel: trustedLocalModel });
+      const expected = { ...trustedLocalModel, contextSize: 4096, threads: 2 };
+      assert.deepEqual(settings.save(nestedExe).localModel, expected);
+      assert.deepEqual(new SettingsStore().get().localModel, expected);
+      console.log('PASS partial imports update Local AI tuning and retain trusted paths after restart');
+    } finally {
+      settings.save({ localModel: previousLocalModel });
+    }
+
+    const legacyProfile = fs.mkdtempSync(path.join(tmp, 'local-settings-'));
+    app.setPath('userData', legacyProfile);
+    try {
+      fs.writeFileSync(path.join(legacyProfile, 'settings.json'), JSON.stringify({
+        approvalVersion: 1, onboardingCompleted: true, usageAgreementRequired: false,
+        localModel: { modelPath: null, visionProjectorPath: 12, contextSize: 4096, threads: 2 },
+      }));
+      const legacy = new SettingsStore();
+      const expected = { ...DEFAULT_SETTINGS.localModel, contextSize: 4096, threads: 2 };
+      assert.deepEqual(legacy.get().localModel, expected);
+      assert.deepEqual(legacy.save({ localModel: { ...legacy.get().localModel, threads: 4 } }).localModel,
+        { ...expected, threads: 4 });
+      console.log('PASS damaged Local AI settings recover default paths and keep the saved tuning');
+    } finally {
+      app.setPath('userData', tmp);
+    }
 
     // These name a program to run, or a host that will receive a credential.
     const executables = sanitizeSettings({

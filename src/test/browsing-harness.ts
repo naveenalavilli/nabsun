@@ -1547,7 +1547,6 @@ app.whenReady().then(async () => {
         Math.abs(tab.wc.getZoomFactor() - wheelScale) < 0.001);
     } finally {
       if (tab.wc.debugger.isAttached()) tab.wc.debugger.detach();
-      window.hide();
       tabs.zoom(tab.id, 'reset');
     }
 
@@ -1574,8 +1573,8 @@ app.whenReady().then(async () => {
 
     /* ---------------------------------------------------------- tab model */
 
-    // Native pinch synthesizes a compositor gesture. Test it on its own
-    // tab after the wheel and layout checks so its input state stays isolated.
+    // Use a fresh tab for the compositor gesture, and keep the window visible
+    // to avoid racing the OS focus change between the two native input tests.
     const pinchTab = tabs.create(`${origin}/`);
     try {
       await until(() => pinchTab.wc.getTitle() === 'Home Page' && !pinchTab.wc.isLoading());

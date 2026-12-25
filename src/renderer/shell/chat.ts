@@ -832,7 +832,9 @@ export class ChatView {
     for (const block of msg.blocks) this.appendBlock(body, block);
 
     root.append(who, body);
-    if (msg.role === 'assistant') this.appendActionSummary(root, !!msg.stopReason && msg.stopReason !== 'end_turn');
+    // Older Chat Completions replies stored the wire protocol's successful stop reason.
+    if (msg.role === 'assistant') this.appendActionSummary(root,
+      !!msg.stopReason && msg.stopReason !== 'end_turn' && msg.stopReason !== 'stop');
     if (msg.stopMessage) root.appendChild(this.createNotice(msg.stopMessage, msg.stopReason === 'error' ? 'error' : 'muted'));
     if (msg.usage) this.renderUsage(root, msg.usage);
     return root;
