@@ -191,6 +191,7 @@ async function main() {
     });
     await until(() => Boolean(failStartup));
     const startupUI = win.assistant.webContents;
+    await until(() => startupUI.executeJavaScript('document.querySelector(".assistant-startup .sunrise-loader img")?.naturalWidth === 92'));
     assert.equal(await startupUI.executeJavaScript(`
       document.querySelector('#assistant-startup-status').textContent === 'Opening the assistant…' &&
       getComputedStyle(document.querySelector('.assistant-startup')).display !== 'none' &&
@@ -198,6 +199,7 @@ async function main() {
     `), true);
     failStartup?.();
     await until(() => startupUI.executeJavaScript('!document.querySelector("#assistant-startup-retry").hidden'));
+    assert.equal(await startupUI.executeJavaScript('document.querySelector(".assistant-startup").classList.contains("is-failed")'), true);
     await startupUI.executeJavaScript(`(() => {
       const files = document.querySelector('#attached-files');
       const replace = files.replaceChildren;
@@ -1335,6 +1337,28 @@ async function main() {
     console.log('PASS folder button opens chat-bound access, shows read-only mode and location, cancellation adds nothing, and Disconnect revokes it');
 
     const permissionSession=fs.readdirSync(path.join(tmp,'sessions')).find(name=>name.endsWith('.json'))!.slice(0,-5);
+    const loaderMessage = 'local-loader-fixture';
+    win.send(CH.agentEvent, { type: 'turn_start', sessionId: permissionSession, messageId: loaderMessage });
+    win.send(CH.agentEvent, { type: 'local_phase', messageId: loaderMessage, phase: 'starting' });
+    await until(() => startupUI.executeJavaScript(`
+      document.querySelector('.activity.is-startup [aria-hidden] img')?.naturalWidth === 92 &&
+      document.querySelector('.activity.is-startup [class="activity-label"]').textContent === 'Getting the assistant ready…' &&
+      !document.querySelector('#stop').hidden
+    `));
+    win.send(CH.agentEvent, { type: 'local_phase', messageId: loaderMessage, phase: 'preparing' });
+    await until(() => startupUI.executeJavaScript('document.querySelector(".activity.is-startup").textContent.includes("Preparing your reply")'));
+    win.send(CH.agentEvent, { type: 'text_delta', messageId: loaderMessage, delta: 'The reply has started.' });
+    await until(() => startupUI.executeJavaScript('document.querySelector(".activity:not(.is-startup) .activity-label")?.textContent.includes("Working")'));
+    win.send(CH.agentEvent, { type: 'tool_start', messageId: loaderMessage, toolCallId: 'order-fixture', name: 'browser_snapshot', input: {} });
+    win.send(CH.agentEvent, { type: 'text_delta', messageId: loaderMessage, delta: 'Text after the tool.' });
+    win.send(CH.agentEvent, { type: 'turn_end', sessionId: permissionSession, messageId: loaderMessage, stopReason: 'end_turn' });
+    await until(() => startupUI.executeJavaScript(`
+      document.querySelector('#stop').hidden &&
+      document.querySelector('#transcript').textContent.includes('The reply has started.') &&
+      Array.from(document.querySelectorAll('.tool[data-action="browser_snapshot"]')).at(-1)
+        ?.nextElementSibling?.textContent.trim() === 'Text after the tool.'
+    `));
+    console.log('PASS local startup shows the sunrise and real stages, keeps Stop available, and continues showing working activity');
     for (const [raw, expected] of [
       ['Ollama request failed (404). Is the server running at http://127.0.0.1:11434? {"error":"model llama3.1 not found"}', 'isn’t installed on your Ollama server'],
       ['Codex (CLI) exited with code 1.\nError: Not logged in. Run codex login or set CODEX_API_KEY.', 'Sign in to your ChatGPT account again'],

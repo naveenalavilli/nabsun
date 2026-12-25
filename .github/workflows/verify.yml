@@ -50,14 +50,16 @@ jobs:
           $isRelease = 'false'
           if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -eq 'refs/heads/main') {
             $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-            $tag = "v$version"
-            $existing = git ls-remote --tags origin "refs/tags/$tag"
-            if ($LASTEXITCODE -ne 0) { throw 'Could not verify the production release tag.' }
-            if (-not $existing) {
-              if ($env:MAC_SIGNING_ENABLED -ne 'true') {
-                throw 'A new production version requires MAC_SIGNING_ENABLED=true. Refusing an unsigned Mac release.'
+            if ($version -match '^\d+\.\d+\.\d+$') {
+              $tag = "v$version"
+              $existing = git ls-remote --tags origin "refs/tags/$tag"
+              if ($LASTEXITCODE -ne 0) { throw 'Could not verify the production release tag.' }
+              if (-not $existing) {
+                if ($env:MAC_SIGNING_ENABLED -ne 'true') {
+                  throw 'A new production version requires MAC_SIGNING_ENABLED=true. Refusing an unsigned Mac release.'
+                }
+                $isRelease = 'true'
               }
-              $isRelease = 'true'
             }
           }
           "production-release=$isRelease" >> $env:GITHUB_OUTPUT
@@ -228,18 +230,16 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: vendor/models/*.gguf
-          key: model-${{ runner.os }}-${{ runner.arch }}-v1-${{ hashFiles('scripts/fetch-local-model.mjs') }}
-          restore-keys: |
-            model-${{ runner.os }}-${{ runner.arch }}-v1-
+          key: test-models-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/shared/localModel.json', 'src/shared/graniteModel.json') }}
       - name: Fetch and verify embedded payload
         timeout-minutes: 20
-        run: ./scripts/ci-run.ps1 fetch:model
+        run: ./scripts/ci-run.ps1 fetch:model -ScriptArguments '--all-models'
       - name: Check release payload
         run: ./scripts/ci-run.ps1 check:payload
 
       # A later test failure should not force another gigabyte download.
       - name: Cache verified model weights
-        if: steps.model-cache.outputs.cache-hit != 'true'
+        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.model-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: vendor/models/*.gguf
@@ -283,19 +283,25 @@ jobs:
         run: |
           npm run verify:cli
           node scripts/electron-run.mjs dist/test/cli-harness.js
-      - uses: actions/cache@v4
+      - name: Restore model weights
+        id: model-cache
+        uses: actions/cache/restore@v4
         with:
           path: vendor/models/*.gguf
-          key: model-${{ runner.os }}-${{ runner.arch }}-v1-${{ hashFiles('scripts/fetch-local-model.mjs', 'scripts/engine-payload.mjs') }}
-          restore-keys: |
-            model-${{ runner.os }}-${{ runner.arch }}-v1-
+          key: test-models-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/shared/localModel.json', 'src/shared/graniteModel.json') }}
       - name: Fetch and verify native payload
         timeout-minutes: 20
         run: |
-          npm run fetch:model
+          npm run fetch:model -- --all-models
           npm run check:payload
+      - name: Cache verified model weights
+        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.model-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: vendor/models/*.gguf
+          key: ${{ steps.model-cache.outputs.cache-primary-key }}
       - name: Verify browser, agents and local inference
-        timeout-minutes: 15
+        timeout-minutes: 25
         env:
           NABSUN_REQUIRE_LOCAL: '1'
         run: |
@@ -361,18 +367,11 @@ jobs:
         run: npm ci --include=dev
       - name: Ensure Electron is installed
         run: npm run setup
-      - name: Restore model weights
-        uses: actions/cache/restore@v4
-        with:
-          path: vendor/models/*.gguf
-          key: model-${{ runner.os }}-${{ runner.arch }}-v1-${{ hashFiles('scripts/fetch-local-model.mjs', 'scripts/engine-payload.mjs') }}
-          restore-keys: |
-            model-${{ runner.os }}-${{ runner.arch }}-v1-
       - name: Fetch and verify embedded payload
         timeout-minutes: 20
         run: |
-          npm run fetch:model
-          npm run check:payload
+          npm run fetch:model -- --engine-only
+          npm run check:payload -- --engine-only
       - name: Build the macOS app
         timeout-minutes: 40
         run: |
@@ -452,13 +451,7 @@ jobs:
       - run: node --test scripts/verify-macos-signing.cjs
       - run: bash -n scripts/verify-macos-signatures.sh
       - run: bash -n scripts/smoke-macos-app.sh
-      - uses: actions/cache/restore@v4
-        with:
-          path: vendor/models/*.gguf
-          key: model-${{ runner.os }}-${{ runner.arch }}-v1-${{ hashFiles('scripts/fetch-local-model.mjs', 'scripts/engine-payload.mjs') }}
-          restore-keys: |
-            model-${{ runner.os }}-${{ runner.arch }}-v1-
-      - run: npm run fetch:model
+      - run: npm run fetch:model -- --engine-only
       - run: npm run build
       - run: npm run icon
       - name: Build and notarize Developer ID application
@@ -591,13 +584,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - run: npm ci --include=dev
       - run: npm run setup
-      - uses: actions/cache/restore@v4
-        with:
-          path: vendor/models/*.gguf
-          key: model-${{ runner.os }}-${{ runner.arch }}-v1-${{ hashFiles('scripts/fetch-local-model.mjs') }}
-          restore-keys: |
-            model-${{ runner.os }}-${{ runner.arch }}-v1-
-      - run: ./scripts/ci-run.ps1 fetch:model
+      - run: ./scripts/ci-run.ps1 fetch:model -ScriptArguments '--engine-only'
       - run: npm run build
       - run: npm run icon
       - name: Sign in to Azure with a short-lived GitHub identity
@@ -650,14 +637,9 @@ jobs:
           cache: npm
       - run: npm ci --include=dev
       - run: npm run setup
-      - name: Cache local model weights
-        uses: actions/cache@v4
-        with:
-          path: vendor/models/*.gguf
-          key: model-${{ runner.os }}-${{ runner.arch }}-v1-${{ hashFiles('src/shared/localModel.json') }}
       - name: Build Linux packages
         run: |
-          npm run fetch:model
+          npm run fetch:model -- --engine-only
           npm run dist:linux -- --x64 --publish never
       - name: Verify Linux downloads
         id: linux
@@ -733,16 +715,9 @@ jobs:
         run: npm ci --include=dev
       - name: Ensure Electron is installed
         run: npm run setup
-      - name: Restore model weights
-        uses: actions/cache/restore@v4
-        with:
-          path: vendor/models/*.gguf
-          key: model-${{ runner.os }}-${{ runner.arch }}-v1-${{ hashFiles('scripts/fetch-local-model.mjs') }}
-          restore-keys: |
-            model-${{ runner.os }}-${{ runner.arch }}-v1-
       - name: Fetch and verify embedded payload
         timeout-minutes: 20
-        run: ./scripts/ci-run.ps1 fetch:model
+        run: ./scripts/ci-run.ps1 fetch:model -ScriptArguments '--engine-only'
       # Verification builds must never attempt to create a GitHub release.
       - name: Build installers
         if: needs.release-status.outputs.production-release != 'true'
@@ -956,7 +931,7 @@ jobs:
             | `Nabsun-${{ steps.installers.outputs.version }}-linux-x86_64.AppImage` | Linux x64 AppImage tested on Ubuntu 24.04. |
             | `SHA256SUMS.txt` | Checksums for all eight downloads. |
 
-            Installers include the native Local AI engine but omit the optional 1.3 GB model weights. On first launch, choose whether to download the pinned, SHA-256-verified model, connect another assistant, or just browse. Existing custom and earlier bundled models remain supported.
+            Installers include the Local AI engine. On first launch, download one verified model, Qwen3 1.7B (1.3 GB) or IBM Granite 4.1 3B (2.1 GB), connect another assistant, or just browse. Existing custom and previously bundled models remain supported.
 
             **Windows is Authenticode signed and timestamped. macOS is Developer ID signed and Apple-notarized.**
 
@@ -1042,15 +1017,15 @@ jobs:
             npm.cmd run $check
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: vendor/models/*.gguf
-          key: model-${{ runner.os }}-${{ runner.arch }}-v1-${{ hashFiles('scripts/fetch-local-model.mjs') }}
-          restore-keys: |
-            model-${{ runner.os }}-${{ runner.arch }}-v1-
-      - name: Fetch and verify pinned model and engine
+          key: test-models-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/shared/localModel.json', 'src/shared/graniteModel.json') }}
+      - name: Fetch and verify pinned models and engine
+        env:
+          NABSUN_REQUIRE_LOCAL: '1'
         run: |
-          npm.cmd run fetch:model
+          npm.cmd run fetch:model -- --all-models
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm.cmd run check:payload
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

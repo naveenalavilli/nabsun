@@ -11,6 +11,7 @@ import {
 } from 'electron';
 import { randomUUID, createHash } from 'node:crypto';
 import { JsonStore, secureStorageUsable } from './store';
+import { brandWindow } from './windowBranding';
 
 interface Answer {
   username: string;
@@ -63,6 +64,7 @@ export const nativeAuthPrompt: AuthPrompt = async (challenge, owner) => {
       partition: 'network-auth-' + randomUUID(),
     },
   });
+  brandWindow(window);
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event) => event.preventDefault());
   const cancel = () => {

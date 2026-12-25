@@ -9,7 +9,14 @@ history. **Published** dates use America/Chicago. A tag, a draft release or a
 package-version change is not treated as proof of publication. Earlier versions
 are marked accordingly, and their behavior may differ from the current product.
 
-## Unreleased
+## 2.0.0-rc.2 - Release candidate
+
+- Start loading Local AI while you write your first message and keep it ready as you type. The assistant shows its startup progress and keeps a working indicator visible during the reply.
+- Show the selected Local AI model in Settings and diagnostics. Clean up unfinished weights when switching, explain missing custom model files, and let active requests finish before changing models.
+- Show both Local AI models during setup and let you retry if checking the model or starting a download fails.
+- Cancel or discard an unfinished model download from setup or Settings. Local AI keeps using the same settings until a running chat or repair batch finishes.
+- Workflow repairs stop using the previous connection when you switch assistants. Local AI retries a bad download from the beginning and prevents background startup while Nabsun is quitting.
+- Local AI unloads after you switch assistants and can recover from an unresponsive engine. Advanced settings save each edit independently, and interrupted workflow repairs explain how to continue.
 
 ## 2.0.0-rc.1 - Release candidate
 

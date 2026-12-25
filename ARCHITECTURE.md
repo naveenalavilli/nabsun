@@ -179,13 +179,22 @@ Providers normalize streaming text, reasoning, tool calls, usage, and stop event
 Adapters support Anthropic, OpenAI, Ollama, optional local AI, and delegated
 Codex, Claude Code, and GitHub Copilot.
 
-The local adapter starts the included `llama-server` lazily, reuses it across
-turns, and stops it on shutdown. It serves the selected Qwen3 1.7B or IBM Granite 4.1 3B
+The local adapter can start the included `llama-server` as the user writes a draft.
+An unused warm-up expires 45 seconds after the engine is ready or the latest
+throttled typing update, whichever is later. Sending a prompt starts or joins the
+same load while the agent reads the page. The server is reused across Local AI turns
+and unloads when another assistant is selected and active Local AI tasks finish.
+On Unix, an unresponsive engine is force-stopped after a short shutdown grace period.
+The engine serves the selected Qwen3 1.7B or IBM Granite 4.1 3B
 GGUF over authenticated loopback. The download manager persists a single selection,
 resumes and verifies downloads against the selected model pin, and requires removal
-of an installed managed model before switching. Existing Qwen files and receipts
+of an installed managed model before switching. Starting a different model download
+discards the previous unfinished download. Model changes require idle inference
+and wait for the engine to exit before removing weights it is using. Existing Qwen files and receipts
 keep their names. Bundled files match the selected model, and a custom model path
-overrides the selection. Model and engine paths remain configurable.
+overrides the selection. Changes to advanced Local AI settings apply the next time
+the engine is used after active chats and repair batches finish. Release verification runs
+both pinned models through the same browser tool request.
 
 Codex and Claude Code delegate their internal loop and expose Nabsun through MCP.
 Prompts travel over stdin. Launcher resolution supports native binaries, npm

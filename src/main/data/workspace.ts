@@ -3,7 +3,7 @@ import { BatchRunner } from './batchRunner';
 import { BatchStore } from './batches';
 import { DatasetStore } from './datasets';
 import { WorkflowStore } from './workflowStore';
-import { createRepair } from './repair';
+import { beginBatchRepair } from './repair';
 import type { FileStore } from '../files';
 import type { Agent } from '../ai/agent';
 import type { SessionStore } from '../ai/sessions';
@@ -40,7 +40,7 @@ export class DataWorkspace {
       sessions,
       settings,
       changed,
-      createRepair(providers, settings),
+      () => beginBatchRepair(providers, settings),
     );
   }
   check(scope: string) {

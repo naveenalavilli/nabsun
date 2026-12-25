@@ -17,25 +17,38 @@ async function main() {
     const results = await win.webContents.executeJavaScript(`(async () => {
       ${bundles.map(b => b.outputFiles[0].text).join('\n')}
       const results = [];
+      const rendererErrors = [];
+      window.addEventListener('error', event => rendererErrors.push(event.message));
       const check = (name, ok) => { if (!ok) throw Error(name); results.push(name); };
       const tick = () => new Promise(r => setTimeout(r, 20));
       let settings = { interfaceLanguage: 'en', provider: 'codex-cli', models: { 'codex-cli': '', 'claude-cli': 'opus', local: 'local-model' }, onboardingCompleted: false };
       let fail = false, finished, modelChanged = () => {}, downloadCalls = 0, cancelCalls = 0;
-      let modelStatus = { state:'ready', source:'bundled', downloadedBytes:1282439264, totalBytes:1282439264, displayName:'Qwen3 1.7B' };
+      let failModelCheck = true, failDownloadRequest = false;
+      const bundledQwen = { state:'ready', source:'bundled', modelId:'qwen', downloadedBytes:1282439264, totalBytes:1282439264, displayName:'Qwen3 1.7B' };
+      let modelStatus = bundledQwen;
       window.nabsun = { settings: {
         get: async () => structuredClone(settings),
         set: async patch => { if (fail) throw Error('Fixture'); settings = { ...settings, ...patch }; return structuredClone(settings); }
       }, localModel: {
-        status: async () => structuredClone(modelStatus),
+        status: async () => { if (failModelCheck) throw Error('Fixture'); return structuredClone(modelStatus); },
         onStatus: callback => { modelChanged = callback; return () => {}; },
         select: async modelId => {
-          modelStatus = {...modelStatus, modelId, displayName:'IBM Granite 4.1 3B', totalBytes:2099501664};
+          modelStatus = {state:'available', downloadedBytes:0, modelId, displayName:'IBM Granite 4.1 3B', totalBytes:2099501664};
           modelChanged(structuredClone(modelStatus));
           return structuredClone(modelStatus);
         },
-        download: async () => { downloadCalls++; modelStatus = {...modelStatus,state:'downloading',source:undefined,downloadedBytes:320000000}; modelChanged(structuredClone(modelStatus)); return structuredClone(modelStatus); },
+        download: async () => {
+          if (failDownloadRequest) throw Error('Fixture');
+          downloadCalls++; modelStatus = {...modelStatus,state:'downloading',source:undefined,downloadedBytes:320000000};
+          modelChanged(structuredClone(modelStatus)); return structuredClone(modelStatus);
+        },
         cancel: () => { cancelCalls++; },
         remove: async () => modelStatus,
+        discardPartial: async () => {
+          modelStatus = {...modelStatus, state:'available', downloadedBytes:0, hasPartialDownload:false, error:undefined, failure:undefined};
+          modelChanged(structuredClone(modelStatus));
+          return modelStatus;
+        },
       }};
       const main = document.querySelector('main');
       const mount = () => main.replaceChildren(Models.modelPicker(structuredClone(settings), () => {}));
@@ -74,6 +87,20 @@ async function main() {
       settings.provider = 'claude-cli';
       const welcome = new Welcome.OnboardingView(main, (...args) => { finished = args; });
       welcome.render(); await tick();
+      const chosenModel = () => main.querySelector('.local-model-choices input:checked')?.value;
+      const modelOptions = () => [...main.querySelectorAll('.local-model-choices input')].map(input => input.value);
+      const retryCheck = main.querySelector('[data-model-action=retry-status]');
+      check('setup can retry a failed status check', retryCheck && !retryCheck.disabled && main.textContent.includes('Could not check the local model.'));
+      failModelCheck = false; retryCheck.click(); await tick();
+      check('setup shows both visible model choices when bundled Qwen is ready', modelOptions().join(',') === 'qwen,granite' && chosenModel() === 'qwen' &&
+        main.querySelector('input[value=granite]').getClientRects().length > 0 && !main.querySelector('input[value=granite]').matches(':disabled'));
+      main.querySelector('input[value=granite]').focus();
+      main.querySelector('input[value=granite]').click(); await tick();
+      check('bundled Qwen can switch to Granite without starting the download', chosenModel() === 'granite' && downloadCalls === 0 &&
+        main.querySelector('[data-model-action=download]').textContent.includes('2.1 GB'));
+      check('setup keeps focus on Granite after selection', document.activeElement === main.querySelector('input[value=granite]'));
+      modelStatus = bundledQwen;
+      modelChanged(structuredClone(modelStatus));
       check('first visit shows setup while the optional tour stays collapsed', !main.querySelector('.guide-tour').open);
       check('browse-only choice appears before the optional tour', !!(main.querySelector('[data-model-action=skip]').compareDocumentPosition(main.querySelector('.guide-tour')) & Node.DOCUMENT_POSITION_FOLLOWING));
       welcome.openGuide();
@@ -132,19 +159,33 @@ async function main() {
       modelStatus = { state:'available', downloadedBytes:0, totalBytes:1282439264, displayName:'Qwen3 1.7B' };
       modelChanged(structuredClone(modelStatus)); welcome.render(settings);
       check('slim first run shows both sign-ins and the download size', main.querySelector('[data-model-action=codex-cli]').textContent === 'Sign in with ChatGPT' && main.querySelector('[data-model-action=claude-cli]').textContent === 'Sign in with Claude' && main.querySelector('[data-model-action=download]').textContent === 'Download AI for this computer (1.3 GB)');
-      const modelPicker = main.querySelector('[data-model-picker] select');
-      check('Local AI offers exactly one choice between Qwen and Granite', !modelPicker.multiple && Array.from(modelPicker.options).map(option => option.value).join(',') === 'qwen,granite');
-      modelPicker.value = 'granite';
-      modelPicker.dispatchEvent(new Event('change'));
+      check('Local AI offers exactly one choice between Qwen and Granite', modelOptions().join(',') === 'qwen,granite' && main.querySelectorAll('.local-model-choices input:checked').length === 1);
+      main.querySelector('.local-model-choices input[value=granite]').click();
       await tick();
-      check('selecting Granite updates the download before it starts', main.querySelector('[data-model-picker] select').value === 'granite' && main.querySelector('[data-model-action=download]').textContent.includes('2.1 GB') && downloadCalls === 0);
+      check('selecting Granite updates the download before it starts', chosenModel() === 'granite' && main.querySelector('[data-model-action=download]').textContent.includes('2.1 GB') && downloadCalls === 0);
+      failDownloadRequest = true;
+      main.querySelector('[data-model-action=download]').click(); await tick();
+      check('a rejected download request is explained and can be retried',
+        !main.querySelector('[data-model-action=download]').disabled &&
+        main.querySelector('[data-model-download-status]').textContent.includes('Could not start the Local AI download'));
+      failDownloadRequest = false;
       main.querySelector('[data-model-action=download]').click(); await tick();
       check('local download shows calm progress without completing onboarding', downloadCalls === 1 && main.querySelector('progress').value === 15 && !finished);
-      main.querySelector('[data-model-action=cancel]').click();
+      const cancelDownload = main.querySelector('[data-model-action=cancel]');
+      const browseDuringDownload = main.querySelector('[data-model-action=skip]');
+      const accountDuringDownload = main.querySelector('[data-model-action=codex-cli]');
+      cancelDownload.focus();
+      cancelDownload.dispatchEvent(new MouseEvent('mousedown', {bubbles:true}));
+      modelStatus = {...modelStatus, downloadedBytes:630000500}; modelChanged(structuredClone(modelStatus));
+      check('progress preserves cancel, browse, and sign-in controls and focus', cancelDownload === main.querySelector('[data-model-action=cancel]') &&
+        browseDuringDownload === main.querySelector('[data-model-action=skip]') && accountDuringDownload === main.querySelector('[data-model-action=codex-cli]') &&
+        document.activeElement === cancelDownload && main.querySelector('progress').value === 30);
+      cancelDownload.dispatchEvent(new MouseEvent('mouseup', {bubbles:true}));
+      cancelDownload.click();
       check('model download can be cancelled without changing settings', cancelCalls === 1 && !settings.onboardingCompleted);
       const sentReports = [];
       window.nabsun.config = { submitFeedback: async report => { sentReports.push(report); } };
-      modelStatus = { state:'failed', downloadedBytes:320000000, totalBytes:1282439264, displayName:'Qwen3 1.7B', error:'The local AI model could not be downloaded. Check your connection and try again.', failure:{stage:'download',code:'stalled'} };
+      modelStatus = { state:'failed', modelId:'qwen', downloadedBytes:320000000, totalBytes:1282439264, displayName:'Qwen3 1.7B', error:'The local AI model could not be downloaded. Check your connection and try again.', failure:{stage:'download',code:'stalled'} };
       modelChanged(structuredClone(modelStatus));
       check('failed model download is retryable and preserves its partial progress', main.textContent.includes('Try download again') && main.textContent.includes('could not be downloaded'));
       fail = true; main.querySelector('[data-model-action=skip]').click(); await tick(); fail = false;
@@ -154,11 +195,43 @@ async function main() {
       check('a download failure does not submit a report automatically', sentReports.length === 0);
       main.querySelector('[data-download-report]').click(); await tick();
       check('an explicit download report sends only the failure classification and basic diagnostics',
-        sentReports.length === 1 && sentReports[0].message === 'Local AI download failed. Stage: download. Error code: stalled.' &&
+        sentReports.length === 1 && sentReports[0].message === 'Local AI download failed. Model: qwen. Stage: download. Error code: stalled.' &&
         sentReports[0].diagnostics && !sentReports[0].email && main.textContent.includes('Download report sent.'));
-      modelStatus = { state:'ready', source:'managed', downloadedBytes:1282439264, totalBytes:1282439264, displayName:'Qwen3 1.7B' };
+      main.querySelector('[data-model-action=discard-partial]').click(); await tick();
+      check('setup can discard a partial without switching models', modelStatus.modelId === 'qwen' &&
+        modelStatus.downloadedBytes === 0 && !main.querySelector('[data-model-action=discard-partial]'));
+      const setPreferences = window.nabsun.settings.set;
+      let finishSetup, saves = 0;
+      window.nabsun.settings.set = patch => { saves++; return new Promise(resolve => { finishSetup = async () => resolve(await setPreferences(patch)); }); };
+      main.querySelector('[data-model-action=skip]').click();
+      modelStatus = {...bundledQwen, state:'downloading', downloadedBytes:200}; modelChanged(structuredClone(modelStatus));
+      const secondChoice = main.querySelector('[data-model-action=codex-cli]');
+      secondChoice.dispatchEvent(new MouseEvent('click', {bubbles:true}));
+      check('a status change keeps setup locked until its single save completes', secondChoice.disabled && saves === 1);
+      await finishSetup(); await tick();
+      window.nabsun.settings.set = setPreferences;
+      check('the original setup choice wins', finished?.[1] === 'browse');
+      welcome.render();
+      modelStatus = { state:'failed', downloadedBytes:0, totalBytes:1282439264, displayName:'Custom model', source:'custom', selectionLocked:true, error:'The custom model file is missing. Update or clear its path in Advanced settings for Local AI.' };
       modelChanged(structuredClone(modelStatus));
+      const locked = main.querySelector('[data-model-action=download]');
+      locked.click(); await tick();
+      check('a missing custom file disables download and links to Assistant choice', locked.disabled && downloadCalls === 1 &&
+        main.textContent.includes('The custom model file is missing.') && !!main.querySelector('[data-model-action=local-settings]'));
+      const announcement = main.querySelector('[data-local-model-announcement]');
+      modelStatus = {...bundledQwen, state:'verifying'};
+      modelChanged(structuredClone(modelStatus));
+      modelStatus = { ...bundledQwen, source:'managed', selectionLocked:true };
+      modelChanged(structuredClone(modelStatus));
+      check('download completion updates a persistent status for screen readers',
+        announcement === main.querySelector('[data-local-model-announcement]') && announcement.getAttribute('role') === 'status' &&
+        announcement.textContent === 'Local AI download is ready.');
       check('verified managed model becomes the existing start flow', main.textContent.includes('Start with local AI') && main.textContent.includes('downloaded and ready'));
+      check('installed model shows Granite and points to the removal controls in Settings', modelOptions().includes('granite') &&
+        main.querySelector('.local-model-choices input[value=granite]').matches(':disabled') && !!main.querySelector('[data-model-action=local-settings]'));
+      check('the Settings shortcut makes the provider switch explicit', main.querySelector('[data-model-action=local-settings]').textContent.includes('Switch to Local AI'));
+      main.querySelector('[data-model-action=local-settings]').click(); await tick();
+      check('the Settings shortcut opens Local AI controls', finished?.[1] === 'settings' && settings.provider === 'local');
 
       settings = {...settings, onboardingCompleted:false, usageAgreementRequired:true, usageAgreementVersion:0};
       let exited = 0;
@@ -210,6 +283,7 @@ async function main() {
       check('language survives remount and translates account and download choices', main.querySelector('select').value === 'es' && main.querySelector('[data-model-action=codex-cli]').textContent === 'Iniciar sesión con ChatGPT');
       await pickLanguage('en');
       check('switching back restores the English copy', main.querySelector('h1').textContent === 'Choose your assistant' && main.querySelector('[data-model-action=codex-cli]').textContent === 'Sign in with ChatGPT');
+      check('guide remounts without renderer errors', rendererErrors.length === 0);
       return results;
     })()`);
     results.forEach(name => console.log('PASS ' + name));

@@ -33,6 +33,8 @@ test('the actual workflow publishes only the verified commit and keeps prereleas
   assert.match(gate.if,/workflow_dispatch/);
   assert.match(gate.if,/github.ref == 'refs\/heads\/pre-release'/);
   assert.match(gate.run,/git ls-remote --tags/);
+  const productionStatus = workflow.jobs['release-status'].steps.find(step => step.id === 'release');
+  assert.match(productionStatus.run, /if \(\$version -match '\^\\d\+\\\.\\d\+\\\.\\d\+\$'\) \{\s+\$tag = "v\$version"\s+\$existing = git ls-remote/);
   const publish=steps.find(step=>step.name==='Publish branch prerelease');
   const build=steps.find(step=>step.name==='Build installers');
   assert.match(build.run,/if \(\$version -match[^\n]+\n\s+\.\/scripts\/ci-run\.ps1 dist:win:ci:setup/);

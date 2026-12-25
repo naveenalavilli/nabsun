@@ -89,12 +89,19 @@ test('the startup probe catches a missing native macOS dependency', { skip: proc
     await fs.copyFile(new URL(name, import.meta.url), path.join(root, 'scripts', name));
   }
   await fs.mkdir(path.join(root, 'src/shared'), { recursive: true });
-  await fs.copyFile(new URL('../src/shared/localModel.json', import.meta.url), path.join(root, 'src/shared/localModel.json'));
+  const modelPins = [];
+  for (const name of ['localModel.json', 'graniteModel.json']) {
+    const pin = JSON.parse(await fs.readFile(new URL(`../src/shared/${name}`, import.meta.url), 'utf8'));
+    // The gate reads the manifest sizes. Use tiny fixture files.
+    pin.bytes = 128;
+    modelPins.push(pin);
+    await fs.writeFile(path.join(root, 'src/shared', name), JSON.stringify(pin));
+  }
   const files = {
     'vendor/llama/libllama-server-impl.dylib': 1_000_000,
     'vendor/llama/libggml-base.dylib': 100_000,
     'vendor/llama/LICENSE-llama.cpp.txt': 1_000,
-    'vendor/models/Qwen3-1.7B-Q4_K_M.gguf': 1_000_000_000,
+    ...Object.fromEntries(modelPins.map(pin => [`vendor/models/${pin.file}`, pin.bytes])),
     'vendor/models/LICENSE-Apache-2.0.txt': 6_000,
     'vendor/models/MODEL-LICENSE.txt': 1_000,
     'THIRD-PARTY-NOTICES.md': 1_000,
@@ -108,9 +115,16 @@ test('the startup probe catches a missing native macOS dependency', { skip: proc
   }
   const manifest = await buildEngineManifest(dir, { version: 'fixture', target: `${process.platform}-${process.arch}` });
   await fs.writeFile(path.join(dir, '.manifest.json'), JSON.stringify(manifest));
-  const gate = () => spawnSync(process.execPath, [path.join(root, 'scripts/check-release-payload.mjs')], { encoding: 'utf8' });
+  const gate = (...args) => spawnSync(process.execPath, [path.join(root, 'scripts/check-release-payload.mjs'), ...args], { encoding: 'utf8' });
   let result = gate();
   assert.equal(result.status, 0, result.stderr);
+  const granite = path.join(root, 'vendor', 'models', modelPins[1].file);
+  await fs.unlink(granite);
+  result = gate();
+  assert.equal(result.status, 1);
+  assert.ok(result.stderr.includes(modelPins[1].file));
+  assert.equal(gate('--engine-only').status, 0);
+  await fs.writeFile(granite, Buffer.alloc(modelPins[1].bytes));
   await fs.unlink(library);
   assert.throws(() => assertEngineStarts(server));
   result = gate();

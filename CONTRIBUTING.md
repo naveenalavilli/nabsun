@@ -39,9 +39,14 @@ npm run verify
 ```
 
 The suite covers browser behavior, page tools, agent approvals, MCP, CLI
-connections, regressions, and local inference. Fetch the model first;
-`NABSUN_REQUIRE_LOCAL=1` makes missing inference resources a failure.
+connections, regressions, and local inference. Run
+`npm run fetch:model -- --all-models` before strict local verification.
+`NABSUN_REQUIRE_LOCAL=1` requires both pinned models and the engine.
 Ordinary checks require no cloud account and do not spend provider quota.
+
+For Windows desktop notifications in a source run, pin the Electron executable
+from `node_modules/electron/dist/electron.exe` to Start. The source run uses that
+executable's path as its notification identity. [Electron's Windows notification setup](https://www.electronjs.org/docs/latest/tutorial/notifications#platform-considerations)
 
 Add a focused regression check for behavioral fixes. Documentation-only changes
 need link and command checks, not the application test suite.

@@ -54,6 +54,7 @@ export class ChatView {
   private runningSessionId: string | null = null;
   private queues = new Map<string, PromptQueueState>();
   private queuePanel = $('#prompt-queue');
+  private nextWarmupAt = 0;
   /**
    * Questions waiting on an answer, keyed by id and tagged with their session.
    *
@@ -112,6 +113,7 @@ export class ChatView {
   private setSession(session: ChatSession, restored = false) {
     this.flushText();
     this.live = null;
+    this.nextWarmupAt = 0;
     this.sessionId = session.id;
     $<HTMLDetailsElement>('#chat-attachments').open = false;
     $<HTMLInputElement>('#attachment-tab-files').checked = true;
@@ -249,8 +251,14 @@ export class ChatView {
     });
     this.prompt.addEventListener('input', () => {
       this.autoGrow();
+      if (!this.prompt.value.trim()) this.nextWarmupAt = 0;
+      else if (!this.runningSessionId && performance.now() >= this.nextWarmupAt) {
+        this.nextWarmupAt = performance.now() + 5_000;
+        window.nabsun.localModel?.warmUp?.();
+      }
       for (const card of this.transcript.querySelectorAll('[data-starter]')) card.removeAttribute('aria-pressed');
     });
+    this.prompt.addEventListener('blur', () => { this.nextWarmupAt = 0; });
     this.prompt.addEventListener('keydown', (e) => {
       // Enter sends; Shift+Enter is a newline, the convention everywhere else.
       if (e.key === 'Enter' && !e.shiftKey && !isImeKey(e)) {
@@ -270,6 +278,7 @@ export class ChatView {
     if (!text || !this.sessionId) return;
     window.nabsun.agent.send(this.sessionId, text, { attachPage: this.attachPage.checked });
     this.prompt.value = '';
+    this.nextWarmupAt = 0;
     this.autoGrow();
   }
 
@@ -371,18 +380,24 @@ export class ChatView {
         this.setActivity('Working');
         break;
 
+      case 'local_phase':
+        this.setActivity(event.phase === 'starting' ? 'Getting the assistant ready…' : 'Preparing your reply…', true);
+        break;
+
       case 'text_delta':
         if (!this.live) break;
+        this.finishStartupActivity();
         this.live.textBuffer += event.delta;
         this.queueTextRender();
         break;
 
       case 'thinking_delta': {
         if (!this.live) break;
+        this.finishStartupActivity();
         if (!this.live.thinkingEl) {
           this.live.thinkingEl = document.createElement('div');
           this.live.thinkingEl.className = 'thinking';
-          this.live.body.appendChild(this.live.thinkingEl);
+          this.live.body.insertBefore(this.live.thinkingEl, this.live.activityEl);
         }
         this.live.thinkingEl.textContent += event.delta;
         this.scrollToEnd();
@@ -400,7 +415,7 @@ export class ChatView {
         this.flushText();
         const card = this.renderToolCard(event.name, event.input, event.risk, event.source);
         this.live.tools.set(event.toolCallId, card);
-        this.live.body.appendChild(card);
+        this.live.body.insertBefore(card, this.live.activityEl);
         this.scrollToEnd();
         break;
       }
@@ -495,7 +510,7 @@ export class ChatView {
     if (!turn?.textBuffer) return;
     if (!turn.textEl) {
       turn.textEl = document.createElement('div');
-      turn.body.appendChild(turn.textEl);
+      turn.body.insertBefore(turn.textEl, turn.activityEl);
     }
     turn.textEl.replaceChildren(renderMarkdown(turn.textBuffer));
   }
@@ -517,7 +532,7 @@ export class ChatView {
    * is always built - CSS decides whether it or the detailed cards are shown -
    * so neither mode needs the other to be torn down first.
    */
-  private setActivity(label: string) {
+  private setActivity(label: string, branded = false) {
     if (!this.live) return;
     if (!this.live.activityEl) {
       const row = document.createElement('div');
@@ -526,15 +541,27 @@ export class ChatView {
       spinner.className = 'spinner';
       const text = document.createElement('span');
       text.className = 'activity-label';
-      row.append(spinner, text);
+      const sunrise = document.createElement('span');
+      sunrise.className = 'sunrise-loader';
+      sunrise.setAttribute('aria-hidden', 'true');
+      const logo = document.createElement('img');
+      logo.src = '../../pages/brand-mark.svg';
+      logo.alt = '';
+      sunrise.append(logo);
+      row.append(spinner, sunrise, text);
       this.live.activityEl = row;
       this.live.body.appendChild(row);
     }
     const label_ = this.live.activityEl.querySelector<HTMLElement>('.activity-label');
-    if (label_) label_.textContent = `${label}…`;
+    this.live.activityEl.classList.toggle('is-startup', branded);
+    if (label_) label_.textContent = branded ? t(label) : `${label}…`;
     // Always last, so it trails the answer as it streams in.
     this.live.body.appendChild(this.live.activityEl);
     this.scrollToEnd();
+  }
+
+  private finishStartupActivity() {
+    if (this.live?.activityEl?.classList.contains('is-startup')) this.setActivity('Working');
   }
 
   private clearActivity() {

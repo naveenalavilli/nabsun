@@ -63,7 +63,7 @@ import type { PluginManager } from './integrations/plugins';
 import type { PasswordStore } from './passwords';
 import type { SecretStore, SettingsStore } from './store';
 import type { LocalModelDownload } from './localModelDownload';
-import type { LocalModelId } from '../shared/localModel';
+import type { LocalModelId, LocalModelStatus } from '../shared/localModel';
 import type { LocalProvider } from './ai/providers/local';
 
 const taskNotifications = new Set<Notification>();
@@ -659,23 +659,22 @@ export function registerIpc(deps: IpcDeps): void {
     return result.canceled ? null : result.filePaths[0] ?? null;
   });
   ipcMain.handle(CH.localModelStatus, () => localModelDownload.status());
-  const stopIdleLocalModel = () => {
+  const local = providers.get('local') as LocalProvider | undefined;
+  ipcMain.on(CH.localModelWarmUp, () => {
+    if (settings.get().provider === 'local' && !agent.isUsingProvider('local')) local?.warmUp?.();
+  });
+  const changeLocalModel = (change: (release: (modelPath?: string) => Promise<void>) => Promise<LocalModelStatus>) => {
     if (agent.isUsingProvider('local')) throw Error('Wait for the current Local AI task to finish.');
-    (providers.get('local') as LocalProvider | undefined)?.stop?.();
+    return local?.changeModel ? local.changeModel(change) : change(async () => {});
   };
   ipcMain.handle(CH.localModelSelect, (_event, id: unknown) => {
     if (id === localModelDownload.status().modelId) return localModelDownload.status();
-    if (agent.isUsingProvider('local')) throw Error('Wait for the current Local AI task to finish.');
-    const status = localModelDownload.select(id);
-    stopIdleLocalModel();
-    return status;
+    return changeLocalModel(release => localModelDownload.select(id, release));
   });
   ipcMain.handle(CH.localModelDownload, (_event, id?: LocalModelId) => localModelDownload.download(id));
   ipcMain.on(CH.localModelCancel, () => localModelDownload.cancel());
-  ipcMain.handle(CH.localModelRemove, () => {
-    stopIdleLocalModel();
-    return localModelDownload.remove();
-  });
+  ipcMain.handle(CH.localModelRemove, () => changeLocalModel(release => localModelDownload.remove(release)));
+  ipcMain.handle(CH.localModelDiscardPartial, () => localModelDownload.discardPartial());
   ipcMain.handle(CH.settingsSet, async (_e, patch: Partial<Settings>) => {
     if (patch.searchEngine !== undefined && !isSearchEngine(patch.searchEngine)) throw Error('Invalid search engine.');
     if ((patch.customSearchUrl !== undefined && patch.customSearchUrl !== '' && !validSearchTemplate(patch.customSearchUrl)) ||
@@ -766,7 +765,7 @@ export function registerIpc(deps: IpcDeps): void {
           detail: !ready
             ? 'Local AI is optional — download the verified model in Settings or choose another assistant.'
             : pending.length
-              ? `Running. ${pending.join(', ')} changed — restart Nabsun to apply.`
+              ? `Running. Changes to ${pending.join(', ')} apply when Local AI is next used after active tasks finish.`
               : (local.modelPath ?? 'Ready'),
         });
         continue;
@@ -861,7 +860,8 @@ export function registerIpc(deps: IpcDeps): void {
       },
       assistant: {
         Provider: config.provider,
-        Model: config.models[config.provider]?.trim() || 'Assistant default',
+        Model: config.provider === 'local' ? localModelDownload.status().displayName
+          : config.models[config.provider]?.trim() || 'Assistant default',
         Tools: String(agent.toolSpecs().length),
         Plugins: String(plugins.status().filter(plugin => plugin.loaded).length),
         'Connected MCP servers': String(mcp.status(config.mcpServers).filter(server => server.connected).length),

@@ -10,6 +10,7 @@ import { BatchStore } from './batches';
 import { DatasetStore } from './datasets';
 import { WorkflowStore, fillVariables } from './workflowStore';
 import { replay, type ReplayContext } from './replay';
+import type { BatchRepair } from './repair';
 import { durableJson, readJson } from './storage';
 export interface BatchSpec {
   scope: string;
@@ -26,6 +27,7 @@ interface ActiveBatch {
   pause: boolean;
   stop: boolean;
   cancel?: () => void;
+  repair?: ReplayContext['repair'];
   promise: Promise<void>;
 }
 const bounded = (
@@ -48,7 +50,7 @@ export class BatchRunner {
     private sessions: SessionStore,
     private settings: SettingsStore,
     private changed: (batch: Batch) => void = () => {},
-    private repair?: ReplayContext['repair'],
+    private beginRepair?: () => BatchRepair,
     private checkpointHook?: (batch: Batch, row: RowResult) => Promise<void>,
   ) {}
   start(spec: BatchSpec): Batch {
@@ -76,30 +78,33 @@ export class BatchRunner {
     const selectedWorkflow = spec.workflowId
       ? this.workflows.get(spec.workflowId)
       : undefined;
-    const batch = this.store.create({
-      scope: spec.scope,
-      datasetId: spec.datasetId,
-      workflowId: spec.workflowId,
-      taskTemplate: spec.taskTemplate,
-      successText: spec.successText,
-      rowCount: dataset.rows.length,
-      cursor: 1,
-      state: 'ready',
-      successes: 0,
-      failures: 0,
-      skipped: 0,
-      consecutiveFailures: 0,
-      maxConsecutiveFailures: bounded(spec.maxConsecutiveFailures, 3, 1, 10),
-      stepBudget: bounded(spec.stepBudget, 40, 1, 100),
-      tokenBudget: bounded(spec.tokenBudget, 8000, 200, 200000),
-      timeBudgetMs: bounded(spec.timeBudgetMs, 90000, 5000, 300000),
-    });
-    if (selectedWorkflow)
-      durableJson(
-        path.join(this.store.dir, batch.id, 'workflow.json'),
-        selectedWorkflow,
-      );
-    this.resume(spec.scope, batch.id);
+    const repair = selectedWorkflow ? this.beginRepair?.() : undefined;
+    let batch: Batch;
+    try {
+      batch = this.store.create({
+        scope: spec.scope,
+        datasetId: spec.datasetId,
+        workflowId: spec.workflowId,
+        taskTemplate: spec.taskTemplate,
+        successText: spec.successText,
+        rowCount: dataset.rows.length,
+        cursor: 1,
+        state: 'ready',
+        successes: 0,
+        failures: 0,
+        skipped: 0,
+        consecutiveFailures: 0,
+        maxConsecutiveFailures: bounded(spec.maxConsecutiveFailures, 3, 1, 10),
+        stepBudget: bounded(spec.stepBudget, 40, 1, 100),
+        tokenBudget: bounded(spec.tokenBudget, 8000, 200, 200000),
+        timeBudgetMs: bounded(spec.timeBudgetMs, 90000, 5000, 300000),
+      });
+      if (selectedWorkflow) durableJson(path.join(this.store.dir, batch.id, 'workflow.json'), selectedWorkflow);
+    } catch (error) {
+      repair?.release?.();
+      throw error;
+    }
+    this.launch(batch, repair);
     return this.store.get(spec.scope, batch.id);
   }
   resume(scope: string, id: string) {
@@ -114,15 +119,26 @@ export class BatchRunner {
       throw Error(
         'Review the interrupted row before resuming. It will not be submitted again automatically.',
       );
-    batch.state = 'running';
-    batch.lastError = undefined;
-    this.store.save(batch);
+    const repair = batch.workflowId ? this.beginRepair?.() : undefined;
+    this.launch(batch, repair);
+  }
+
+  private launch(batch: Batch, repair?: BatchRepair) {
+    try {
+      batch.state = 'running';
+      batch.lastError = undefined;
+      this.store.save(batch);
+    } catch (error) {
+      repair?.release?.();
+      throw error;
+    }
     const active: ActiveBatch = {
       pause: false,
       stop: false,
+      repair: repair?.repair,
       promise: Promise.resolve(),
     };
-    this.active.set(id, active);
+    this.active.set(batch.id, active);
     active.promise = this.run(batch, active)
       .catch((error) => {
         batch.state = 'paused';
@@ -142,7 +158,10 @@ export class BatchRunner {
           console.error('[batch] Could not update the closed progress view.');
         }
       })
-      .finally(() => this.active.delete(id));
+      .finally(() => {
+        repair?.release?.();
+        this.active.delete(batch.id);
+      });
   }
   async pause(scope: string, id: string) {
     const batch = this.store.get(scope, id),
@@ -272,7 +291,7 @@ export class BatchRunner {
               tabId: tab.id,
               call: handle.call,
               signal: handle.signal,
-              repair: this.repair,
+              repair: active.repair,
               stepBudget: batch.stepBudget - 1,
               tokenBudget: batch.tokenBudget,
               timeBudgetMs: batch.timeBudgetMs,

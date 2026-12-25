@@ -118,8 +118,11 @@
 
             <section id="view-chat" class="view active assistant-starting">
               <div class="assistant-startup">
-                <p id="assistant-startup-status" role="status">Opening the assistant…</p>
-                <button id="assistant-startup-retry" type="button" class="ghost" hidden>Try again</button>
+                <span class="sunrise-loader" aria-hidden="true"><img src="../../pages/brand-mark.svg" alt=""></span>
+                <div>
+                  <p id="assistant-startup-status" role="status">Opening the assistant…</p>
+                  <button id="assistant-startup-retry" type="button" class="ghost" hidden>Try again</button>
+                </div>
               </div>
               <div id="transcript" aria-live="polite"></div>
               <div id="composer">

@@ -129,7 +129,7 @@ export function writeAppIcon(file) {
   fs.writeFileSync(file, png);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
   const file = path.join(root, 'build', 'icon.png');
   writeAppIcon(file);
   console.log(`[icon] wrote ${file} (${SIZE}x${SIZE}, ${png.length} bytes)`);

@@ -1,6 +1,6 @@
 import { withResponsivePage } from '../pageResponsiveness';
 import type { DownloadOwner } from '../downloads';
-import { turnTimeLimit, timeLimitInterruption, interruptedTask, userStop, TaskInterruption } from './interruption';
+import { turnTimeLimit, timeLimitInterruption, interruptedTask, userStop, TaskInterruption, stopWaiting } from './interruption';
 import type {DatasetStore} from '../data/datasets';
 import type {RecordedTask,RecordedAction,TargetDescriptor} from '../../shared/workflows';
 import type { FileStore } from '../files';
@@ -148,6 +148,7 @@ export function shapeRequest(opts: {
  * selected tab A, B selected tab B, and A then acted on B.
  */
 interface Run {
+  releaseConfiguration?: () => void;
   scheduledTab?: string;
   scheduledOrigin?: string;
   taskId:string;
@@ -198,25 +199,6 @@ interface Run {
 interface TargetBinding {
   tabId: string | null;
   url: string | null;
-}
-
-/**
- * Releases the agent as soon as Stop is pressed, even if an integration or a
- * destroyed renderer never settles the promise it returned. The underlying
- * work still receives the same signal and remains responsible for checking it
- * before side effects; attaching both handlers here also prevents a late
- * rejection from becoming unhandled after the caller has stopped waiting.
- */
-async function stopWaiting<T>(signal: AbortSignal, start: () => Promise<T>): Promise<T> {
-  signal.throwIfAborted();
-  return new Promise<T>((resolve, reject) => {
-    const stopped = () => reject(signal.reason);
-    signal.addEventListener('abort', stopped, { once: true });
-    void Promise.resolve().then(() => {
-      signal.throwIfAborted();
-      return start();
-    }).then(resolve, reject).finally(() => signal.removeEventListener('abort', stopped));
-  });
 }
 
 export class Agent {
@@ -715,6 +697,7 @@ export class Agent {
         this.deps.emit({ type: 'error', sessionId, message });
       }
     } finally {
+      run.releaseConfiguration?.();
       if(timer)clearTimeout(timer);
       if(opts.tabId&&this.workflowLeases.get(opts.tabId)===run.id)this.workflowLeases.delete(opts.tabId);
       if (!this.deps.sessions.isDeleted(sessionId)) {
@@ -781,6 +764,14 @@ export class Agent {
     // Best-effort: see the method, and `journal` below. An unwritable
     // history must not stop the turn before it starts.
     const session = sessions.appendBestEffort(sessionId, userMessage);
+    run.releaseConfiguration = provider.holdConfiguration?.(signal);
+
+    if (provider.prepare) emit({ type: 'turn_start', sessionId, messageId });
+    // Start loading the weights while the page snapshot and prompt are built.
+    // Handle the result immediately so a later page-read failure cannot leave
+    // a rejected startup promise without a consumer.
+    const preparation = provider.prepare?.(signal, () => emit({ type: 'local_phase', messageId, phase: 'starting' }))
+      .then(() => null, (error: unknown) => ({ error }));
 
     const working: ModelMessage[] = rebuildHistory(session.messages.slice(0, -1));
     const context = turnContext({
@@ -826,7 +817,11 @@ export class Agent {
     }
 
     run.tabId = opts.tabId??tabs.activeTabId;
-    emit({ type: 'turn_start', sessionId, messageId });
+    if (preparation) {
+      const failed = await stopWaiting(signal, () => preparation);
+      if (failed) throw failed.error;
+      emit({ type: 'local_phase', messageId, phase: 'preparing' });
+    } else emit({ type: 'turn_start', sessionId, messageId });
 
     const assistantBlocks: ContentBlock[] = [];
     const maxSteps = Math.max(1, config.maxAgentSteps);

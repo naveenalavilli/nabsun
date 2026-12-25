@@ -11,6 +11,7 @@ import { DatasetStore } from '../main/data/datasets';
 import { WorkflowStore } from '../main/data/workflowStore';
 import { BatchStore, csvReport } from '../main/data/batches';
 import { BatchRunner } from '../main/data/batchRunner';
+import { beginBatchRepair } from '../main/data/repair';
 import { Agent } from '../main/ai/agent';
 import { ApprovalManager } from '../main/ai/approvals';
 import { SessionStore } from '../main/ai/sessions';
@@ -21,6 +22,7 @@ import { browserTools } from '../main/ai/tools/browser';
 import { datasetTools } from '../main/ai/tools/datasets';
 import type { Provider, StreamRequest, StreamEvent } from '../main/ai/provider';
 import type { Workflow } from '../shared/workflows';
+import type { PageSnapshot } from '../shared/types';
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'nabsun-workflows-'));
 app.setPath('userData', profile);
 process.env.ELECTRON_DISABLE_SECURITY_WARNINGS = 'true';
@@ -165,6 +167,33 @@ async function main() {
     personalContext: false,
     memoryEnabled: false,
   });
+  const target = { role: 'textbox', name: 'Old label', origin: url };
+  const snapshot: PageSnapshot = {
+    url, title: '', text: '', truncated: false, scroll: { x: 0, y: 0, height: 0, viewportHeight: 0 },
+    elements: [{ ...target, ref: 'current', tag: 'input', name: 'New label', rect: { x: 0, y: 0, w: 0, h: 0 } }],
+  };
+  let repairRequests = 0;
+  const repairProvider: Provider = {
+    id: 'anthropic', label: 'Cloud fixture', listModels: async () => [], supportsVision: () => false,
+    async *stream(req) {
+      repairRequests++;
+      if (!req.signal.aborted) await new Promise<void>(resolve => req.signal.addEventListener('abort', () => resolve(), { once: true }));
+      req.signal.throwIfAborted();
+    },
+  };
+  const providers = new Map([['anthropic', repairProvider]]);
+  const repair = beginBatchRepair(providers, settings).repair!;
+  const repairSignal = AbortSignal.timeout(5_000);
+  const pendingRepair = repair(target, snapshot, repairSignal, 8_000);
+  assert.equal(repairRequests, 1);
+  settings.save({ provider: 'local' });
+  await assert.rejects(pendingRepair, /assistant changed.*resume the batch/i);
+  await assert.rejects(repair(target, snapshot, repairSignal, 8_000), /assistant changed.*resume the batch/i);
+  assert.equal(repairRequests, 1);
+  settings.save({ provider: 'claude-cli' });
+  assert.equal(await beginBatchRepair(providers, settings).repair!(target, snapshot, repairSignal, 8_000), null);
+  settings.save({ provider: 'anthropic' });
+  console.log('PASS switching assistants aborts a cloud repair and blocks later repair requests to the old connection');
   const window = new BaseWindow({ show: false, width: 1100, height: 800 });
   window.showInactive();
   const tabs = new TabManager({
@@ -283,6 +312,9 @@ async function main() {
     let paused = false,
       pausePromise: Promise<void> | undefined;
     let repairs = 0;
+    let holds = 0;
+    let released = 0;
+    let repairBusy = false;
     const runner = new BatchRunner(
       store,
       datasets,
@@ -293,32 +325,48 @@ async function main() {
       settings,
       (batch) => {
         if (!paused && batch.cursor === 21) {
+          assert.equal(holds, released + 1, 'the repair model stays reserved between rows');
           paused = true;
           pausePromise = runner.pause(chat.id, batch.id);
         }
       },
-      async (target, snapshot) => {
-        repairs++;
-        const element = snapshot.elements.find(
-          (element) =>
-            element.role === target.role &&
-            element.name === 'Client' &&
-            element.origin === target.origin,
-        );
-        return element
-          ? { ref: element.ref, inputTokens: 20, outputTokens: 4 }
-          : null;
+      () => {
+        if (repairBusy) throw Error('Fixture model change in progress');
+        holds++;
+        return {
+          release: () => { released++; },
+          repair: async (target, snapshot) => {
+            assert.equal(holds, released + 1);
+            repairs++;
+            const element = snapshot.elements.find(
+              (element) =>
+                element.role === target.role &&
+                element.name === 'Client' &&
+                element.origin === target.origin,
+            );
+            return element
+              ? { ref: element.ref, inputTokens: 20, outputTokens: 4 }
+              : null;
+          },
+        };
       },
     );
-    const batch = runner.start({
+    const batchSpec = {
       scope: chat.id,
       datasetId: dataset.id,
       workflowId: workflow.id,
       stepBudget: 5,
       timeBudgetMs: 10000,
-    });
+    };
+    const existingBatches = store.list(chat.id).length;
+    repairBusy = true;
+    assert.throws(() => runner.start(batchSpec), /Fixture model change/);
+    assert.equal(store.list(chat.id).length, existingBatches, 'a refused repair leaves no duplicate batch');
+    repairBusy = false;
+    const batch = runner.start(batchSpec);
     await runner.wait(batch.id);
     await pausePromise;
+    assert.equal(released, 1, 'pausing releases the repair model');
     const pausedState = store.get(chat.id, batch.id);
     assert.equal(pausedState.cursor, 21);
     assert.equal(pausedState.successes, 20);
@@ -331,6 +379,7 @@ async function main() {
     assert.equal(recovered.get(chat.id, batch.id).state, 'paused');
     runner.resume(chat.id, batch.id);
     await runner.wait(batch.id);
+    assert.equal(released, 2, 'completing a resumed batch releases the model again');
     const report = store.report(chat.id, batch.id);
     assert.equal(report.batch.state, 'completed', report.batch.lastError);
     assert.equal(report.batch.successes, 50);

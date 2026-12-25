@@ -188,7 +188,8 @@ folder, or bypass host policy. See [Security](SECURITY.md).
 Attach files or images beside the message box. Use an image-capable model with
 the ChatGPT, Claude, or GitHub Copilot account connection or a supported API.
 For on-device image analysis, add a compatible vision GGUF and its matching
-image projector under Advanced settings for Local AI, then restart Nabsun.
+image projector under Advanced settings for Local AI. Changes apply to the next
+Local AI task after active tasks finish.
 The standard Local AI download remains text-only. Dictation is temporarily hidden while its reliability is
 improved; its microphone control cannot start the service from chat.
 

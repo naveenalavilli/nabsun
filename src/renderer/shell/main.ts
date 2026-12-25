@@ -1281,14 +1281,17 @@ async function boot() {
   if (assistantWindow) {
     const status = $('#assistant-startup-status');
     const retry = $<HTMLButtonElement>('#assistant-startup-retry');
+    const startup = status.closest('.assistant-startup');
     const openAssistant = async () => {
       retry.hidden = true;
-      status.textContent = 'Opening the assistant…';
+      startup?.classList.remove('is-failed');
+      status.textContent = t('Opening the assistant…');
       try {
         await finishStartup();
       } catch (error) {
         console.warn('Could not open the assistant.', error);
-        status.textContent = 'Could not open the assistant.';
+        startup?.classList.add('is-failed');
+        status.textContent = t('Could not open the assistant.');
         retry.hidden = false;
       }
     };

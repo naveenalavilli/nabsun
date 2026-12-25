@@ -1,15 +1,14 @@
 /**
  * Refuses to package a release that is missing what it claims to ship.
  *
- * Source verification still requires the pinned model so local inference is
- * exercised in CI. Packaged verification deliberately requires the native
- * engine and notices but rejects model weights: releases offer those weights as
- * an explicit, resumable first-run download instead of adding 1.28 GB to every
- * installer.
+ * Source verification can require model weights for inference tests. Installer
+ * builds use --engine-only and verify the engine and its notices. Released
+ * installers offer the weights through a resumable download in setup.
  *
  * A skip is not a pass. This turns the claim into a build gate.
  *
  *   node scripts/check-release-payload.mjs
+ *   node scripts/check-release-payload.mjs --engine-only
  *   node scripts/check-release-payload.mjs --allow-missing-model   (dev builds)
  *   node scripts/check-release-payload.mjs --resources release/win-unpacked/resources
  */
@@ -19,14 +18,17 @@ import { fileURLToPath } from 'node:url';
 import { verifyEngineManifest, assertEngineStarts } from './engine-payload.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const modelPin = JSON.parse(fs.readFileSync(path.join(root, 'src/shared/localModel.json'), 'utf8'));
+const modelPins = ['localModel.json', 'graniteModel.json'].map(name =>
+  JSON.parse(fs.readFileSync(path.join(root, 'src/shared', name), 'utf8')));
 const allowMissing = process.argv.includes('--allow-missing-model');
+const engineOnly = process.argv.includes('--engine-only');
 const resourcesArg = process.argv.indexOf('--resources');
 if (resourcesArg !== -1 && (!process.argv[resourcesArg + 1] || process.argv[resourcesArg + 1].startsWith('--'))) {
   console.error('--resources requires the packaged resources directory');
   process.exit(1);
 }
 const resources = resourcesArg === -1 ? null : path.resolve(process.argv[resourcesArg + 1]);
+const fetchCommand = engineOnly || resources ? 'npm run fetch:model -- --engine-only' : 'npm run fetch:model -- --all-models';
 // Application notices live inside app.asar; engine and model files are unpacked.
 const asar = resources ? await import('@electron/asar') : null;
 
@@ -58,11 +60,11 @@ const REQUIRED = [
     { file: 'vendor/llama/libllama-server-impl.dylib', why: 'the native server implementation', minBytes: 1_000_000 },
     { file: 'vendor/llama/libggml-base.dylib', why: 'the native ggml runtime', minBytes: 100_000 },
   ] : []),
-  ...(!resources ? [{
-    file: `vendor/models/${modelPin.file}`,
-    why: 'the default model weights',
-    minBytes: 1_000_000_000,
-  }] : []),
+  ...(!resources && !engineOnly ? modelPins.map(pin => ({
+    file: `vendor/models/${pin.file}`,
+    why: `the pinned ${pin.name} weights`,
+    exactBytes: pin.bytes,
+  })) : []),
   {
     file: 'vendor/models/LICENSE-Apache-2.0.txt',
     why: 'the licence the weights are redistributed under (Apache-2.0 §4 requires the text)',
@@ -89,7 +91,7 @@ const problems = [];
 if (resources) {
   const modelDirectory = path.join(resources, 'vendor/models');
   const packagedWeights = fs.existsSync(modelDirectory)
-    ? fs.readdirSync(modelDirectory).filter(file => file.toLowerCase().endsWith('.gguf'))
+    ? fs.readdirSync(modelDirectory).filter(file => /\.gguf(?:\.partial)?$/i.test(file))
     : [];
   if (packagedWeights.length) {
     problems.push(`packaged release contains optional model weights (${packagedWeights.join(', ')}); keep the distributable slim and use first-run download`);
@@ -139,10 +141,10 @@ try {
   const engineDir = path.join(resources ?? root, 'vendor/llama');
   // Signing changes Mach-O bytes; check links here and probe the signed loader.
   problems.push(...await verifyEngineManifest(engineDir, manifest, { linksOnly: true }));
-  if (manifest.target !== `${process.platform}-${process.arch}`) problems.push('engine architecture does not match this build; run npm run fetch:model');
+  if (manifest.target !== `${process.platform}-${process.arch}`) problems.push(`engine architecture does not match this build; run ${fetchCommand}`);
   if (process.platform !== 'win32') fs.accessSync(path.join(resources ?? root, 'vendor/llama/llama-server'), fs.constants.X_OK);
 } catch {
-  problems.push('missing engine manifest or non-executable engine; run npm run fetch:model');
+  problems.push(`missing engine manifest or non-executable engine; run ${fetchCommand}`);
 }
 for (const item of REQUIRED) {
   const full = path.join(resources ?? root, item.file);
@@ -158,7 +160,9 @@ for (const item of REQUIRED) {
     // Reported below.
   }
   if (size < 0) problems.push(`missing  ${item.file}  — ${item.why}`);
-  else if (size < item.minBytes) {
+  else if (item.exactBytes !== undefined && size !== item.exactBytes) {
+    problems.push(`wrong size ${item.file} (${size} bytes, expected ${item.exactBytes}) — ${item.why}`);
+  } else if (size < item.minBytes) {
     problems.push(`too small ${item.file}  (${size} bytes) — ${item.why}`);
   }
 }
@@ -174,13 +178,14 @@ if (!problems.length) {
 if (!problems.length) {
   console.log(resources
     ? 'packaged payload: engine, licences, and Copilot runtime present; optional model weights excluded'
-    : 'release source payload: engine, model weights and licences all present');
+    : engineOnly ? 'release source payload: engine and licences present'
+      : 'release source payload: engine, model weights and licences all present');
   process.exit(0);
 }
 
 console.error('\nRelease payload incomplete:\n');
 for (const p of problems) console.error(`  ${p}`);
-console.error(resources ? '\nRebuild after checking the source payload and packaging configuration.' : '\nRun `npm run fetch:model` first.');
+console.error(resources ? '\nRebuild after checking the source payload and packaging configuration.' : `\nRun \`${fetchCommand}\` first.`);
 
 if (allowMissing) {
   console.error('\n--allow-missing-model given: continuing with a DEVELOPMENT build.');

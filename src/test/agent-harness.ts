@@ -159,6 +159,12 @@ class StubProvider implements Provider {
   turn = 0;
   /** Captured so we can assert on what the loop actually sent back. */
   lastRequest: StreamRequest | null = null;
+  switching = false;
+
+  holdConfiguration() {
+    if (this.switching) throw Error('Local AI is changing models. Try again in a moment.');
+    return () => {};
+  }
 
   async listModels() {
     return ['stub'];
@@ -311,6 +317,15 @@ app.whenReady().then(async () => {
     const fixture = path.join(__dirname, '..', '..', 'scripts', 'fixtures', 'form.html');
     const tab = tabs.create(`file:///${fixture.replace(/\\/g, '/')}`);
     await tabs.waitForSettled(tab, 15_000);
+
+    const interrupted = sessions.create();
+    provider.switching = true;
+    await agent.send(interrupted.id, 'Keep this request.');
+    provider.switching = false;
+    const preserved = sessions.load(interrupted.id)?.messages.find(message => message.role === 'user');
+    check('model switching preserves the user prompt in chat history',
+      preserved?.blocks.some(block => block.type === 'text' && block.text === 'Keep this request.') === true && provider.turn === 0);
+    events.length = 0;
 
     const session = sessions.create();
     await agent.send(session.id, 'Fill in the form and submit it.');

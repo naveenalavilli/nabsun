@@ -61,6 +61,10 @@ export interface Provider {
   /** Models offered in the settings dropdown; the field stays free-text. */
   listModels(): Promise<string[]>;
   supportsVision(model: string): boolean;
+  /** Keep model settings consistent across a task with multiple requests. */
+  holdConfiguration?(signal?: AbortSignal): () => void;
+  /** Local startup can run in parallel with loading the current page. */
+  prepare?(signal: AbortSignal, onStarting: () => void): Promise<void>;
   stream(req: StreamRequest): AsyncGenerator<StreamEvent, void, unknown>;
   /**
    * Present on backends that shell out to a locally installed agent CLI:

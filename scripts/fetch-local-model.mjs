@@ -7,7 +7,7 @@
  * same pinned model as an explicit first-run download. Source verification uses
  * this copy to exercise real local inference before packaging.
  *
- *   node scripts/fetch-local-model.mjs [--force]
+ *   node scripts/fetch-local-model.mjs [--force] [--all-models | --engine-only]
  *
  * Both artefacts are pinned by immutable revision *and* verified by digest,
  * before use and on every run — not only when freshly downloaded. An engine and
@@ -26,6 +26,7 @@ import { buildEngineManifest, verifyEngineManifest, assertEngineStarts, prepareP
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const vendor = path.join(root, 'vendor');
 const modelPin = JSON.parse(await fs.readFile(new URL('../src/shared/localModel.json', import.meta.url), 'utf8'));
+const granitePin = JSON.parse(await fs.readFile(new URL('../src/shared/graniteModel.json', import.meta.url), 'utf8'));
 
 /**
  * The CPU build, deliberately: the target machine is assumed to have no GPU,
@@ -62,9 +63,9 @@ const MODEL = {
   ...modelPin,
   dir: path.join(vendor, 'models'),
 };
-MODEL.url = `https://huggingface.co/${MODEL.repo}/resolve/${MODEL.revision}/${MODEL.file}`;
 
 const force = process.argv.includes('--force');
+const engineOnly = process.argv.includes('--engine-only');
 
 async function exists(p) {
   try {
@@ -255,41 +256,41 @@ async function findFile(dir, name, depth) {
  * from is recorded next to the file rather than in a document someone has to
  * go and find.
  *
- * Written on every run, not only after a download. The notice names the
- * product, and the product has been renamed: a machine whose weights already
- * verify takes the early return in fetchModel, so a notice written under the
- * old name is never corrected - not on a developer's disk, and not in the CI
- * cache that feeds the installer. It is a few hundred bytes, and it is the one
- * file here whose contents can go stale without the digest checks noticing.
+ * Write both notices even during engine-only packaging so the distribution
+ * lists every model offered by setup.
  */
 async function writeModelNotice() {
+  const entries = [
+    { pin: MODEL, base: 'Qwen/Qwen3-1.7B — Qwen team, Alibaba Cloud' },
+    { pin: granitePin, base: 'ibm-granite/granite-4.1-3b — IBM Granite' },
+  ];
   await fs.writeFile(
     path.join(MODEL.dir, 'MODEL-LICENSE.txt'),
     [
-      `Model:      ${MODEL.repo}`,
-      `File:       ${MODEL.file}`,
-      `License:    ${MODEL.license} (Apache License 2.0)`,
-      `Source:     https://huggingface.co/${MODEL.repo}`,
-      `Base model: Qwen/Qwen3-1.7B — Copyright the Qwen team, Alibaba Cloud`,
-      '',
-      'Redistributed under the Apache License 2.0. The full licence text ships',
-      'with the model repository above and must accompany any redistribution,',
-      'along with this attribution notice.',
-      '',
-      'Nabsun bundles these weights unmodified as its default local model.',
+      ...entries.flatMap(({ pin, base }) => [
+        `Model:      ${pin.repo}`,
+        `File:       ${pin.file}`,
+        `Revision:   ${pin.revision}`,
+        `License:    ${pin.license} (Apache License 2.0)`,
+        `Source:     https://huggingface.co/${pin.repo}`,
+        `Base model: ${base}`,
+        '',
+      ]),
+      'Nabsun offers these weights as optional Local AI downloads.',
+      'The Apache License 2.0 and this notice must accompany any redistribution.',
     ].join('\n'),
     'utf8',
   );
 }
 
-async function fetchModel() {
-  const dest = path.join(MODEL.dir, MODEL.file);
+async function fetchWeights(model) {
+  const dest = path.join(MODEL.dir, model.file);
   if (!force && (await exists(dest))) {
     // Verified, not assumed. A truncated download from an interrupted run is
     // the common case, and it loads far enough to look plausible.
     let verified = false;
     try {
-      await verify(dest, MODEL, MODEL.file);
+      await verify(dest, model, model.file);
       verified = true;
     } catch (err) {
       console.log(`model: ${err.message.split('\n')[0]}`);
@@ -298,15 +299,21 @@ async function fetchModel() {
     // re-download. A notice that could not be written is a locked file, not
     // bad weights, and is not worth refetching 1.2 GB over.
     if (verified) {
-      await writeModelNotice();
-      console.log('model: verified');
+      console.log(`model: verified ${model.file}`);
       return;
     }
   }
-  console.log(`model: ${MODEL.repo} @ ${MODEL.revision.slice(0, 8)} (${MODEL.license})`);
-  await download(MODEL.url, dest, MODEL.file, MODEL);
-  await writeModelNotice();
+  console.log(`model: ${model.repo} @ ${model.revision.slice(0, 8)} (${model.license})`);
+  const url = `https://huggingface.co/${model.repo}/resolve/${model.revision}/${model.file}`;
+  await download(url, dest, model.file, model);
   console.log(`model: ${dest}`);
+}
+
+async function fetchModel() {
+  await fs.mkdir(MODEL.dir, { recursive: true });
+  if (!engineOnly) await fetchWeights(MODEL);
+  await writeModelNotice();
+  if (!engineOnly && process.argv.includes('--all-models')) await fetchWeights(granitePin);
 }
 
 /**
@@ -370,12 +377,14 @@ async function main() {
     engineAvailable: Boolean(build), fetchEngine, fetchModel, fetchLicenses,
   });
   if (!complete) {
-    console.log(`\nModel weights and licences are ready for ${target}. No bundled engine is available.\n` +
+    const payload = engineOnly ? 'Model notices and licences are ready' : 'Model weights and licences are ready';
+    console.log(`\n${payload} for ${target}. No bundled engine is available.\n` +
       'Install llama.cpp for this platform and set Engine path in Settings → Models to its llama-server binary.');
     process.exitCode = 1;
     return;
   }
-  console.log('\nReady. The local model is used by default; no network needed from here.');
+  console.log(engineOnly ? '\nReady. The native engine and notices are ready for packaging.'
+    : '\nReady. The local model is used by default; no network needed from here.');
 }
 
 main().catch((err) => {

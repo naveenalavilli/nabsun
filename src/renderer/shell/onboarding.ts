@@ -27,26 +27,53 @@ export class OnboardingView {
   private step = 0;
   private modelStatus: LocalModelStatus | null = null;
   private modelRevision = 0;
+  private modelCheckFailed = false;
+  private modelDownloadError = '';
+  private completing = false;
+  private modelPicker = localModelPicker(next => {
+    if (next.modelId === this.modelStatus?.modelId) return;
+    this.modelStatus = next;
+    this.modelDownloadError = '';
+    this.renderModelOffer();
+  }, true);
   private reconfirming = false;
 
   constructor(
     private root: HTMLElement,
     private finish: (next: Settings, destination: 'chat' | 'settings' | 'company-ai' | 'browse' | 'resume', prompt?: string, account?: ProviderId) => void,
   ) {
-    void window.nabsun.localModel.status().then(status => {
-      if (this.modelRevision) return;
-      this.modelStatus = status;
-      this.renderModelOffer();
-    }).catch(() => {
-      if (this.modelRevision) return;
-      this.modelStatus = { state: 'failed', downloadedBytes: 0, totalBytes: LOCAL_MODEL.bytes, displayName: LOCAL_MODEL.name, selectionLocked: true, error: 'Could not check the local model.' };
-      this.renderModelOffer();
-    });
     window.nabsun.localModel.onStatus(status => {
       this.modelRevision++;
+      const sameDownload = this.modelStatus?.state === 'downloading' && status.state === 'downloading' &&
+        this.modelStatus.modelId === status.modelId;
+      const finishedDownload = (this.modelStatus?.state === 'downloading' || this.modelStatus?.state === 'verifying') &&
+        status.state === 'ready' && (status.source === 'managed' || status.hasManagedDownload);
       this.modelStatus = status;
+      this.modelCheckFailed = false;
+      this.modelDownloadError = '';
+      if (sameDownload && this.updateDownloadProgress(status)) return;
       this.renderModelOffer();
+      const announcement = this.root.querySelector('[data-local-model-announcement]');
+      if (announcement && (finishedDownload || status.state === 'downloading')) {
+        announcement.textContent = finishedDownload ? t('Local AI download is ready.') : '';
+      }
     });
+    void this.checkModel();
+  }
+
+  private async checkModel() {
+    const revision = ++this.modelRevision;
+    this.modelCheckFailed = false;
+    this.renderModelOffer();
+    try {
+      const status = await window.nabsun.localModel.status();
+      if (revision !== this.modelRevision) return;
+      this.modelStatus = status;
+    } catch {
+      if (revision !== this.modelRevision) return;
+      this.modelCheckFailed = true;
+    }
+    this.renderModelOffer();
   }
 
   private addLanguagePicker(settings?: Settings) {
@@ -68,7 +95,8 @@ export class OnboardingView {
       <div class="guide-heading"><span class="welcome-eyebrow">WELCOME TO NABSUN</span></div>
       <h1>Choose your assistant</h1>
       <p class="welcome-intro">Use an account you already have, run AI on this computer, or browse and set it up later.</p>
-      <div id="local-model-offer" class="local-model-offer" aria-live="polite"></div>
+      <div id="local-model-offer" class="local-model-offer"></div>
+      <p class="local-model-announcement" role="status" data-local-model-announcement></p>
       <details class="guide-tour">
       <summary><span class="guide-tour-label">See how Nabsun works</span><span class="guide-tour-meta">Optional &middot; 3 short steps</span></summary>
       <div class="guide-tour-body">
@@ -136,8 +164,9 @@ export class OnboardingView {
       tour.querySelector('summary')?.focus();
     });
     tour.addEventListener('toggle', () => {
-      this.root.querySelector('.guide-tour-label')!.textContent = tour.open ? t('Back to setup') : t('See how Nabsun works');
-      this.root.scrollTop = 0;
+      const label = tour.querySelector('.guide-tour-label');
+      if (label) label.textContent = tour.open ? t('Back to setup') : t('See how Nabsun works');
+      if (tour.isConnected) this.root.scrollTop = 0;
     });
     this.root.querySelector('[data-guide-back]')!.addEventListener('click', () => this.showStep(this.step - 1, true));
     this.root.querySelector('[data-guide-next]')!.addEventListener('click', () => this.showStep(this.step + 1, true));
@@ -163,16 +192,30 @@ export class OnboardingView {
       <div class="guide-heading"><span class="welcome-eyebrow">ONE QUICK CONFIRMATION</span><span class="guide-duration">Your existing setup is preserved.</span></div>
       <h1>Keep what works. Choose what fits.</h1>
       <p class="welcome-intro">You are currently using ${escapeHtml(current)}. Keep it exactly as it is, or choose the optional private model now that Nabsun downloads it only when you ask.</p>
-      <div id="local-model-offer" class="local-model-offer" aria-live="polite"></div>
+      <div id="local-model-offer" class="local-model-offer"></div>
+      <p class="local-model-announcement" role="status" data-local-model-announcement></p>
       <p class="setup-confirmation-note">Nothing else changes: your tabs, chats, permissions, connected accounts, and browser data stay in place.</p>
       <p class="welcome-status" role="status"></p>`;
     this.addLanguagePicker(settings);
     this.renderModelOffer();
   }
 
+  private updateDownloadProgress(status: LocalModelStatus): boolean {
+    const progress = this.root.querySelector<HTMLProgressElement>('#local-model-offer [data-local-progress]');
+    const copy = this.root.querySelector('#local-model-offer [data-local-progress-copy]');
+    if (!progress || !copy) return false;
+    const percent = Math.min(100, Math.floor(status.downloadedBytes / status.totalBytes * 100));
+    const label = `${percent}% of ${localModelSize(status.totalBytes)}`;
+    if (progress.value !== percent) progress.value = percent;
+    if (copy.textContent !== label) copy.textContent = label;
+    return true;
+  }
+
   private renderModelOffer() {
     const root = this.root.querySelector<HTMLElement>('#local-model-offer');
     if (!root) return;
+    const focused = document.activeElement;
+    const modelChoiceFocused = focused instanceof HTMLInputElement && this.modelPicker.root.contains(focused);
     const status = this.modelStatus;
     const size = localModelSize(status?.totalBytes ?? LOCAL_MODEL.bytes);
     const sun = '<span class="local-model-sun" aria-hidden="true"><span></span></span>';
@@ -184,53 +227,58 @@ export class OnboardingView {
     let reportOffer = '';
     let browseLabel = keepLabel;
     if (!status) {
-      card = `<div class="local-model-card is-checking">${sun}<div><h2>AI on this computer</h2><p>Checking whether Local AI is ready.</p></div></div>`;
+      card = `<div class="local-model-card is-checking">${sun}<div><h2>AI on this computer</h2>
+        ${this.modelCheckFailed ? '<p role="alert">Could not check the local model.</p>' : '<p>Checking whether Local AI is ready.</p>'}</div>
+        ${this.modelCheckFailed ? '<button class="ghost local-model-cta" data-model-action="retry-status">Try again</button>' : ''}</div>`;
     } else if (status.state === 'ready') {
       const source = status.source === 'custom' ? 'Your selected model is ready.' : status.source === 'bundled' ? 'Your included model is ready.' : 'Your private model is downloaded and ready.';
       const readyName = status.source === 'managed' || status.source === 'bundled' ? status.displayName : t('AI on this computer');
       card = `<div class="local-model-card is-ready">${sun}<div><h2>${escapeHtml(readyName)}</h2><p>${t(source)} ${t('Best for short, simple tasks.')}</p></div>
         <button class="ghost local-model-cta" data-model-action="local">Start with local AI</button></div>`;
+      if (status.selectionLocked) card += '<button class="ghost" data-model-action="local-settings">Switch to Local AI and open Settings</button>';
     } else if (status.state === 'downloading' || status.state === 'verifying') {
       const percent = Math.min(100, Math.floor(status.downloadedBytes / status.totalBytes * 100));
       const verifying = status.state === 'verifying';
       browseLabel = progressKeepLabel;
-      card = `<div class="local-model-card is-progress">${sun}<div class="local-model-progress-copy"><h2>${verifying ? 'Checking the download' : 'Downloading Local AI'}</h2><p>${verifying ? 'Nabsun verifies the model before it can run.' : `${percent}% of ${size}`}</p><progress max="100" value="${verifying ? 100 : percent}">${percent}%</progress></div>
+      card = `<div class="local-model-card is-progress">${sun}<div class="local-model-progress-copy"><h2 role="status">${verifying ? 'Checking the download' : 'Downloading Local AI'}</h2><p ${verifying ? '' : 'data-local-progress-copy'}>${verifying ? 'Nabsun verifies the model before it can run.' : `${percent}% of ${size}`}</p><progress ${verifying ? '' : 'data-local-progress'} aria-label="Local AI download progress" max="100" value="${verifying ? 100 : percent}"></progress></div>
         <button class="ghost local-model-cta" data-model-action="cancel">Cancel download</button></div>`;
     } else {
       const partial = status.downloadedBytes > 0;
       const failed = status.state === 'failed';
       card = `<div class="local-model-card is-offer">${sun}<div><h2>AI on this computer</h2><p>No account needed. Best for short tasks, and may respond slowly on computers with less memory or a slower processor.</p></div>
-        <button class="ghost local-model-cta" data-model-action="download">${failed ? 'Try download again' : partial ? 'Resume local AI download' : t('Download AI for this computer ({size})').replace('{size}', size)}</button></div>
-        ${failed ? `<p class="welcome-status" role="alert">${escapeHtml(status.error ?? 'The download did not finish. Please try again.')}</p>` : ''}`;
+        <button class="ghost local-model-cta" data-model-action="download"${status.selectionLocked ? ' disabled' : ''}>${failed && !status.selectionLocked ? 'Try download again' : partial ? 'Resume local AI download' : t('Download AI for this computer ({size})').replace('{size}', size)}</button></div>
+        <p class="welcome-status" data-model-download-status role="alert" ${!failed && !this.modelDownloadError ? 'hidden' : ''}>${escapeHtml(t(this.modelDownloadError || (failed ? status.error ?? 'The download did not finish. Please try again.' : '')))}</p>
+        ${status.source === 'custom' ? '<button class="ghost" data-model-action="local-settings">Switch to Local AI and open Settings</button>' : ''}`;
       if (failed && status.failure) {
-        reportOffer = '<div class="local-model-actions"><button class="ghost" type="button" data-download-report>Send download report</button><span class="local-model-note" data-download-report-status role="status">Shares the failure stage, error code, app version, and operating system.</span></div>';
+        reportOffer = '<div class="local-model-actions"><button class="ghost" type="button" data-download-report>Send download report</button><span class="local-model-note" data-download-report-status role="status">Shares the model, failure stage, error code, app version, and operating system.</span></div>';
       }
     }
+    const canDiscard = status && status.state !== 'downloading' && status.state !== 'verifying' &&
+      (status.hasPartialDownload || (status.state !== 'ready' && status.source !== 'custom' && status.downloadedBytes > 0));
     root.innerHTML = `<div class="welcome-account-choices" role="group" aria-label="Connect an assistant">${accountButtons}</div>
       ${card}<div data-model-picker></div>${reportOffer}
+      ${canDiscard ? '<button class="ghost" data-model-action="discard-partial">Discard partial download</button><p class="welcome-status" data-discard-status role="alert" hidden></p>' : ''}
       <div class="local-model-actions"><button class="welcome-skip" data-model-action="${keepAction}">${browseLabel}</button></div>`;
     translateUI(root);
-    if (status && status.state !== 'ready' && status.state !== 'downloading' && status.state !== 'verifying') {
-      const picker = localModelPicker(next => {
-        if (next === this.modelStatus || next.modelId === this.modelStatus?.modelId) return;
-        this.modelStatus = next;
-        this.renderModelOffer();
-      });
-      picker.update(status);
+    if (status && status.state !== 'downloading' && status.state !== 'verifying') {
+      const picker = this.modelPicker;
+      picker.update(status, this.completing);
       root.querySelector('[data-model-picker]')!.append(picker.root);
       translateUI(picker.root);
+      if (modelChoiceFocused) picker.root.querySelector<HTMLInputElement>('input:checked')?.focus({ preventScroll: true });
     }
     const report = root.querySelector<HTMLButtonElement>('[data-download-report]');
     if (report && status?.failure) {
       const { stage, code } = status.failure;
       const reportStatus = root.querySelector<HTMLElement>('[data-download-report-status]')!;
       report.addEventListener('click', async () => {
+        if (this.completing) return;
         report.disabled = true;
         reportStatus.textContent = 'Sending report…';
         try {
           await window.nabsun.config.submitFeedback({
             category: 'bug',
-            message: `Local AI download failed. Stage: ${stage}. Error code: ${code}.`,
+            message: `Local AI download failed. Model: ${status.modelId ?? 'unknown'}. Stage: ${stage}. Error code: ${code}.`,
             email: '',
             diagnostics: true,
           });
@@ -243,17 +291,47 @@ export class OnboardingView {
     }
     for (const button of root.querySelectorAll<HTMLButtonElement>('[data-model-action]')) {
       button.addEventListener('click', () => {
+        if (this.completing) return;
         const action = button.dataset.modelAction!;
-        if (action === 'download') {
+        if (action === 'retry-status') {
+          void this.checkModel();
+        } else if (action === 'download') {
+          if (status?.selectionLocked) return;
+          const revision = this.modelRevision;
+          this.modelDownloadError = '';
+          const feedback = root.querySelector<HTMLElement>('[data-model-download-status]')!;
+          feedback.hidden = true;
           button.disabled = true;
-          void window.nabsun.localModel.download(status?.modelId).catch(() => { button.disabled = false; });
+          void window.nabsun.localModel.download(status?.modelId).then(next => {
+            if (revision !== this.modelRevision) return;
+            this.modelStatus = next;
+            this.renderModelOffer();
+          }).catch(() => {
+            if (revision !== this.modelRevision) return;
+            this.modelDownloadError = 'Could not start the Local AI download. Try again.';
+            feedback.textContent = t(this.modelDownloadError);
+            feedback.hidden = false;
+            button.disabled = false;
+          });
         } else if (action === 'cancel') {
           window.nabsun.localModel.cancel();
+        } else if (action === 'discard-partial') {
+          button.disabled = true;
+          void window.nabsun.localModel.discardPartial().catch(() => {
+            const feedback = root.querySelector<HTMLElement>('[data-discard-status]');
+            if (feedback) {
+              feedback.textContent = t('Could not discard the partial download. Try again.');
+              feedback.hidden = false;
+            }
+            const retry = root.querySelector<HTMLButtonElement>('[data-model-action="discard-partial"]');
+            if (retry) retry.disabled = this.completing;
+          });
         } else {
           void this.complete(action);
         }
       });
     }
+    if (this.completing) root.querySelectorAll('button').forEach(button => { button.disabled = true; });
   }
 
   private showStep(step: number, focus = false) {
@@ -322,22 +400,29 @@ export class OnboardingView {
   }
 
   private async complete(action: string) {
-    const buttons = this.root.querySelectorAll<HTMLButtonElement>('button');
+    if (this.completing) return;
+    this.completing = true;
+    const buttons = this.root.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
     buttons.forEach(button => button.disabled = true);
+    this.modelPicker.update(this.modelStatus, true);
     const setupStatus = this.root.querySelector('.welcome-status[role="status"]')!;
     setupStatus.textContent = '';
     try {
       const next = await window.nabsun.settings.set({
         onboardingCompleted: true,
         setupConfirmationVersion: SETUP_CONFIRMATION_VERSION,
-        ...(action === 'local' ? { provider: 'local' as const } : {}),
+        ...(action === 'local' || action === 'local-settings' ? { provider: 'local' as const } : {}),
       });
       const account = action === 'codex-cli' || action === 'claude-cli' || action === 'copilot-cli' ? action : undefined;
-      this.finish(next, action === 'company-ai' ? 'company-ai' : account ? 'settings' : action === 'keep' ? 'resume' : action === 'skip' ? 'browse' : 'chat',
+      this.finish(next, action === 'company-ai' ? 'company-ai' : account || action === 'local-settings' ? 'settings' : action === 'keep' ? 'resume' : action === 'skip' ? 'browse' : 'chat',
         action === 'local' ? t('What can you help me do in this browser?') : action === 'example' ? t(examples[this.selectedExample].prompt) : undefined,
         account);
     } catch {
       setupStatus.textContent = t('Could not save setup. Please try again.');
-    } finally { buttons.forEach(button => button.disabled = false); }
+      buttons.forEach(button => { button.disabled = false; });
+    } finally {
+      this.completing = false;
+      if (setupStatus.textContent) this.renderModelOffer();
+    }
   }
 }

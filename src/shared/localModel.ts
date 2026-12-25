@@ -9,7 +9,7 @@ export type LocalModelId = keyof typeof LOCAL_MODELS;
 export const DEFAULT_LOCAL_MODEL_ID: LocalModelId = 'qwen';
 export const LOCAL_MODEL = LOCAL_MODELS[DEFAULT_LOCAL_MODEL_ID];
 export function isLocalModelId(value: unknown): value is LocalModelId {
-  return value === 'qwen' || value === 'granite';
+  return typeof value === 'string' && Object.hasOwn(LOCAL_MODELS, value);
 }
 export const localModelSize = (bytes: number) => `${(bytes / 1_000_000_000).toFixed(1)} GB`;
 
@@ -18,6 +18,8 @@ export type LocalModelSource = 'custom' | 'bundled' | 'managed';
 export interface LocalModelStatus {
   modelId?: LocalModelId;
   selectionLocked?: boolean;
+  hasManagedDownload?: boolean;
+  hasPartialDownload?: boolean;
   state: 'available' | 'downloading' | 'verifying' | 'ready' | 'failed';
   source?: LocalModelSource;
   downloadedBytes: number;

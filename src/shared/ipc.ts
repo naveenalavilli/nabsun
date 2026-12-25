@@ -176,8 +176,10 @@ export const CH = {
   localModelStatus: 'local-model:status',
   localModelDownload: 'local-model:download',
   localModelSelect: 'local-model:select',
+  localModelWarmUp: 'local-model:warm-up',
   localModelCancel: 'local-model:cancel',
   localModelRemove: 'local-model:remove',
+  localModelDiscardPartial: 'local-model:discard-partial',
   localModelChanged: 'local-model:changed',
   settingsChanged: 'settings:changed', // main -> renderer push
   credsStatus: 'creds:status',
@@ -472,9 +474,11 @@ export interface ShellApi {
   localModel: {
     status(): Promise<LocalModelStatus>;
     select(id: LocalModelId): Promise<LocalModelStatus>;
+    warmUp(): void;
     download(id?: LocalModelId): Promise<LocalModelStatus>;
     cancel(): void;
     remove(): Promise<LocalModelStatus>;
+    discardPartial(): Promise<LocalModelStatus>;
     onStatus(cb: (status: LocalModelStatus) => void): () => void;
   };
 

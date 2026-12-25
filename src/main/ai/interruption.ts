@@ -18,3 +18,16 @@ export function interruptedTask(signal: AbortSignal) {
     : new TaskInterruption('interrupted', 'The task was interrupted. Review the completed actions, then ask me to continue.');
 }
 export const userStop = () => new TaskInterruption('user_stop', 'Stopped because you pressed Stop. You can ask me to continue.');
+
+/** Stop waiting immediately and still handle later settlement of the underlying work. */
+export async function stopWaiting<T>(signal: AbortSignal, start: () => Promise<T>): Promise<T> {
+  signal.throwIfAborted();
+  return new Promise<T>((resolve, reject) => {
+    const stopped = () => reject(signal.reason);
+    signal.addEventListener('abort', stopped, { once: true });
+    void Promise.resolve().then(() => {
+      signal.throwIfAborted();
+      return start();
+    }).then(resolve, reject).finally(() => signal.removeEventListener('abort', stopped));
+  });
+}
