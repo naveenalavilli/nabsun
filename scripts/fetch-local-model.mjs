@@ -317,55 +317,24 @@ async function fetchModel() {
 }
 
 /**
- * Fetches the full licence texts and puts them beside what they cover.
- *
- * Apache-2.0 §4 requires *a copy of the licence* to accompany a redistribution.
- * A URL and a short attribution stub do not satisfy that, and the packaged app
- * shipped only those — so an installer built from this tree was not compliant
- * with the licence of the weights it contained.
+ * Copy the upstream licence texts beside the payload without a network lookup.
+ * A new engine pin requires its matching licence to be checked in.
  */
 async function fetchLicenses() {
   const jobs = [
     {
       dest: path.join(ENGINE.dir, 'LICENSE-llama.cpp.txt'),
-      urls: [`https://raw.githubusercontent.com/ggml-org/llama.cpp/${ENGINE.version}/LICENSE`],
-      label: 'llama.cpp MIT licence',
+      source: `llama.cpp-${ENGINE.version}-MIT.txt`,
     },
     {
       dest: path.join(MODEL.dir, 'LICENSE-Apache-2.0.txt'),
-      urls: [
-        `https://huggingface.co/${MODEL.repo}/resolve/${MODEL.revision}/LICENSE`,
-        'https://www.apache.org/licenses/LICENSE-2.0.txt',
-      ],
-      label: 'Apache 2.0 licence',
+      source: 'Apache-2.0.txt',
     },
   ];
 
   for (const job of jobs) {
-    if (!force && (await exists(job.dest))) continue;
-    let saved = false;
-    for (const url of job.urls) {
-      try {
-        const res = await fetch(url, { redirect: 'follow' });
-        if (!res.ok) continue;
-        const text = await res.text();
-        // A licence file is a few tens of KB of text; anything tiny is an error
-        // page and must not be shipped as if it were the licence.
-        if (text.length < 500) continue;
-        await fs.mkdir(path.dirname(job.dest), { recursive: true });
-        await fs.writeFile(job.dest, text, 'utf8');
-        saved = true;
-        break;
-      } catch {
-        // Try the next source.
-      }
-    }
-    if (!saved) {
-      throw new Error(
-        `could not fetch the ${job.label}. It must ship with the build, so this is a failure, ` +
-          'not a warning.',
-      );
-    }
+    await fs.mkdir(path.dirname(job.dest), { recursive: true });
+    await fs.copyFile(path.join(root, 'licenses', job.source), job.dest);
     console.log(`licence: ${job.dest}`);
   }
 }

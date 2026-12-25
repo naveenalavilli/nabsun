@@ -11,15 +11,15 @@ including a fork.
 ## llama.cpp
 
 - **Upstream:** https://github.com/ggml-org/llama.cpp
-- **Version:** `b10867` (native Windows and macOS builds)
+- **Version:** `b10867` (native Windows, macOS, and Linux builds)
 - **Licence:** MIT
-- **Copyright:** © 2023-present Georgi Gerganov and llama.cpp contributors
+- **Copyright:** © 2023–2026 The ggml authors
 - **How it is used:** the `llama-server` executable and its `ggml` libraries are
   bundled unmodified and run as a child process to serve the built-in model.
 
 The MIT licence permits redistribution provided the copyright notice and the
 permission notice accompany the software. The full text ships in the release
-archive and is retained in `vendor/llama/`.
+archive in `vendor/llama/`. The build copies the [pinned upstream licence](licenses/llama.cpp-b10867-MIT.txt).
 
 ---
 
@@ -30,7 +30,7 @@ archive and is retained in `vendor/llama/`.
 - **Licence:** Apache License 2.0
 - **Copyright:** © the Qwen team, Alibaba Cloud
 - **How it is used:** the quantised weights are offered as an optional download
-  and used unmodified. Nabsun's installers exclude the model weights.
+  and used unmodified. The build copies the [Apache License 2.0 text](licenses/Apache-2.0.txt) into the installer.
 
 Apache 2.0 permits redistribution and modification, including inside a larger
 work under a different licence, on the conditions that the licence text and
