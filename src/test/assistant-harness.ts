@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { app, BaseWindow, dialog, ipcMain, Menu, protocol, session, WebContentsView } from 'electron';
+import { app, BaseWindow, clipboard, dialog, ipcMain, Menu, protocol, session, WebContentsView } from 'electron';
 import { detachedTabDragType } from '../shared/tabDrag';
 import { AppWindow } from '../main/appWindow';
 import { registerInternalProtocol } from '../main/internalPages';
@@ -191,6 +191,7 @@ async function main() {
     });
     await until(() => Boolean(failStartup));
     const startupUI = win.assistant.webContents;
+    await until(() => startupUI.executeJavaScript('document.querySelector(".assistant-startup .sunrise-loader img")?.naturalWidth === 92'));
     assert.equal(await startupUI.executeJavaScript(`
       document.querySelector('#assistant-startup-status').textContent === 'Opening the assistant…' &&
       getComputedStyle(document.querySelector('.assistant-startup')).display !== 'none' &&
@@ -198,6 +199,7 @@ async function main() {
     `), true);
     failStartup?.();
     await until(() => startupUI.executeJavaScript('!document.querySelector("#assistant-startup-retry").hidden'));
+    assert.equal(await startupUI.executeJavaScript('document.querySelector(".assistant-startup").classList.contains("is-failed")'), true);
     await startupUI.executeJavaScript(`(() => {
       const files = document.querySelector('#attached-files');
       const replace = files.replaceChildren;
@@ -246,19 +248,20 @@ async function main() {
     settings.save({usageAgreementRequired:true, usageAgreementVersion:0, onboardingCompleted:false});
     win.openWorkspace('onboarding');
     await until(()=>win.shell.webContents.executeJavaScript('!!document.querySelector("#usage-agreement-check")'));
-    assert.equal(await win.shell.webContents.executeJavaScript('document.querySelector("#workspace-close").hidden && document.querySelector("#usage-agreement-continue").disabled'), true);
-    win.openWorkspace(null);
+    assert.equal(await win.shell.webContents.executeJavaScript('document.querySelector("#usage-agreement-continue").disabled'), true);
+    await win.shell.webContents.executeJavaScript('document.querySelector("#usage-agreement-browse").click()');
+    await until(()=>settings.get().onboardingCompleted && !win.state.sidebarOpen);
+    await until(()=>win.shell.webContents.executeJavaScript('document.querySelector("#workspace").hidden'));
+    assert.equal(settings.get().usageAgreementVersion, 0, 'browsing does not accept AI use');
+    await win.shell.webContents.executeJavaScript('document.querySelector("#sidebar-toggle").click()');
     await until(()=>win.shell.webContents.executeJavaScript('!document.querySelector("#workspace").hidden && !!document.querySelector("#usage-agreement-check")'));
-    win.shell.webContents.sendInputEvent({type:'keyDown',keyCode:'Escape'});
-    await delay(60);
-    assert.equal(await win.shell.webContents.executeJavaScript('document.querySelector("#workspace").hidden'), false);
     await win.shell.webContents.executeJavaScript('document.querySelector("#usage-agreement-check").click();document.querySelector("#usage-agreement-continue").click()');
     await until(()=>settings.get().usageAgreementVersion===1);
     await until(()=>win.shell.webContents.executeJavaScript('!!document.querySelector("[data-model-action=skip]") && !document.querySelector("#workspace-close").hidden'));
     await win.shell.webContents.executeJavaScript('document.querySelector("#workspace-close").click()');
     await until(()=>win.shell.webContents.executeJavaScript('document.querySelector("#workspace").hidden'));
-    settings.set({onboardingCompleted:true});
-    console.log('PASS first-use acknowledgement cannot be dismissed with Escape or workspace close, persists acceptance and restores normal navigation');
+    win.toggleSidebar(true);
+    console.log('PASS Just browse defers AI acknowledgement, hides Assistant, and asks on later Assistant use');
     const browserTab = win.tabs.create('about:blank');
     await until(() => !browserTab.wc.isLoading());
     const workspaceServer = http.createServer((req, res) => {
@@ -1203,10 +1206,12 @@ async function main() {
     await until(() => win.shell.webContents.executeJavaScript('document.querySelector("#view-onboarding").classList.contains("active")'));
     await win.shell.webContents.executeJavaScript('document.querySelector("[data-model-action=skip]").click()');
     await until(() => win.shell.webContents.executeJavaScript('document.querySelector("#workspace").hidden'));
-    assert.equal(win.state.sidebarOpen, true);
+    await until(() => !win.state.sidebarOpen);
     assert.equal(settings.get().provider, 'anthropic', 'skipping setup preserves the selected provider');
+    assert.equal(win.assistant.isVisible(), false);
+    console.log('PASS first-use examples require Send and Just browse hides the assistant');
+    win.toggleSidebar(true);
     await until(() => win.assistant.isVisible());
-    console.log('PASS first-use examples require Send and the assistant stays open after skipping setup');
     await win.assistant.webContents.executeJavaScript('document.querySelector(".starter-tour").click()');
     await until(() => win.shell.webContents.executeJavaScript('document.querySelector("#view-onboarding").classList.contains("active")'));
     const draft = await win.shell.webContents.executeJavaScript(`(() => {
@@ -1334,7 +1339,62 @@ async function main() {
     await until(()=>win.assistant.webContents.executeJavaScript('document.querySelector("#local-folder-access").hidden'));
     console.log('PASS folder button opens chat-bound access, shows read-only mode and location, cancellation adds nothing, and Disconnect revokes it');
 
+    const googleTab = win.tabs.active!;
+    const rejected = 'https://accounts.google.com/v3/signin/rejected?continue=https%3A%2F%2Fmail.google.com%2Fmail%2F&state=fixture';
+    const originalState = win.state;
+    const showSignInDialog = dialog.showMessageBox;
+    const writeSignInLink = clipboard.writeText;
+    let copiedLink = '';
+    try {
+      Object.defineProperty(googleTab, 'url', { configurable: true, get: () => rejected });
+      dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false });
+      clipboard.writeText = async value => { copiedLink = value; };
+      win.send(CH.windowState, {
+        ...originalState,
+        tabs: originalState.tabs.map(tab => tab.id === googleTab.id ? { ...tab, url: rejected, error: null } : tab),
+      });
+      await until(() => win.shell.webContents.executeJavaScript('!document.querySelector("#google-sign-in-help").hidden'));
+      await win.shell.webContents.executeJavaScript('document.querySelector("#google-sign-in-help").click()');
+      await until(() => copiedLink === 'https://mail.google.com/');
+    } finally {
+      Reflect.deleteProperty(googleTab, 'url');
+      dialog.showMessageBox = showSignInDialog;
+      clipboard.writeText = writeSignInLink;
+      win.pushState();
+    }
+    await until(() => win.shell.webContents.executeJavaScript('document.querySelector("#google-sign-in-help").hidden'));
+    console.log('PASS Google rejection shows browser-owned help and copies a fresh Gmail link without session parameters');
+
     const permissionSession=fs.readdirSync(path.join(tmp,'sessions')).find(name=>name.endsWith('.json'))!.slice(0,-5);
+    const loaderMessage = 'local-loader-fixture';
+    win.send(CH.agentEvent, { type: 'turn_start', sessionId: permissionSession, messageId: loaderMessage });
+    win.send(CH.agentEvent, { type: 'local_phase', messageId: loaderMessage, phase: 'starting' });
+    await until(() => startupUI.executeJavaScript(`
+      document.querySelector('.activity.is-startup [aria-hidden] img')?.naturalWidth === 92 &&
+      document.querySelector('.activity.is-startup [class="activity-label"]').textContent === 'Getting the assistant ready…' &&
+      !document.querySelector('#stop').hidden
+    `));
+    win.send(CH.agentEvent, { type: 'local_phase', messageId: loaderMessage, phase: 'preparing' });
+    await until(() => startupUI.executeJavaScript('document.querySelector(".activity.is-startup").textContent.includes("Preparing your reply")'));
+    win.send(CH.agentEvent, { type: 'local_prompt_progress', messageId: loaderMessage, percent: 42 });
+    await until(() => startupUI.executeJavaScript('document.querySelector(".activity.is-startup").textContent.includes("42%")'));
+    win.send(CH.agentEvent, { type: 'local_phase', messageId: loaderMessage, phase: 'slow' });
+    await until(() => startupUI.executeJavaScript(`
+      document.querySelector('.activity.is-startup').textContent.includes('taking longer than usual') &&
+      !document.querySelector('#stop').hidden
+    `));
+    win.send(CH.agentEvent, { type: 'text_delta', messageId: loaderMessage, delta: 'The reply has started.' });
+    await until(() => startupUI.executeJavaScript('document.querySelector(".activity:not(.is-startup) .activity-label")?.textContent.includes("Working")'));
+    win.send(CH.agentEvent, { type: 'tool_start', messageId: loaderMessage, toolCallId: 'order-fixture', name: 'browser_snapshot', input: {} });
+    win.send(CH.agentEvent, { type: 'text_delta', messageId: loaderMessage, delta: 'Text after the tool.' });
+    win.send(CH.agentEvent, { type: 'turn_end', sessionId: permissionSession, messageId: loaderMessage, stopReason: 'end_turn' });
+    await until(() => startupUI.executeJavaScript(`
+      document.querySelector('#stop').hidden &&
+      document.querySelector('#transcript').textContent.includes('The reply has started.') &&
+      Array.from(document.querySelectorAll('.tool[data-action="browser_snapshot"]')).at(-1)
+        ?.nextElementSibling?.textContent.trim() === 'Text after the tool.'
+    `));
+    console.log('PASS local startup shows the sunrise and real stages, keeps Stop available, and continues showing working activity');
     for (const [raw, expected] of [
       ['Ollama request failed (404). Is the server running at http://127.0.0.1:11434? {"error":"model llama3.1 not found"}', 'isn’t installed on your Ollama server'],
       ['Codex (CLI) exited with code 1.\nError: Not logged in. Run codex login or set CODEX_API_KEY.', 'Sign in to your ChatGPT account again'],
@@ -1348,6 +1408,12 @@ async function main() {
       `[...document.querySelectorAll('#transcript button')].filter(button => button.textContent === 'Open Assistant choice').length`,
     ), 2);
     console.log('PASS provider errors explain what to do and link to Assistant choice');
+    const stalledReply = 'Local AI stopped responding. Try a shorter request or choose a smaller model in Assistant choice.';
+    win.send(CH.agentEvent, { type: 'error', sessionId: permissionSession, message: stalledReply });
+    await until(() => startupUI.executeJavaScript(`
+      [...document.querySelectorAll('#transcript .error-box')].some(notice =>
+        notice.textContent.includes('Local AI stopped responding') && notice.querySelector('button')?.textContent === 'Open Assistant choice')
+    `));
     const evaluate=defineTool({name:'browser_evaluate',description:'permission fixture',risk:'dangerous',properties:{}},async()=> 'ok');
     approvals.setEmitter(req=>win.send(CH.agentApprovalRequest,req));
     const requestPermission=()=>approvals.request(evaluate,{script:'document.title'},new AbortController().signal,{sessionId:permissionSession,origin:'https://fixture.example'});

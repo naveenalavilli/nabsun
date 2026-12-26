@@ -50,6 +50,8 @@ import {applyBrowserNetwork,defaultNetwork} from './browserNetwork';
 import { DEFAULT_SETTINGS, SecretStore, SettingsStore } from './store';
 import { SoulStore, soulPath } from './soul';
 import { LocalModelDownload } from './localModelDownload';
+import { LOCAL_MODELS } from '../shared/localModel';
+import { windowsAppId } from './windowBranding';
 
 // A terminal or launcher can close its output pipes while the browser is open.
 // Losing console output should not interrupt the browser with an error dialog.
@@ -91,8 +93,7 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 app.setName('Nabsun');
-if (process.platform === 'win32') app.setAppUserModelId('com.nabsun.app');
-app.userAgentFallback = app.userAgentFallback.replace(/\s+(?:Nabsun|Electron)\/[^\s]+/gi, '');
+if (process.platform === 'win32') app.setAppUserModelId(windowsAppId());
 
 let appWindow: AppWindow | null = null;
 let quitting = false;
@@ -236,10 +237,11 @@ async function boot() {
   const localModelDownload = new LocalModelDownload(
     userDataPath,
     session.fromPartition('persist:nabsun'),
-    () => {
+    id => {
       const custom = settings.get().localModel.modelPath.trim();
-      if (custom && regularFile(custom)) return { path: custom, source: 'custom' };
-      if (regularFile(bundled.modelPath)) return { path: bundled.modelPath, source: 'bundled' };
+      if (custom) return { path: custom, source: 'custom' };
+      const included = path.join(path.dirname(bundled.modelPath), LOCAL_MODELS[id].file);
+      if (regularFile(included)) return { path: included, source: 'bundled' };
       return null;
     },
   );
@@ -248,8 +250,7 @@ async function boot() {
     const configured = settings.get().localModel;
     return {
       serverPath: configured.serverPath.trim() || bundled.serverPath,
-      modelPath: configured.modelPath.trim() ||
-        (regularFile(bundled.modelPath) ? bundled.modelPath : localModelDownload.providerModelPath()),
+      modelPath: configured.modelPath.trim() || localModelDownload.providerModelPath(),
       visionProjectorPath: configured.modelPath.trim() ? configured.visionProjectorPath?.trim() || undefined : undefined,
     };
   };
@@ -258,6 +259,7 @@ async function boot() {
     const { contextSize, threads } = settings.get().localModel;
     return { contextSize, threads };
   });
+  local.updateSelection(settings.get().provider === 'local');
 
   const providers = new Map<ProviderId, Provider>([
     ['local', local],
@@ -451,7 +453,8 @@ async function boot() {
       PLATFORM: process.platform,
       ARCH: process.arch,
       PROVIDER: config.provider,
-      MODEL: config.models[config.provider]?.trim() || 'Assistant default',
+      MODEL: config.provider === 'local' ? localModelDownload.status().displayName
+        : config.models[config.provider]?.trim() || 'Assistant default',
       TOOL_COUNT: String(agent.toolSpecs().length),
       PLUGIN_COUNT: String(plugins.status().filter((p) => p.loaded).length),
       MCP_COUNT: String(mcp.status(config.mcpServers).filter((m) => m.connected).length),
@@ -553,6 +556,7 @@ async function boot() {
 
   let menuLanguage = settings.get().interfaceLanguage;
   settings.onChange(next => {
+    local.updateSelection(next.provider === 'local');
     if (next.interfaceLanguage !== menuLanguage) {
       menuLanguage = next.interfaceLanguage;
       buildMenu(deps);
@@ -632,7 +636,7 @@ async function boot() {
     localFiles.clear();
     questions.cancelAll();
     // A stranded llama-server would keep a gigabyte of weights resident.
-    local.stop();
+    local.shutdown();
     settings.flush();
     history.flush();
     passwords.flush();

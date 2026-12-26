@@ -11,7 +11,8 @@ import { appearanceSelector } from './appearance';
 import { updatesSection } from './updates';
 import { AssistantsView } from './extensions';
 import { APPROVAL_MODES, ASSISTANT_ACCOUNT_NAMES, approvalMode, approvalSettings, assistantSelection, type AssistantApprovalMode } from '../../shared/assistantSettings';
-import type { LocalModelStatus } from '../../shared/localModel';
+import { LOCAL_MODEL, localModelSize, type LocalModelStatus } from '../../shared/localModel';
+import { localModelPicker } from './localModelPicker';
 import { ActivityView } from './activity';
 import { version as appVersion } from '../../../package.json';
 
@@ -84,6 +85,7 @@ export class SettingsView {
   private feedbackMessage = '';
   private root = document.querySelector<HTMLElement>('#settings-body')!;
   private settings: Settings | null = null;
+  private localModelSaves = Promise.resolve();
   private credentials: ProviderStatus[] | null = null;
   private credentialsCheckFailed = false;
   private renderGeneration = 0;
@@ -131,6 +133,7 @@ export class SettingsView {
     this.localModelRevision++;
     this.localModelStatus = status;
     this.updateLocalModelControls?.();
+    this.updateSelectionSummary();
     if (wasReady !== (status.state === 'ready')) this.refreshReadiness?.();
   }
 
@@ -167,10 +170,15 @@ export class SettingsView {
     }
   }
 
+  private updateSelectionSummary() {
+    const summary = this.root.querySelector('.assistant-selection-summary');
+    const name = this.localModelStatus?.displayName;
+    if (summary && this.settings) summary.textContent = `In use · ${assistantSelection(this.settings, name && t(name))}`;
+  }
+
   private async savePatch(patch: Partial<Settings>) {
     this.settings = await window.nabsun.settings.set(patch);
-    const summary = this.root.querySelector('.assistant-selection-summary');
-    if (summary) summary.textContent = `In use · ${assistantSelection(this.settings)}`;
+    this.updateSelectionSummary();
     this.saveError = '';
     this.root.querySelector('.settings-save-error')?.remove();
     this.onChanged(this.settings);
@@ -436,7 +444,7 @@ export class SettingsView {
     }
     const current = this.credentials.find(item => item.id === settings.provider);
     if (current?.kind === 'local') {
-      if (current.hasCredentials || this.localModelStatus?.state === 'ready') show('Ready', 'Local setup is complete.', false);
+      if (this.localModelStatus ? this.localModelStatus.state === 'ready' : current.hasCredentials) show('Ready', 'Local setup is complete.', false);
       else show('Setup needed', 'Finish installing the local model or choose another connection.');
     } else if (!current?.hasCredentials) {
       show('Setup needed', current?.id === 'copilot-cli' ? 'Sign in with GitHub Copilot.'
@@ -554,7 +562,8 @@ export class SettingsView {
     ]);
     const chooseConnection = el('button', { type: 'button', className: 'ghost', textContent: 'Choose connection type' });
     companyAi.append(chooseConnection);
-    section.append(el('p', { className: 'hint assistant-selection-summary', textContent: `In use · ${assistantSelection(s)}` }), connections, companyAi, set);
+    const name = this.localModelStatus?.displayName;
+    section.append(el('p', { className: 'hint assistant-selection-summary', textContent: `In use · ${assistantSelection(s, name && t(name))}` }), connections, companyAi, set);
 
     if (!this.credentials) {
       set.append(el('p', { role: 'status', textContent: this.credentialsCheckFailed
@@ -650,6 +659,7 @@ export class SettingsView {
     // Local AI needs no key and no model list; its optional weights can be
     // missing, while the advanced controls still affect RAM and startup.
     if (current?.kind === 'local') {
+      const picker = localModelPicker(status => this.updateLocalModelStatus(status));
       const dot = el('span');
       const label = el('span');
       const detail = el('span', { className: 'muted' });
@@ -659,25 +669,57 @@ export class SettingsView {
       statusField.append(statusHint);
 
       const modelControl = el('div', { className: 'local-model-settings' });
+      const discard = el('button', { className: 'ghost', textContent: 'Discard partial download' });
+      translateUI(discard);
+      discard.addEventListener('click', () => {
+        discard.disabled = true;
+        void window.nabsun.localModel.discardPartial().then(status => this.updateLocalModelStatus(status)).catch(() => {
+          detail.textContent = t('Could not discard the partial download. Try again.');
+        }).finally(() => { discard.disabled = false; });
+      });
+      const downloadControls = el('div', {}, [modelControl, discard]);
       const progress = el('progress', { max: 100, ariaLabel: 'Local AI download progress' });
       const progressText = el('span', { className: 'hint' });
       const cancel = el('button', { className: 'ghost', textContent: 'Cancel download' });
       cancel.addEventListener('click', () => window.nabsun.localModel.cancel());
       const download = el('button', { className: 'primary' });
+      let downloadRequestPending = false;
+      let downloadRequestError = '';
       download.addEventListener('click', () => {
-        download.disabled = true;
+        downloadRequestPending = true;
+        downloadRequestError = '';
+        this.updateLocalModelControls?.();
         const revision = this.localModelRevision;
-        void window.nabsun.localModel.download().then(status => {
+        void window.nabsun.localModel.download(this.localModelStatus?.modelId).then(status => {
           if (revision === this.localModelRevision) this.updateLocalModelStatus(status);
-          download.disabled = false;
-        }).catch(() => { download.disabled = false; });
+        }).catch(() => {
+          if (revision === this.localModelRevision) downloadRequestError = 'Could not start the Local AI download. Try again.';
+        }).finally(() => {
+          downloadRequestPending = false;
+          this.updateLocalModelControls?.();
+        });
       });
       const remove = el('button', { className: 'ghost', textContent: 'Remove downloaded model' });
+      translateUI(remove);
+      let confirmRemove: ReturnType<typeof setTimeout> | undefined;
+      let confirmRemoveUntil = 0;
+      const resetRemoval = () => {
+        clearTimeout(confirmRemove);
+        confirmRemoveUntil = 0;
+        remove.textContent = 'Remove downloaded model';
+        translateUI(remove);
+      };
+      remove.addEventListener('blur', resetRemoval);
       remove.addEventListener('click', () => {
-        if (remove.textContent === 'Remove downloaded model') {
-          remove.textContent = 'Remove 1.3 GB model?';
+        if (Date.now() >= confirmRemoveUntil) {
+          resetRemoval();
+          confirmRemoveUntil = Date.now() + 5_000;
+          confirmRemove = setTimeout(resetRemoval, 5_000);
+          remove.textContent = 'Confirm model removal';
+          translateUI(remove);
           return;
         }
+        resetRemoval();
         remove.disabled = true;
         void window.nabsun.localModel.remove().then(() => this.render()).catch(() => {
           remove.disabled = false;
@@ -689,22 +731,33 @@ export class SettingsView {
       let visibleControl: HTMLElement | undefined;
       this.updateLocalModelControls = () => {
         const modelStatus = this.localModelStatus;
+        picker.update(modelStatus);
         const downloading = modelStatus?.state === 'downloading' || modelStatus?.state === 'verifying';
         const ready = modelStatus ? modelStatus.state === 'ready' : current.hasCredentials;
+        const customMissing = modelStatus?.state === 'failed' && modelStatus.source === 'custom';
+        discard.hidden = downloading || !(modelStatus?.hasPartialDownload ||
+          (modelStatus && !ready && !customMissing && modelStatus.downloadedBytes > 0));
+        if (ready || downloading || customMissing) downloadRequestError = '';
         dot.className = `dot ${ready ? 'on' : modelStatus?.state === 'failed' ? 'off' : ''}`;
-        label.textContent = ready ? 'Ready' : modelStatus?.state === 'downloading' ? 'Downloading'
+        label.textContent = customMissing ? t('Custom model file missing') : ready ? 'Ready'
+          : modelStatus?.state === 'downloading' ? 'Downloading'
           : modelStatus?.state === 'verifying' ? 'Verifying' : 'Ready to download';
-        detail.textContent = ready
-          ? modelStatus?.source === 'custom' ? 'Using your model file' : modelStatus?.source === 'bundled' ? 'Using the model included by an earlier build' : 'Downloaded local model'
-          : modelStatus?.error ?? '';
-        statusHint.textContent = ready
+        detail.textContent = modelStatus?.fallbackModelName ? `${modelStatus.fallbackModelName}. ${t(downloadRequestError || modelStatus.error || '')}` : ready
+          ? modelStatus?.source === 'custom' ? 'Using your model file' : modelStatus?.displayName ?? 'Downloaded local model'
+          : t(customMissing ? '' : downloadRequestError || modelStatus?.error || '');
+        statusHint.textContent = modelStatus?.fallbackModelName
+          ? 'Your existing model remains available until the selected model is ready.'
+          : customMissing ? t('Clear your custom model file in Advanced settings to choose a download.') : ready
           ? 'Answers are generated on your computer. Your questions and included page text are not sent to an online AI service. Browsing websites still uses the internet.'
           : 'Download AI to use it on this computer, or choose an assistant above.';
 
-        const nextControl = downloading ? progress : !ready ? download : modelStatus?.source === 'managed' ? remove : undefined;
+        const canRemove = modelStatus?.source !== 'custom' && (modelStatus?.hasManagedDownload || modelStatus?.source === 'managed');
+        const nextControl = downloading ? progress : customMissing ? undefined : !ready ? download : canRemove ? remove : undefined;
         if (nextControl !== visibleControl) {
+          if (visibleControl === remove) resetRemoval();
           visibleControl = nextControl;
           modelControl.replaceChildren(...(downloading ? [progress, progressText, cancel] : nextControl ? [nextControl] : []));
+          if (nextControl === remove) translateUI(remove);
         }
         if (downloading) {
           const percent = modelStatus.state === 'verifying' ? 100
@@ -714,20 +767,32 @@ export class SettingsView {
             : `${percent}% of ${(modelStatus.totalBytes / 1_000_000_000).toFixed(1)} GB`;
           if (progressText.textContent !== text) progressText.textContent = text;
         } else if (!ready) {
-          download.textContent = modelStatus?.downloadedBytes ? 'Resume local AI download' : 'Download local AI (1.3 GB)';
+          download.textContent = modelStatus?.downloadedBytes ? t('Resume local AI download')
+            : t('Download AI for this computer ({size})').replace('{size}', localModelSize(modelStatus?.totalBytes ?? LOCAL_MODEL.bytes));
+          download.disabled = downloadRequestPending || modelStatus?.selectionLocked === true;
         }
       };
       this.updateLocalModelControls();
 
+      const saveLocalField = <K extends keyof Settings['localModel']>(key: K, value: Settings['localModel'][K]) => {
+        this.localModelSaves = this.localModelSaves.then(async () => {
+          await this.patch({ localModel: { ...(this.settings?.localModel ?? s.localModel), [key]: value } });
+          if (key !== 'modelPath') return;
+          const revision = this.localModelRevision;
+          const savedPath = this.settings?.localModel.modelPath;
+          void window.nabsun.localModel.status().then(status => {
+            if (revision === this.localModelRevision && savedPath === this.settings?.localModel.modelPath) {
+              this.updateLocalModelStatus(status);
+            }
+          }).catch(() => {});
+        });
+      };
       const localInput = (
         key: 'serverPath' | 'modelPath' | 'visionProjectorPath',
         placeholder: string,
       ): HTMLInputElement => {
         const input = el('input', { type: 'text', value: s.localModel[key] ?? '', placeholder });
-        input.addEventListener('change', async () => {
-          await this.patch({ localModel: { ...s.localModel, [key]: input.value.trim() } });
-          await this.render();
-        });
+        input.addEventListener('change', () => saveLocalField(key, input.value.trim()));
         return input;
       };
 
@@ -742,16 +807,15 @@ export class SettingsView {
         input.addEventListener('change', () => {
           const parsed = Number(input.value);
           if (!Number.isFinite(parsed)) return;
-          void this.patch({
-            localModel: { ...s.localModel, [key]: Math.max(min, Math.round(parsed)) },
-          });
+          saveLocalField(key, Math.max(min, Math.round(parsed)));
         });
         return input;
       };
 
       set.append(
         statusField,
-        field('AI download', modelControl, 'Local AI is best for short, simple tasks and may respond slowly on computers with less memory or a slower processor.'),
+        field('Local AI model', picker.root),
+        field('AI download', downloadControls, 'Local AI is best for short, simple tasks and may respond slowly on computers with less memory or a slower processor.'),
         field(
           'When to switch',
           el('div', {
@@ -775,7 +839,7 @@ export class SettingsView {
           'Only needed to run your own build of llama.cpp.',
         ),
         field('Image projector file', localInput('visionProjectorPath', 'Optional mmproj GGUF path'),
-          'For image analysis, enter the projector file that comes with your custom vision model and restart Nabsun.'),
+          'For image analysis, enter the projector file that comes with your custom vision model. It applies to your next Local AI task.'),
         field(
           'Context size',
           numberInput('contextSize', 2048, 'Tokens held in the window'),

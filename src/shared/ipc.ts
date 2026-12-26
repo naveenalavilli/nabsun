@@ -1,6 +1,6 @@
 import type {DatasetSummary,Workflow,RecordedTask,Batch,BatchReport} from './workflows';
 import type { UpdateStatus } from './updates';
-import type { LocalModelStatus } from './localModel';
+import type { LocalModelId, LocalModelStatus } from './localModel';
 import type {LocalFolder} from './localFiles';
 import type {VoiceAvailability,VoiceEvent} from './voice';
 import type {
@@ -88,6 +88,7 @@ export const CH = {
   // window chrome
   winMinimize: 'win:minimize',
   winMenu: 'win:menu',
+  googleSignInHelp: 'win:google-sign-in-help',
   siteControlsMenu: 'win:site-controls-menu',
   winMaximize: 'win:maximize',
   winClose: 'win:close',
@@ -175,8 +176,11 @@ export const CH = {
   setDefaultBrowser: 'settings:set-default-browser',
   localModelStatus: 'local-model:status',
   localModelDownload: 'local-model:download',
+  localModelSelect: 'local-model:select',
+  localModelWarmUp: 'local-model:warm-up',
   localModelCancel: 'local-model:cancel',
   localModelRemove: 'local-model:remove',
+  localModelDiscardPartial: 'local-model:discard-partial',
   localModelChanged: 'local-model:changed',
   settingsChanged: 'settings:changed', // main -> renderer push
   credsStatus: 'creds:status',
@@ -361,6 +365,7 @@ export interface ShellApi {
 
   window: {
     showMenu(): void;
+    googleSignInHelp(): Promise<void>;
     showSiteControls(x: number, y: number): void;
     minimize(): void;
     maximize(): void;
@@ -470,9 +475,12 @@ export interface ShellApi {
 
   localModel: {
     status(): Promise<LocalModelStatus>;
-    download(): Promise<LocalModelStatus>;
+    select(id: LocalModelId): Promise<LocalModelStatus>;
+    warmUp(): void;
+    download(id?: LocalModelId): Promise<LocalModelStatus>;
     cancel(): void;
     remove(): Promise<LocalModelStatus>;
+    discardPartial(): Promise<LocalModelStatus>;
     onStatus(cb: (status: LocalModelStatus) => void): () => void;
   };
 

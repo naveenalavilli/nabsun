@@ -35,13 +35,13 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: vendor/models/*.gguf
-          key: model-${{ runner.os }}-${{ runner.arch }}-v1-${{ hashFiles('scripts/fetch-local-model.mjs') }}
-          restore-keys: |
-            model-${{ runner.os }}-${{ runner.arch }}-v1-
-      - run: ./scripts/ci-run.ps1 fetch:model
+          key: test-models-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/shared/localModel.json', 'src/shared/graniteModel.json') }}
+      - run: ./scripts/ci-run.ps1 fetch:model -ScriptArguments '--all-models'
       - run: npm run typecheck
       - run: node --test scripts/verify-windows-signing.cjs scripts/verify-signpath.cjs
       - run: npm run verify
+        env:
+          NABSUN_REQUIRE_LOCAL: '1'
 
   sign:
     if: inputs.signing_provider == 'azure'
@@ -78,13 +78,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - run: npm ci --include=dev
       - run: npm run setup
-      - uses: actions/cache/restore@v4
-        with:
-          path: vendor/models/*.gguf
-          key: model-${{ runner.os }}-${{ runner.arch }}-v1-${{ hashFiles('scripts/fetch-local-model.mjs') }}
-          restore-keys: |
-            model-${{ runner.os }}-${{ runner.arch }}-v1-
-      - run: ./scripts/ci-run.ps1 fetch:model
+      - run: ./scripts/ci-run.ps1 fetch:model -ScriptArguments '--engine-only'
       - run: npm run build
       - run: npm run icon
       - name: Sign in to Azure with a short-lived GitHub identity
@@ -148,13 +142,7 @@ jobs:
           }
       - run: npm ci --include=dev
       - run: npm run setup
-      - uses: actions/cache/restore@v4
-        with:
-          path: vendor/models/*.gguf
-          key: model-${{ runner.os }}-${{ runner.arch }}-v1-${{ hashFiles('scripts/fetch-local-model.mjs') }}
-          restore-keys: |
-            model-${{ runner.os }}-${{ runner.arch }}-v1-
-      - run: ./scripts/ci-run.ps1 fetch:model
+      - run: ./scripts/ci-run.ps1 fetch:model -ScriptArguments '--engine-only'
       - name: Build unsigned candidate inputs
         run: ./scripts/ci-run.ps1 dist:win:ci
         env:

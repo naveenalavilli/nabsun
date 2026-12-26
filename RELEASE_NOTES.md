@@ -9,9 +9,63 @@ history. **Published** dates use America/Chicago. A tag, a draft release or a
 package-version change is not treated as proof of publication. Earlier versions
 are marked accordingly, and their behavior may differ from the current product.
 
-## Unreleased
+## 2.0.0 - Prepared for stable release
 
-## 1.0.17 - Prepared for release
+Publication is pending release CI, signed installer verification, and publication.
+
+- Choose Qwen3 1.7B or IBM Granite 4.1 3B for Local AI, with request-processing progress and recovery from stalled replies.
+- Switch local models without removing a working download. The existing verified model stays available if the replacement download fails or is cancelled; downloaded models remain available for switching back.
+- Choose **Just browse** before accepting AI use. The assistant stays closed, and its acknowledgement appears when you choose to use it later.
+- Linux update checks offer the matching Debian package or AppImage instead of reporting that no installer is available.
+- Includes the Google sign-in compatibility and Local AI configuration fixes from the release candidates.
+
+Local AI is intended for short, simple tasks. Performance depends on the computer and model; verification results and remaining release gates are recorded in `docs/release-2.0.0-validation.md`.
+
+## 2.0.0-rc.5 - Release candidate
+
+Published December 25, 2026. [GitHub prerelease](https://github.com/naveenalavilli/nabsun/releases/tag/v2.0.0-rc.5)
+
+- Show how far Local AI has read into a request. Keep working while the model makes measurable progress, and recover if it stalls.
+- Reduce the amount of page text sent up front to Local AI on smaller contexts. The assistant can read more of the page when the task needs it.
+- Use more CPU threads for Granite's prompt processing where appropriate on Windows and Linux when thread settings are automatic.
+- Includes the Google sign-in fix from RC4.
+
+## 2.0.0-rc.4 - Release candidate
+
+Published December 25, 2026. [GitHub prerelease](https://github.com/naveenalavilli/nabsun/releases/tag/v2.0.0-rc.4)
+
+- Restore Nabsun’s original browser identity so Google sign-in can work again. Keep the compatibility setting for WhatsApp Web and offer a fresh sign-in link if Google rejects a session.
+- Show a clearer message when Local AI takes longer to reply. If the model sends no progress for four minutes, end the request and let you try again or choose a smaller model.
+
+## 2.0.0-rc.3 - Release candidate
+
+Published December 25, 2026. [GitHub prerelease](https://github.com/naveenalavilli/nabsun/releases/tag/v2.0.0-rc.3)
+
+- Keep Local AI working when you import a configuration. Importing context size or thread settings preserves the model and engine files you chose. Profiles affected by earlier imports recover the missing settings.
+- Treat completed Local AI and OpenAI-compatible tasks as successful so you can save eligible tasks as workflows.
+
+## 2.0.0-rc.2 - Release candidate
+
+Published December 25, 2026. [GitHub prerelease](https://github.com/naveenalavilli/nabsun/releases/tag/v2.0.0-rc.2)
+
+- Start loading Local AI while you write your first message and keep it ready as you type. The assistant shows its startup progress and keeps a working indicator visible during the reply.
+- Show the selected Local AI model in Settings and diagnostics. Clean up unfinished weights when switching, explain missing custom model files, and let active requests finish before changing models.
+- Show both Local AI models during setup and let you retry if checking the model or starting a download fails.
+- Cancel or discard an unfinished model download from setup or Settings. Local AI keeps using the same settings until a running chat or repair batch finishes.
+- Workflow repairs stop using the previous connection when you switch assistants. Local AI retries a bad download from the beginning and prevents background startup while Nabsun is quitting.
+- Local AI unloads after you switch assistants and can recover from an unresponsive engine. Advanced settings save each edit independently, and interrupted workflow repairs explain how to continue.
+
+## 2.0.0-rc.1 - Release candidate
+
+Published December 24, 2026. [GitHub prerelease](https://github.com/naveenalavilli/nabsun/releases/tag/v2.0.0-rc.1)
+
+- Choose between Qwen3 1.7B (1.3 GB) and IBM Granite 4.1 3B (2.1 GB) when setting up Local AI or changing it in Assistant choice. Nabsun verifies each download and keeps one installed download at a time.
+- Keep an existing Qwen download when upgrading. Choose Granite for more capable browser actions and allow extra time for the first reply on slower computers.
+- Show the Nabsun icon and name in the Windows taskbar.
+
+## 1.0.17 - Published December 23, 2026
+
+[GitHub release](https://github.com/naveenalavilli/nabsun/releases/tag/v1.0.17)
 
 - Import bookmarks and browsing history directly from Chrome, Edge, or Firefox. Bring supported open tabs into Saved workspaces.
 - Set a default webpage zoom in Appearance. Search saved chat messages and see a matching excerpt in the results.

@@ -13,7 +13,7 @@ import { AutomaticUpdates } from './automaticUpdates';
 import { generatePassword, parsePasswordCsv, passwordCsv, passwordWasExposed, writePasswordCsv, type LoginInput } from './passwordTools';
 import { isWindowsDefaultBrowser } from './windowsBrowserAssociation';
 import { once } from 'node:events';
-import { app, dialog, Menu, Notification, screen, session, shell } from 'electron';
+import { app, clipboard, dialog, Menu, Notification, screen, session, shell } from 'electron';
 import { pathToFileURL } from 'node:url';
 import { uiIpc } from './uiSecurity';
 import { UpdateChecker } from './updates';
@@ -26,6 +26,8 @@ import { randomUUID } from 'node:crypto';
 import type { SavedPrompt } from '../shared/types';
 import { CH } from '../shared/ipc';
 import { isAssistantReplyLanguage, isInterfaceLanguage } from '../shared/interfaceLanguage';
+import { interfaceText } from '../shared/interfaceMessages';
+import { googleSignInRecoveryUrl } from '../shared/googleSignIn';
 import { approvalMode, approvalSettings, needsUsageAgreement } from '../shared/assistantSettings';
 import type {
   ApprovalDecision,
@@ -63,6 +65,8 @@ import type { PluginManager } from './integrations/plugins';
 import type { PasswordStore } from './passwords';
 import type { SecretStore, SettingsStore } from './store';
 import type { LocalModelDownload } from './localModelDownload';
+import type { LocalModelId, LocalModelStatus } from '../shared/localModel';
+import type { LocalProvider } from './ai/providers/local';
 
 const taskNotifications = new Set<Notification>();
 
@@ -279,7 +283,14 @@ export function registerIpc(deps: IpcDeps): void {
     else win.window.maximize();
   });
   ipcMain.on(CH.winClose, () => win.window.close());
-  ipcMain.on(CH.sidebarToggle, (_e, open?: boolean) => {voice.stop();win.toggleSidebar(open)});
+  ipcMain.on(CH.sidebarToggle, (_e, open?: boolean) => {
+    voice.stop();
+    if ((open ?? !win.state.sidebarOpen) && needsUsageAgreement(settings.get())) {
+      win.openWorkspace('onboarding');
+      return;
+    }
+    win.toggleSidebar(open);
+  });
   ipcMain.on(CH.sidebarResize, (_e, width: number) => win.resizeSidebar(width));
   const savedWorkspaces = deps.savedWorkspaces ?? new SavedWorkspaces();
   ipcMain.handle(CH.savedWorkspaceList, () => savedWorkspaces.list());
@@ -458,6 +469,7 @@ export function registerIpc(deps: IpcDeps): void {
   });
 
   ipcMain.on(CH.agentSend, (_e, sessionId: string, text: string, opts?: { attachPage?: boolean }) => {
+    if (needsUsageAgreement(settings.get())) { win.openWorkspace('onboarding'); return; }
     if (!sessions.load(sessionId) || typeof text !== 'string') return;
     promptQueue.submit(sessionId, text, opts?.attachPage === true);
   });
@@ -636,6 +648,40 @@ export function registerIpc(deps: IpcDeps): void {
   const canSetDefaultBrowser = canRegisterLoginItem;
   const isDefaultBrowser = () => process.platform === 'win32' ? isWindowsDefaultBrowser()
     : app.isDefaultProtocolClient('http') && app.isDefaultProtocolClient('https');
+  ipcMain.handle(CH.googleSignInHelp, async (event) => {
+    if (event.sender !== win.shell.webContents) return;
+    const tab = win.tabs.active;
+    const target = googleSignInRecoveryUrl(tab?.url ?? '');
+    if (!target) return;
+    const stillRejected = () => !win.window.isDestroyed() && win.tabs.active === tab &&
+      googleSignInRecoveryUrl(tab?.url ?? '') === target;
+    const canOpen = !app.isDefaultProtocolClient('https') && !(await isDefaultBrowser());
+    if (!stillRejected()) return;
+    const t = (source: string) => interfaceText(settings.get().interfaceLanguage, source);
+    const title = t('Google sign-in help');
+    const detail = t('Sign in using Chrome, Firefox, or another browser Google supports. Your sign-in stays in that browser.');
+    const { response } = await dialog.showMessageBox(win.window, {
+      title, detail, type: 'info',
+      message: t('Google blocked sign-in in Nabsun.'),
+      buttons: [t('Cancel'), t('Copy sign-in link'), ...(canOpen ? [t('Open in default browser')] : [])],
+      defaultId: canOpen ? 2 : 1, cancelId: 0, noLink: true,
+    });
+    if (!stillRejected()) return;
+    if (response === 1) await clipboard.writeText(target);
+    if (response === 2 && canOpen) {
+      try {
+        await shell.openExternal(target);
+      } catch {
+        if (!stillRejected()) return;
+        const retry = await dialog.showMessageBox(win.window, {
+          title, detail, type: 'info',
+          message: t('Could not open your default browser.'),
+          buttons: [t('Cancel'), t('Copy sign-in link')], defaultId: 1, cancelId: 0, noLink: true,
+        });
+        if (retry.response === 1 && stillRejected()) await clipboard.writeText(target);
+      }
+    }
+  });
   ipcMain.handle(CH.defaultBrowserStatus, () => canSetDefaultBrowser ? isDefaultBrowser() : null);
   ipcMain.handle(CH.setDefaultBrowser, async () => {
     if (!canSetDefaultBrowser) throw Error('Default browser registration is unavailable.');
@@ -657,9 +703,22 @@ export function registerIpc(deps: IpcDeps): void {
     return result.canceled ? null : result.filePaths[0] ?? null;
   });
   ipcMain.handle(CH.localModelStatus, () => localModelDownload.status());
-  ipcMain.handle(CH.localModelDownload, () => localModelDownload.download());
+  const local = providers.get('local') as LocalProvider | undefined;
+  ipcMain.on(CH.localModelWarmUp, () => {
+    if (settings.get().provider === 'local' && !agent.isUsingProvider('local')) local?.warmUp?.();
+  });
+  const changeLocalModel = (change: (release: (modelPath?: string) => Promise<void>) => Promise<LocalModelStatus>) => {
+    if (agent.isUsingProvider('local')) throw Error('Wait for the current Local AI task to finish.');
+    return local?.changeModel ? local.changeModel(change) : change(async () => {});
+  };
+  ipcMain.handle(CH.localModelSelect, (_event, id: unknown) => {
+    if (id === localModelDownload.status().modelId) return localModelDownload.status();
+    return changeLocalModel(release => localModelDownload.select(id, release));
+  });
+  ipcMain.handle(CH.localModelDownload, (_event, id?: LocalModelId) => localModelDownload.download(id));
   ipcMain.on(CH.localModelCancel, () => localModelDownload.cancel());
-  ipcMain.handle(CH.localModelRemove, () => localModelDownload.remove());
+  ipcMain.handle(CH.localModelRemove, () => changeLocalModel(release => localModelDownload.remove(release)));
+  ipcMain.handle(CH.localModelDiscardPartial, () => localModelDownload.discardPartial());
   ipcMain.handle(CH.settingsSet, async (_e, patch: Partial<Settings>) => {
     if (patch.searchEngine !== undefined && !isSearchEngine(patch.searchEngine)) throw Error('Invalid search engine.');
     if ((patch.customSearchUrl !== undefined && patch.customSearchUrl !== '' && !validSearchTemplate(patch.customSearchUrl)) ||
@@ -750,7 +809,7 @@ export function registerIpc(deps: IpcDeps): void {
           detail: !ready
             ? 'Local AI is optional — download the verified model in Settings or choose another assistant.'
             : pending.length
-              ? `Running. ${pending.join(', ')} changed — restart Nabsun to apply.`
+              ? `Running. Changes to ${pending.join(', ')} apply when Local AI is next used after active tasks finish.`
               : (local.modelPath ?? 'Ready'),
         });
         continue;
@@ -845,7 +904,8 @@ export function registerIpc(deps: IpcDeps): void {
       },
       assistant: {
         Provider: config.provider,
-        Model: config.models[config.provider]?.trim() || 'Assistant default',
+        Model: config.provider === 'local' ? (localModelDownload.status().fallbackModelName ?? localModelDownload.status().displayName)
+          : config.models[config.provider]?.trim() || 'Assistant default',
         Tools: String(agent.toolSpecs().length),
         Plugins: String(plugins.status().filter(plugin => plugin.loaded).length),
         'Connected MCP servers': String(mcp.status(config.mcpServers).filter(server => server.connected).length),

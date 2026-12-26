@@ -19,6 +19,8 @@ import type { TabState } from '../shared/types';
 import type { InterfaceLanguage } from '../shared/interfaceLanguage';
 import type { HistoryStore } from './history';
 import type { PageZoom } from '../shared/pageZoom';
+import { brandWindow } from './windowBranding';
+import { applySiteBrowserIdentity } from './siteBrowserIdentity';
 
 /** Isolated world reserved for the agent bridge; page scripts cannot reach it. */
 const AGENT_WORLD_ID = 1729;
@@ -417,6 +419,7 @@ export class TabManager extends EventEmitter {
       y: Math.max(area.y, Math.min(cursor.y - 44, area.y + area.height - height)),
     } : {};
     const detached = new BaseWindow({ ...position, width, height, minWidth: 360, minHeight: 300, show: false });
+    brandWindow(detached);
     const strip = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
     const stripContents = strip.webContents;
     lockUiNavigation(stripContents);
@@ -615,6 +618,7 @@ export class TabManager extends EventEmitter {
 
   private wire(tab: Tab) {
     const wc = tab.wc;
+    applySiteBrowserIdentity(wc);
     if (this.opts.privacySettings) protectPage(wc, this.opts.privacySettings);
     const update = () => this.emitUpdate();
     // Isolated mode applies zoom without affecting other tabs on the same site.

@@ -1,6 +1,7 @@
 import { BaseWindow, WebContentsView, type Input, type Rectangle, type WebContents } from 'electron';
 
 import { keepPageResponsive } from './pageResponsiveness';
+import { brandWindow } from './windowBranding';
 
 type Placement = 'docked' | 'detached';
 
@@ -161,6 +162,7 @@ export class PageDevTools {
     const window = new BaseWindow({
       parent: this.host, title: 'Page developer tools', width: 1000, height: 720, show: false,
     });
+    brandWindow(window);
     inspector.window = window;
     this.host.contentView.removeChildView(inspector.view);
     window.contentView.addChildView(inspector.view);

@@ -180,6 +180,12 @@ async function main() {
     assert.ok(!JSON.stringify(journal).includes('old note'));
     const hidden = shapeRequest({ tools, vision: false, contextTokens: 16000, localFilesEnabled: false });
     assert.equal(hidden.tools.length, 0);
+    const awaitingConsent = shapeRequest({ tools, vision: false, contextTokens: 8192, localFilesEnabled: true });
+    assert.match(awaitingConsent.system, /Only work within approved folders/);
+    assert.doesNotMatch(awaitingConsent.system, /current hash/);
+    const folderApproved = shapeRequest({ tools, vision: false, contextTokens: 8192, localFilesEnabled: true, localFilesAvailable: true });
+    assert.match(folderApproved.system, /current hash/);
+    assert.ok(folderApproved.tools.some(tool => tool.name === 'local_edit'));
     console.log('PASS real agent requests native folder consent, discovers tools dynamically, reads/edits/organizes files, preserves backups and uses scoped follow-up approvals');
     console.log('PASS browser autoplay cannot authorize filesystem writes, unrelated chats/external clients have no access, and local actions retain journal redaction');
   } finally {

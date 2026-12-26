@@ -29,7 +29,7 @@ import { assertLive, type Tool } from '../main/ai/tools/types';
 import { assertFetchAllowed, tabTools, webTools } from '../main/ai/tools/workspace';
 import { redactArgs, sanitizeSettings, withoutSecrets } from '../main/ipc';
 import { HistoryStore } from '../main/history';
-import { SecretStore, SettingsStore } from '../main/store';
+import { DEFAULT_SETTINGS, SecretStore, SettingsStore } from '../main/store';
 import { TabManager } from '../main/tabs';
 
 let failures = 0;
@@ -159,6 +159,12 @@ class StubProvider implements Provider {
   turn = 0;
   /** Captured so we can assert on what the loop actually sent back. */
   lastRequest: StreamRequest | null = null;
+  switching = false;
+
+  holdConfiguration() {
+    if (this.switching) throw Error('Local AI is changing models. Try again in a moment.');
+    return () => {};
+  }
 
   async listModels() {
     return ['stub'];
@@ -311,6 +317,15 @@ app.whenReady().then(async () => {
     const fixture = path.join(__dirname, '..', '..', 'scripts', 'fixtures', 'form.html');
     const tab = tabs.create(`file:///${fixture.replace(/\\/g, '/')}`);
     await tabs.waitForSettled(tab, 15_000);
+
+    const interrupted = sessions.create();
+    provider.switching = true;
+    await agent.send(interrupted.id, 'Keep this request.');
+    provider.switching = false;
+    const preserved = sessions.load(interrupted.id)?.messages.find(message => message.role === 'user');
+    check('model switching preserves the user prompt in chat history',
+      preserved?.blocks.some(block => block.type === 'text' && block.text === 'Keep this request.') === true && provider.turn === 0);
+    events.length = 0;
 
     const session = sessions.create();
     await agent.send(session.id, 'Fill in the form and submit it.');
@@ -720,6 +735,40 @@ app.whenReady().then(async () => {
       tabs.callBridge = originalCallBridge;
     }
     await checkStalledTurn('Stop releases a stalled provider stream', false);
+
+    const attachmentCalls: string[] = [];
+    const attachmentProviders = new Map<string, Provider>();
+    const attachmentAgent = new Agent({
+      providers: attachmentProviders, settings, sessions, tabs, history, approvals,
+      userDataPath: tmp, getTools: () => browserTools(), emit: () => {},
+    });
+    try {
+      tabs.callBridge = async <T>(_tab: unknown, expression: string) => {
+        attachmentCalls.push(expression);
+        return { url: 'https://example.com', title: 'Fixture page', text: 'Page contents.' } as T;
+      };
+      for (const [id, contextTokens] of [['local', 8192], ['local', 32768], ['anthropic', 8192]] as const) {
+        settings.set({ provider: id });
+        attachmentProviders.set(id, {
+          id, contextTokens, label: 'Page attachment fixture',
+          async listModels() { return []; }, supportsVision() { return false; },
+          async *stream(req) {
+            assert.ok(JSON.stringify(req.messages).includes('Page contents.'));
+            yield { type: 'text', delta: 'I read the page.' };
+            yield { type: 'stop', reason: 'end_turn' };
+          },
+        });
+        await attachmentAgent.send(sessions.create().id, 'Read this page.', { attachPage: true });
+      }
+      assert.deepEqual(attachmentCalls, [
+        'window.__nabsunAgent.snapshot({"maxChars":4000})',
+        'window.__nabsunAgent.snapshot({})',
+        'window.__nabsunAgent.snapshot({})',
+      ]);
+    } finally {
+      tabs.callBridge = originalCallBridge;
+      settings.set({ provider: 'anthropic' });
+    }
 
     // --- Stop must win a race it is inside of -------------------------------
     // Checking cancellation only before the handler is entered is not enough:
@@ -1277,6 +1326,39 @@ app.whenReady().then(async () => {
       nestedExe.localModel?.contextSize === 4096 && nestedExe.localModel?.threads === 2,
       JSON.stringify(nestedExe.localModel),
     );
+    const previousLocalModel = settings.get().localModel;
+    const trustedLocalModel = {
+      ...previousLocalModel,
+      serverPath: path.join(tmp, 'trusted-engine'),
+      modelPath: path.join(tmp, 'trusted-model.gguf'),
+      visionProjectorPath: path.join(tmp, 'trusted-projector.gguf'),
+    };
+    try {
+      settings.save({ localModel: trustedLocalModel });
+      const expected = { ...trustedLocalModel, contextSize: 4096, threads: 2 };
+      assert.deepEqual(settings.save(nestedExe).localModel, expected);
+      assert.deepEqual(new SettingsStore().get().localModel, expected);
+      console.log('PASS partial imports update Local AI tuning and retain trusted paths after restart');
+    } finally {
+      settings.save({ localModel: previousLocalModel });
+    }
+
+    const legacyProfile = fs.mkdtempSync(path.join(tmp, 'local-settings-'));
+    app.setPath('userData', legacyProfile);
+    try {
+      fs.writeFileSync(path.join(legacyProfile, 'settings.json'), JSON.stringify({
+        approvalVersion: 1, onboardingCompleted: true, usageAgreementRequired: false,
+        localModel: { modelPath: null, visionProjectorPath: 12, contextSize: 4096, threads: 2 },
+      }));
+      const legacy = new SettingsStore();
+      const expected = { ...DEFAULT_SETTINGS.localModel, contextSize: 4096, threads: 2 };
+      assert.deepEqual(legacy.get().localModel, expected);
+      assert.deepEqual(legacy.save({ localModel: { ...legacy.get().localModel, threads: 4 } }).localModel,
+        { ...expected, threads: 4 });
+      console.log('PASS damaged Local AI settings recover default paths and keep the saved tuning');
+    } finally {
+      app.setPath('userData', tmp);
+    }
 
     // These name a program to run, or a host that will receive a credential.
     const executables = sanitizeSettings({

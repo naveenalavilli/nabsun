@@ -1,15 +1,47 @@
 import type { Provider } from '../ai/provider';
 import type { SettingsStore } from '../store';
 import type { ReplayContext } from './replay';
+
+export interface BatchRepair {
+  repair?: ReplayContext['repair'];
+  release?: () => void;
+}
+
+const assistantChanged = 'The assistant changed. Review this row, then resume the batch to use the selected assistant for repairs.';
+
+export function beginBatchRepair(providers: Map<string, Provider>, settings: SettingsStore): BatchRepair {
+  const config = settings.get();
+  const provider = providers.get(config.provider);
+  if (!provider || provider.id.endsWith('-cli')) return { repair: async () => null };
+  const model = config.models[config.provider];
+  const endpoint = (current: ReturnType<SettingsStore['get']>) =>
+    (current.baseUrls as Partial<Record<string, string>>)[provider.id];
+  const unchanged = (current: ReturnType<SettingsStore['get']>) =>
+    current.provider === provider.id && current.models[provider.id] === model && endpoint(current) === endpoint(config);
+  const repair = createRepair(provider, model);
+  return {
+    repair: async (target, snapshot, signal, budgetTokens) => {
+      if (!unchanged(settings.get())) throw Error(assistantChanged);
+      const changed = new AbortController();
+      const unsubscribe = settings.onChange(current => { if (!unchanged(current)) changed.abort(); });
+      try {
+        const result = await repair(target, snapshot, AbortSignal.any([signal, changed.signal]), budgetTokens);
+        if (changed.signal.aborted) throw Error(assistantChanged);
+        return result;
+      } catch (error) {
+        if (changed.signal.aborted && !signal.aborted) throw Error(assistantChanged);
+        throw error;
+      } finally {
+        unsubscribe();
+      }
+    },
+    release: provider.holdConfiguration?.(),
+  };
+}
+
 /** Narrow repair: no tools, no CLI delegation, and the returned ref must be current. */
-export function createRepair(
-  providers: Map<string, Provider>,
-  settings: SettingsStore,
-): NonNullable<ReplayContext['repair']> {
+function createRepair(provider: Provider, model: string): NonNullable<ReplayContext['repair']> {
   return async (target, snapshot, signal, budgetTokens) => {
-    const config = settings.get(),
-      provider = providers.get(config.provider);
-    if (!provider || provider.id.endsWith('-cli')) return null;
     const candidates = snapshot.elements
       .filter(
         (element) =>
@@ -35,7 +67,7 @@ export function createRepair(
     let answer = '',
       usage: { inputTokens: number; outputTokens: number } | undefined;
     const stream = provider.stream({
-      model: config.models[config.provider],
+      model,
       system,
       messages: [{ role: 'user', content: [{ type: 'text', text }] }],
       tools: [],

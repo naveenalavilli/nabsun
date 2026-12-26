@@ -150,6 +150,13 @@ function copyStatic() {
 
 async function main() {
   fs.mkdirSync(out, { recursive: true });
+  // The packaging target can differ from the machine that runs this build.
+  const icon = path.join(out, 'window-icon.png');
+  const source = path.join(root, 'scripts', 'make-icon.mjs');
+  if ((fs.statSync(icon, { throwIfNoEntry: false })?.mtimeMs ?? 0) < fs.statSync(source).mtimeMs) {
+    const { writeAppIcon } = await import('./make-icon.mjs');
+    writeAppIcon(icon);
+  }
 
   if (watch) {
     const contexts = await Promise.all(configs.map((c) => context(c)));

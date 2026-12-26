@@ -66,6 +66,7 @@ export class OpenAIProvider implements Provider {
 export async function* streamChatCompletions(
   client: OpenAI,
   req: StreamRequest,
+  local?: { onProgress: () => void },
 ): AsyncGenerator<StreamEvent> {
   {
     const messages = toOpenAIMessages(req.system, splitToolResultImages(req.messages));
@@ -76,6 +77,7 @@ export async function* streamChatCompletions(
         messages,
         max_completion_tokens: req.maxTokens,
         stream: true,
+        ...(local ? { return_progress: true } : {}),
         ...(req.jsonSchema?{response_format:{type:'json_schema' as const,json_schema:{name:'grounded_action',strict:true,schema:req.jsonSchema}}}:{}),
         stream_options: { include_usage: true },
         ...(req.tools.length ? { tools: toOpenAITools(req.tools), tool_choice: 'auto' as const } : {}),
@@ -86,8 +88,29 @@ export async function* streamChatCompletions(
     // Tool calls stream as fragments keyed by index; assemble before emitting.
     const pending = new Map<number, { id: string; name: string; args: string }>();
     let stopReason = 'end_turn';
+    let processedTokens = 0;
+    let reportedPercent = 0;
 
     for await (const chunk of stream) {
+      const choice = chunk.choices?.[0];
+      const delta = choice?.delta;
+      const reasoning = (delta as { reasoning_content?: string } | undefined)?.reasoning_content;
+      if (chunk.usage || choice?.finish_reason || delta?.content || reasoning || delta?.tool_calls?.length) {
+        local?.onProgress();
+      }
+      if (local) {
+        const progress = (chunk as { prompt_progress?: { processed: number; total: number } }).prompt_progress;
+        if (progress && Number.isSafeInteger(progress.total) && Number.isSafeInteger(progress.processed) &&
+            progress.processed > processedTokens && progress.processed <= progress.total) {
+          processedTokens = progress.processed;
+          local.onProgress();
+          const percent = Math.floor(processedTokens * 100 / progress.total);
+          if (percent > reportedPercent) {
+            reportedPercent = percent;
+            yield { type: 'prompt_progress', percent };
+          }
+        }
+      }
       if (chunk.usage) {
         yield {
           type: 'usage',
@@ -98,14 +121,11 @@ export async function* streamChatCompletions(
           },
         };
       }
-      const choice = chunk.choices?.[0];
       if (!choice) continue;
 
-      const delta = choice.delta;
       if (delta?.content) yield { type: 'text', delta: delta.content };
 
       // Reasoning summaries are exposed by some models under a non-standard key.
-      const reasoning = (delta as { reasoning_content?: string } | undefined)?.reasoning_content;
       if (reasoning) yield { type: 'thinking', delta: reasoning };
 
       for (const tc of delta?.tool_calls ?? []) {
@@ -116,8 +136,15 @@ export async function* streamChatCompletions(
         pending.set(tc.index, slot);
       }
 
-      if (choice.finish_reason) {
-        stopReason = choice.finish_reason === 'tool_calls' ? 'tool_use' : choice.finish_reason;
+      switch (choice.finish_reason) {
+        case 'stop':
+          stopReason = 'end_turn';
+          break;
+        case 'tool_calls':
+          stopReason = 'tool_use';
+          break;
+        default:
+          if (choice.finish_reason) stopReason = choice.finish_reason;
       }
     }
 

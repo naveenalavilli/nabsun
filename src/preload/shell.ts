@@ -71,6 +71,7 @@ const api: ShellApi = {
   },
 
   window: {
+    googleSignInHelp: () => ipcRenderer.invoke(CH.googleSignInHelp),
     minimize: () => ipcRenderer.send(CH.winMinimize),
     showMenu: () => ipcRenderer.send(CH.winMenu),
     showSiteControls: (x, y) => ipcRenderer.send(CH.siteControlsMenu, x, y),
@@ -173,9 +174,12 @@ const api: ShellApi = {
   },
   localModel: {
     status: () => ipcRenderer.invoke(CH.localModelStatus),
-    download: () => ipcRenderer.invoke(CH.localModelDownload),
+    select: id => ipcRenderer.invoke(CH.localModelSelect, id),
+    warmUp: () => ipcRenderer.send(CH.localModelWarmUp),
+    download: id => ipcRenderer.invoke(CH.localModelDownload, id),
     cancel: () => ipcRenderer.send(CH.localModelCancel),
     remove: () => ipcRenderer.invoke(CH.localModelRemove),
+    discardPartial: () => ipcRenderer.invoke(CH.localModelDiscardPartial),
     onStatus: callback => on(CH.localModelChanged, callback),
   },
 

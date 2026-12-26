@@ -1,6 +1,7 @@
 import { isImeKey } from './keyboard';
 import { applyInterfaceLanguage, t, translateUI } from './i18n';
 import { APPROVAL_MODES, approvalMode, needsSetupPrompt, needsUsageAgreement } from '../../shared/assistantSettings';
+import { googleSignInRecoveryUrl } from '../../shared/googleSignIn';
 import type { DownloadEntry, ExtensionStatus, ProviderId, Settings, TabState, WindowState } from '../../shared/types';
 import { WorkflowsView } from './workflows';
 import {ActivityView} from './activity';
@@ -188,6 +189,7 @@ function renderToolbar(next: WindowState) {
   reload.title = active?.loading ? 'Stop loading' : 'Reload (Ctrl+R)';
 
   const url = active?.url ?? '';
+  $('#google-sign-in-help').hidden = !!active?.error || !googleSignInRecoveryUrl(url);
   $('#site-controls').hidden = !!active?.error || !/^https?:\/\//i.test(url);
   if (/^nabsun:\/\/settings\/?$/.test(url)) {
     omnibox.classList.remove('placeholder');
@@ -224,6 +226,11 @@ function closeNewTabAddress() {
 }
 
 function wireToolbar() {
+  const googleHelp = $<HTMLButtonElement>('#google-sign-in-help');
+  googleHelp.addEventListener('click', () => {
+    googleHelp.disabled = true;
+    void window.nabsun.window.googleSignInHelp().catch(() => {}).finally(() => { googleHelp.disabled = false; });
+  });
   $('#nav-back').addEventListener('click', () => {
     const id = activeTabId();
     if (id) window.nabsun.tabs.back(id);
@@ -579,7 +586,7 @@ function showView(name: ViewName) {
     selectedSessionIds.clear();
     bulkDeleteArmed = false;
   }
-  if (!assistantWindow && settings && needsUsageAgreement(settings)) name = 'onboarding';
+  if (name === 'chat' && settings && needsUsageAgreement(settings)) name = 'onboarding';
   if (assistantWindow && name !== 'passwords') passwordsView.clear();
   if (name === 'settings' || name === 'onboarding') {
     window.nabsun.window.openWorkspace(name);
@@ -669,7 +676,6 @@ async function renderSavedPrompts() {
 }
 
 function closeWorkspace() {
-  if (settings && needsUsageAgreement(settings)) { showView('onboarding'); return; }
   document.documentElement.classList.remove('workspace-open');
   $('#workspace').hidden = true;
   window.nabsun.window.openWorkspace(null);
@@ -962,7 +968,7 @@ const onboarding = new OnboardingView($('#onboarding-body'), (next, destination,
     return;
   }
   if (destination === 'browse') {
-    if (!state?.sidebarOpen) window.nabsun.window.toggleSidebar(true);
+    window.nabsun.window.toggleSidebar(false);
     return;
   }
   showView(destination);
@@ -1084,10 +1090,11 @@ window.nabsun.onWindowState((next) => {
 
 window.nabsun.onSettingsChanged((next) => {
   settings = next;
+  chat.setAgreementRequired(needsUsageAgreement(next));
   applyInterfaceLanguage(next.interfaceLanguage);
   applyTheme(next.theme);
   applyVerbose(next.verbose);
-  $('#workspace-close').hidden = needsUsageAgreement(next);
+  $('#workspace-close').hidden = false;
   if (assistantWindow) void chat.refreshSessionGrants();
 });
 
@@ -1141,7 +1148,6 @@ window.nabsun.onCommand((command, arg) => {
       break;
     case 'workspace':
       if (assistantWindow) break;
-      if (settings && needsUsageAgreement(settings) && arg !== 'onboarding') { showView('onboarding'); break; }
       $('#workspace').hidden = arg === null;
       document.documentElement.classList.toggle('workspace-open', arg !== null);
       for (const name of ['settings', 'onboarding', 'workflows', 'activity']) {
@@ -1155,7 +1161,7 @@ window.nabsun.onCommand((command, arg) => {
       }
       if (arg === 'workflows') void workflowsView?.render();
       if (arg === 'activity') void activityView?.render();
-      $('#workspace-close').hidden = !!settings && needsUsageAgreement(settings);
+      $('#workspace-close').hidden = false;
       if (arg !== null && !$('#workspace-close').hidden) $('#workspace-close').focus();
       break;
     case 'continue-workspace-chat':
@@ -1261,6 +1267,7 @@ async function boot() {
 
   const finishStartup = async () => {
     settings = await window.nabsun.settings.get();
+    chat.setAgreementRequired(needsUsageAgreement(settings));
     applyInterfaceLanguage(settings.interfaceLanguage);
     applyTheme(settings.theme);
     applyVerbose(settings.verbose);
@@ -1281,14 +1288,17 @@ async function boot() {
   if (assistantWindow) {
     const status = $('#assistant-startup-status');
     const retry = $<HTMLButtonElement>('#assistant-startup-retry');
+    const startup = status.closest('.assistant-startup');
     const openAssistant = async () => {
       retry.hidden = true;
-      status.textContent = 'Opening the assistant…';
+      startup?.classList.remove('is-failed');
+      status.textContent = t('Opening the assistant…');
       try {
         await finishStartup();
       } catch (error) {
         console.warn('Could not open the assistant.', error);
-        status.textContent = 'Could not open the assistant.';
+        startup?.classList.add('is-failed');
+        status.textContent = t('Could not open the assistant.');
         retry.hidden = false;
       }
     };
