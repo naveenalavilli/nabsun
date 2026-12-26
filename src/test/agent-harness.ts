@@ -736,6 +736,40 @@ app.whenReady().then(async () => {
     }
     await checkStalledTurn('Stop releases a stalled provider stream', false);
 
+    const attachmentCalls: string[] = [];
+    const attachmentProviders = new Map<string, Provider>();
+    const attachmentAgent = new Agent({
+      providers: attachmentProviders, settings, sessions, tabs, history, approvals,
+      userDataPath: tmp, getTools: () => browserTools(), emit: () => {},
+    });
+    try {
+      tabs.callBridge = async <T>(_tab: unknown, expression: string) => {
+        attachmentCalls.push(expression);
+        return { url: 'https://example.com', title: 'Fixture page', text: 'Page contents.' } as T;
+      };
+      for (const [id, contextTokens] of [['local', 8192], ['local', 32768], ['anthropic', 8192]] as const) {
+        settings.set({ provider: id });
+        attachmentProviders.set(id, {
+          id, contextTokens, label: 'Page attachment fixture',
+          async listModels() { return []; }, supportsVision() { return false; },
+          async *stream(req) {
+            assert.ok(JSON.stringify(req.messages).includes('Page contents.'));
+            yield { type: 'text', delta: 'I read the page.' };
+            yield { type: 'stop', reason: 'end_turn' };
+          },
+        });
+        await attachmentAgent.send(sessions.create().id, 'Read this page.', { attachPage: true });
+      }
+      assert.deepEqual(attachmentCalls, [
+        'window.__nabsunAgent.snapshot({"maxChars":4000})',
+        'window.__nabsunAgent.snapshot({})',
+        'window.__nabsunAgent.snapshot({})',
+      ]);
+    } finally {
+      tabs.callBridge = originalCallBridge;
+      settings.set({ provider: 'anthropic' });
+    }
+
     // --- Stop must win a race it is inside of -------------------------------
     // Checking cancellation only before the handler is entered is not enough:
     // handlers await (highlighting, settling), and a Stop landing during that

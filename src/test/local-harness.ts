@@ -13,6 +13,7 @@
  *   node dist/test/local-harness.js
  */
 import path from 'node:path';
+import os from 'node:os';
 import { createServer } from 'node:http';
 import { estimateTokens, fitToContext as fitForTest, shapeRequest } from '../main/ai/agent';
 import { LocalProvider, bundledPaths, normalizeLocalOutput, stopLocalEngine } from '../main/ai/providers/local';
@@ -94,6 +95,8 @@ async function verifyBrowserTool(provider: LocalProvider, model: string) {
   check(`${model} calls the browser tool with the requested URL`,
     url?.href === new URL('https://example.com').href,
     JSON.stringify(calls.length ? calls : events));
+  check(`${model} reports prompt processing before the browser action`,
+    events.some(event => event.type === 'prompt_progress' && event.percent > 0));
   check(`${model} ends the tool turn with a stop event`, events.at(-1)?.type === 'stop');
 }
 
@@ -109,22 +112,27 @@ async function waitFor<T>(read: () => T | undefined | null, timeout: number): Pr
 
 async function verifyReplyWatchdog() {
   const received = new Set<string>();
+  const requestsWithProgress = new Set<string>();
   const server = createServer(async (request, response) => {
     let body = '';
     for await (const chunk of request) body += chunk;
-    const { model } = JSON.parse(body) as { model: string };
+    const { model, return_progress } = JSON.parse(body) as { model: string; return_progress?: boolean };
     response.writeHead(200, { 'Content-Type': 'text/event-stream' });
     response.flushHeaders();
     received.add(model);
-    if (model !== 'ongoing reply') return;
+    if (return_progress) requestsWithProgress.add(model);
+    if (model !== 'ongoing reply' && model !== 'stalled prefill') return;
 
-    const token = 'data: ' + JSON.stringify({ choices: [{ delta: { content: 'Yes' }, finish_reason: null }] }) + '\n\n';
-    response.write(token);
-    let sent = 0;
+    const sendProgress = (processed: number) => response.write('data: ' + JSON.stringify({
+      choices: [{ delta: {} }], prompt_progress: { processed, total: 8 },
+    }) + '\n\n');
+    sendProgress(1);
+    let processed = 1;
     const timer = setInterval(() => {
-      response.write(token);
-      if (++sent === 7) {
-        response.end('data: ' + JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] }) + '\n\ndata: [DONE]\n\n');
+      if (model === 'ongoing reply') processed++;
+      sendProgress(processed);
+      if (processed === 8) {
+        response.end('data: ' + JSON.stringify({ choices: [{ delta: { content: 'Yes' }, finish_reason: 'stop' }] }) + '\n\ndata: [DONE]\n\n');
       }
     }, 500);
     response.once('close', () => clearInterval(timer));
@@ -141,7 +149,7 @@ async function verifyReplyWatchdog() {
   const release = provider.holdConfiguration();
   const request: StreamRequest = {
     model: 'no response', messages: [{ role: 'user', content: [{ type: 'text', text: 'Test' }] }],
-    system: '', tools: [], maxTokens: 8, thinking: false, signal: new AbortController().signal,
+    system: '', tools: [], maxTokens: 8, thinking: false, signal: AbortSignal.timeout(15_000),
   };
   const collect = async (req: StreamRequest) => {
     const events: StreamEvent[] = [];
@@ -153,7 +161,11 @@ async function verifyReplyWatchdog() {
       assert.ok(received.has(request.model), 'the request reached the server before its reply stalled');
       assert.equal(stopped.mock.callCount(), 0, 'a stalled reply must not shut down another request');
     });
-    const [, ongoing] = await Promise.all([expiry, collect({ ...request, model: 'ongoing reply' })]);
+    const duplicate = assert.rejects(collect({ ...request, model: 'stalled prefill' }), /Local AI stopped responding/);
+    const [, , ongoing] = await Promise.all([expiry, duplicate, collect({ ...request, model: 'ongoing reply' })]);
+    assert.ok(requestsWithProgress.has('ongoing reply'), 'the engine is asked to report prompt progress');
+    assert.deepEqual(ongoing.filter(event => event.type === 'prompt_progress').map(event => event.percent),
+      [12, 25, 37, 50, 62, 75, 87, 100]);
     assert.deepEqual(ongoing.at(-1), { type: 'stop', reason: 'end_turn' });
     assert.equal(stopped.mock.callCount(), 0, 'a held configuration must remain available until released');
     release();
@@ -164,7 +176,7 @@ async function verifyReplyWatchdog() {
     await Promise.all([pending, waitFor(() => received.has('cancelled reply'), 2_000).then(() => {
       controller.abort(new Error('User pressed Stop'));
     })]);
-    console.log('PASS Local AI stops a silent stream, leaves a parallel reply running, and preserves cancellation');
+    console.log('PASS Local AI reports prompt progress, aborts silent or stuck streams, and preserves other work and cancellation');
   } finally {
     release();
     prepare.mock.restore();
@@ -512,13 +524,22 @@ async function main() {
     check('changing the model file leaves a restart pending while the previous model is loaded',
       provider.pendingRestart.includes('model file'));
     const releaseNext = provider.holdConfiguration();
+    const parallelism = mock.method(os, 'availableParallelism', () => 8);
     try {
       await verifyBrowserTool(provider, LOCAL_MODELS.granite.name);
       check('the next idle request applies the new model file and context',
         provider.pendingRestart.length === 0 && provider.contextTokens === options.contextSize);
+      const engine = Reflect.get(provider, 'server') as ChildProcess;
+      const batchIndex = engine.spawnargs.indexOf('--threads-batch');
+      check('Granite tunes prompt processing on Windows and Linux without changing generation threads',
+        !engine.spawnargs.includes('--threads') && (process.platform === 'win32' || process.platform === 'linux'
+          ? batchIndex >= 0 && engine.spawnargs[batchIndex + 1] === '6' : batchIndex === -1));
     } catch (error) {
       check('IBM Granite produced a tool turn', false, String(error));
-    } finally { releaseNext(); }
+    } finally {
+      parallelism.mock.restore();
+      releaseNext();
+    }
   } else if (process.env.NABSUN_REQUIRE_LOCAL === '1') {
     check('Granite weights are present', false, 'Run npm run fetch:model -- --all-models');
   } else {

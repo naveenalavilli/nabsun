@@ -646,7 +646,9 @@ jobs:
         timeout-minutes: 20
         env:
           NABSUN_REQUIRE_LOCAL: '1'
-        run: npm run verify:local
+        run: |
+          npm run verify:local
+          node dist/test/local-latency.js 8000 granite
       - name: Verify Linux downloads
         id: linux
         run: |

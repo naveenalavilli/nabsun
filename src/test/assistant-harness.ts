@@ -1373,6 +1373,8 @@ async function main() {
     `));
     win.send(CH.agentEvent, { type: 'local_phase', messageId: loaderMessage, phase: 'preparing' });
     await until(() => startupUI.executeJavaScript('document.querySelector(".activity.is-startup").textContent.includes("Preparing your reply")'));
+    win.send(CH.agentEvent, { type: 'local_prompt_progress', messageId: loaderMessage, percent: 42 });
+    await until(() => startupUI.executeJavaScript('document.querySelector(".activity.is-startup").textContent.includes("42%")'));
     win.send(CH.agentEvent, { type: 'local_phase', messageId: loaderMessage, phase: 'slow' });
     await until(() => startupUI.executeJavaScript(`
       document.querySelector('.activity.is-startup').textContent.includes('taking longer than usual') &&

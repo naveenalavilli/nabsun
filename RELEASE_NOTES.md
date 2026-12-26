@@ -9,6 +9,13 @@ history. **Published** dates use America/Chicago. A tag, a draft release or a
 package-version change is not treated as proof of publication. Earlier versions
 are marked accordingly, and their behavior may differ from the current product.
 
+## 2.0.0-rc.5 - Release candidate
+
+- Show how far Local AI has read into a request. Keep working while the model makes measurable progress, and recover if it stalls.
+- Reduce the amount of page text sent up front to Local AI on smaller contexts. The assistant can read more of the page when the task needs it.
+- Use more CPU threads for Granite's prompt processing where appropriate on Windows and Linux when thread settings are automatic.
+- Includes the Google sign-in fix from RC4.
+
 ## 2.0.0-rc.4 - Release candidate
 
 - Restore Nabsun’s original browser identity so Google sign-in can work again. Keep the compatibility setting for WhatsApp Web and offer a fresh sign-in link if Google rejects a session.

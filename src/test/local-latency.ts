@@ -10,7 +10,7 @@
  * Reports time-to-first-token and total, because they are different problems:
  * slow generation still shows progress, slow prompt processing shows nothing.
  *
- *   node dist/test/local-latency.js [pageChars]
+ *   node dist/test/local-latency.js [pageChars] [qwen|granite]
  */
 import path from 'node:path';
 import { fitToContext, shapeRequest } from '../main/ai/agent';
@@ -19,6 +19,7 @@ import { browserTools } from '../main/ai/tools/browser';
 import type { Tool } from '../main/ai/tools/types';
 import { tabTools, webTools } from '../main/ai/tools/workspace';
 import { DEFAULT_SETTINGS } from '../main/store';
+import { isLocalModelId, LOCAL_MODELS } from '../shared/localModel';
 import type { ToolSpec } from '../shared/types';
 
 const toSpec = (t: Tool): ToolSpec => ({
@@ -43,7 +44,12 @@ function syntheticPage(chars: number): string {
 
 async function main() {
   const pageChars = Number(process.argv[2] ?? 6000);
+  const model = process.argv[3] ?? 'qwen';
+  if (!isLocalModelId(model) || !Number.isSafeInteger(pageChars) || pageChars < 0) {
+    throw new Error('Usage: local-latency [pageChars] [qwen|granite]');
+  }
   const paths = bundledPaths(null, path.join(__dirname, '..', '..'));
+  paths.modelPath = path.join(path.dirname(paths.modelPath), LOCAL_MODELS[model].file);
   const provider = new LocalProvider(
     () => paths,
     () => ({
@@ -65,15 +71,13 @@ async function main() {
     tools: [...browserTools().map(toSpec), ...tabTools().map(toSpec), ...webTools().map(toSpec)],
     vision: false,
   });
-  const page = syntheticPage(pageChars);
-
   const fitted = fitToContext(
     [
       {
         role: 'user',
         content: [
-          { type: 'text', text: 'lets create a new account as a citizen' },
-          { type: 'text', text: `<attached_page>\n${page}\n</attached_page>` },
+          { type: 'text', text: pageChars ? 'Which link should I use to open option number 5? Answer in one sentence.' : 'In one sentence, what is a browser bookmark?' },
+          ...(pageChars ? [{ type: 'text' as const, text: `<attached_page>\n${syntheticPage(pageChars)}\n</attached_page>` }] : []),
         ],
       },
     ],
@@ -84,6 +88,7 @@ async function main() {
 
   const promptChars =
     system.length + JSON.stringify(tools).length + JSON.stringify(fitted.messages).length;
+  console.log(`model          : ${LOCAL_MODELS[model].name}`);
   console.log(`context window : ${provider.contextTokens} tokens`);
   console.log(`tools          : ${tools.length}${lean ? ' (lean set)' : ' (full set)'}`);
   console.log(`prompt         : ~${promptChars} chars (~${Math.ceil(promptChars / 3.4)} tokens)`);
@@ -91,33 +96,51 @@ async function main() {
   console.log('');
 
   const started = Date.now();
+  const signal = AbortSignal.timeout(600_000);
   let firstToken = 0;
+  let incrementalProgress = false;
   let text = '';
   const calls: string[] = [];
 
-  for await (const event of provider.stream({
-    model: 'bundled',
-    system,
-    messages: fitted.messages,
-    tools,
-    maxTokens: fitted.maxOutputTokens,
-    thinking: false,
-    signal: AbortSignal.timeout(600_000),
-    conversationKey: 'latency',
-  })) {
-    if (!firstToken && (event.type === 'text' || event.type === 'tool_use')) {
-      firstToken = Date.now() - started;
+  try {
+    await provider.prepare(signal);
+    console.log(`engine startup       : ${((Date.now() - started) / 1000).toFixed(1)}s`);
+    for await (const event of provider.stream({
+      model: LOCAL_MODELS[model].name,
+      system,
+      messages: fitted.messages,
+      tools,
+      maxTokens: fitted.maxOutputTokens,
+      thinking: false,
+      signal,
+      conversationKey: 'latency',
+    })) {
+      if (!firstToken && (event.type === 'text' || event.type === 'tool_use')) {
+        firstToken = Date.now() - started;
+        console.log(`time to first output : ${(firstToken / 1000).toFixed(1)}s`);
+      }
+      if (event.type === 'prompt_progress') {
+        incrementalProgress ||= !firstToken && event.percent < 100;
+        console.log(`prompt processed     : ${event.percent}% at ${((Date.now() - started) / 1000).toFixed(1)}s`);
+      }
+      if (event.type === 'text') text += event.delta;
+      if (event.type === 'tool_use') calls.push(event.name);
     }
-    if (event.type === 'text') text += event.delta;
-    if (event.type === 'tool_use') calls.push(event.name);
+  } finally {
+    provider.stop();
   }
 
   const total = Date.now() - started;
-  console.log(`time to first output : ${(firstToken / 1000).toFixed(1)}s`);
   console.log(`total turn           : ${(total / 1000).toFixed(1)}s`);
   console.log(`tool calls           : ${JSON.stringify(calls)}`);
   console.log(`text                 : ${JSON.stringify(text.slice(0, 200))}`);
-  provider.stop();
+  if (!firstToken || (!text.trim() && !calls.length)) throw new Error('The local model returned no usable output.');
+  if (model === 'granite' && pageChars >= 4000 && !incrementalProgress) {
+    throw new Error('Granite did not report progress before answering the page question.');
+  }
 }
 
-void main();
+void main().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exitCode = 1;
+});

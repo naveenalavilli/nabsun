@@ -164,6 +164,7 @@ export type AgentEvent =
   | { type: 'prompt_started'; sessionId: string; prompt: QueuedPrompt }
   | { type: 'turn_start'; sessionId: string; messageId: string }
   | { type: 'local_phase'; messageId: string; phase: 'starting' | 'preparing' | 'slow' }
+  | { type: 'local_prompt_progress'; messageId: string; percent: number }
   | { type: 'text_delta'; messageId: string; delta: string }
   | { type: 'thinking_delta'; messageId: string; delta: string }
   | { type: 'tool_start'; messageId: string; toolCallId: string; name: string; input: unknown; risk?: RiskLevel; source?: string }

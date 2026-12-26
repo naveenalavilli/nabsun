@@ -386,6 +386,10 @@ export class ChatView {
           : 'Preparing your reply…', true);
         break;
 
+      case 'local_prompt_progress':
+        this.setActivity('Preparing your reply…', true, event.percent);
+        break;
+
       case 'text_delta':
         if (!this.live) break;
         this.finishStartupActivity();
@@ -534,7 +538,7 @@ export class ChatView {
    * is always built - CSS decides whether it or the detailed cards are shown -
    * so neither mode needs the other to be torn down first.
    */
-  private setActivity(label: string, branded = false) {
+  private setActivity(label: string, branded = false, percent?: number) {
     if (!this.live) return;
     if (!this.live.activityEl) {
       const row = document.createElement('div');
@@ -556,7 +560,11 @@ export class ChatView {
     }
     const label_ = this.live.activityEl.querySelector<HTMLElement>('.activity-label');
     this.live.activityEl.classList.toggle('is-startup', branded);
-    if (label_) label_.textContent = branded ? t(label) : `${label}…`;
+    if (label_) {
+      const progress = percent === undefined ? ''
+        : ` ${new Intl.NumberFormat(document.documentElement.lang || undefined, { style: 'percent' }).format(percent / 100)}`;
+      label_.textContent = branded ? `${t(label)}${progress}` : `${label}…`;
+    }
     // Always last, so it trails the answer as it streams in.
     this.live.body.appendChild(this.live.activityEl);
     this.scrollToEnd();

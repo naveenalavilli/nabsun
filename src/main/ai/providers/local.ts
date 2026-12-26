@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import OpenAI from 'openai';
 import type { ProviderId } from '../../../shared/types';
-import { LOCAL_MODEL } from '../../../shared/localModel';
+import { LOCAL_MODEL, LOCAL_MODELS } from '../../../shared/localModel';
 import type { Provider, StreamEvent, StreamRequest } from '../provider';
 import { streamChatCompletions } from './openai';
 import { stopWaiting } from '../interruption';
@@ -274,7 +274,9 @@ export class LocalProvider implements Provider {
       const signal = AbortSignal.any([req.signal, controller.signal]);
       const timer = setTimeout(() => controller.abort(stalled), this.replyIdleMs);
       const events = normalizeLocalOutput(
-        streamChatCompletions(client, { ...req, signal }, () => { if (!signal.aborted) timer.refresh(); }),
+        streamChatCompletions(client, { ...req, signal }, {
+          onProgress: () => { if (!signal.aborted) timer.refresh(); },
+        }),
         req.jsonSchema ? [] : req.tools,
       );
       try {
@@ -426,8 +428,13 @@ export class LocalProvider implements Provider {
 
     const port = await freePort();
     signal?.throwIfAborted();
+    const granite = path.basename(modelPath).toLowerCase() === LOCAL_MODELS.granite.file.toLowerCase();
     const args = [
       '--model', modelPath,
+      // The engine reports prompt processing between batches. Keep Granite's
+      // batches the same size as its default physical batch so long pages
+      // report progress sooner on slow CPUs.
+      ...(granite ? ['--batch-size', '512'] : []),
       ...(visionProjectorPath ? ['--mmproj', visionProjectorPath] : []),
       '--host', '127.0.0.1',
       '--port', String(port),
@@ -454,6 +461,12 @@ export class LocalProvider implements Provider {
       '--no-webui',
     ];
     if (threads > 0) args.push('--threads', String(threads));
+    else if (granite && (process.platform === 'win32' || process.platform === 'linux')) {
+      const available = os.availableParallelism();
+      // Prompt processing benefits from more threads on midrange CPUs. Keep
+      // capacity for the browser and leave token generation on the engine default.
+      if (available >= 6 && available <= 16) args.push('--threads-batch', String(available - 2));
+    }
 
     let stderr = '';
     let child: ChildProcess;

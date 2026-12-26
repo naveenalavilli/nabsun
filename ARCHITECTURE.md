@@ -193,8 +193,14 @@ discards the previous unfinished download. Model changes require idle inference
 and wait for the engine to exit before removing weights it is using. Existing Qwen files and receipts
 keep their names. Bundled files match the selected model, and a custom model path
 overrides the selection. Changes to advanced Local AI settings apply the next time
-the engine is used after active chats and repair batches finish. Release verification runs
-both pinned models through the same browser tool request.
+the engine is used after active chats and repair batches finish. With automatic
+threads on Windows and Linux, Granite can use more threads to process the prompt
+while keeping its default for generating the reply. The embedded engine starts
+with a shorter page outline in small-context chats. Tools can retrieve more of the
+page when needed. The Assistant shows prompt-processing progress from llama.cpp,
+and the stall timer resets only when the engine makes progress. Release verification
+runs both pinned models through the same browser tool request and measures a cold
+Granite reply against a longer page on Linux.
 
 Codex and Claude Code delegate their internal loop and expose Nabsun through MCP.
 Prompts travel over stdin. Launcher resolution supports native binaries, npm
