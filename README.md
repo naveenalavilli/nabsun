@@ -16,7 +16,7 @@ MIT license. Optional online AI services may require an account and charge fees.
 
 ## Install
 
-Get an available build for your platform from [GitHub Releases](https://github.com/naveenalavilli/nabsun/releases/latest).
+Get the stable build for your platform from [GitHub Releases](https://github.com/naveenalavilli/nabsun/releases/latest).
 
 - **Windows x64:** choose `Nabsun-<version>-x64-setup.exe` to install, or
   `Nabsun-<version>-portable.exe` to run without installing.
@@ -24,6 +24,14 @@ Get an available build for your platform from [GitHub Releases](https://github.c
 - **Mac with Intel:** choose `Nabsun-<version>-x64.dmg`. Both Mac builds require
   macOS 13 Ventura or later.
 - **Linux x64:** choose `Nabsun-<version>-linux-amd64.deb` or `Nabsun-<version>-linux-x86_64.AppImage`. Both are tested on Ubuntu 24.04.
+
+### Release candidates
+
+Choose a release marked **Pre-release** to test an upcoming version. On Windows,
+run the x64 setup installer. On Mac, unzip the archive for your chip and move
+**Nabsun.app** to **Applications**. On Linux, follow the same `.deb` or AppImage
+steps as for the stable build. Compare the preview download
+with `SHA256SUMS.txt` before opening it. [Browse GitHub releases](https://github.com/naveenalavilli/nabsun/releases)
 
 ### Windows
 
@@ -47,8 +55,10 @@ Open the `.deb` with your package installer or install it with `sudo apt install
 
 ### Local AI and download checks
 
-Nabsun includes the local inference engine. Choose **Qwen3 1.7B** (1.3 GB) for a smaller download or **IBM Granite 4.1 3B** (2.1 GB) for better browser tool use. Granite may take longer to start on a slower computer.
-Choose a model during setup or in **Settings → Assistant choice**. Nabsun keeps one downloaded model at a time. To switch, use **Remove downloaded model**, then select and download the other model.
+Nabsun includes the local inference engine. The 2.0.0 release candidates let you choose
+**Qwen3 1.7B** (1.3 GB) or **IBM Granite 4.1 3B** (2.1 GB) during setup or in
+**Settings → Assistant choice**. Nabsun keeps one downloaded model at a time.
+To switch, use **Remove downloaded model**, then select and download the other model.
 Downloads can be cancelled or resumed and are checked against their pinned SHA-256 before use. An existing Qwen download carries over when you upgrade. Earlier bundled weights and custom model files continue to work. After the model
 is installed, local inference works offline; downloading it, accessing websites,
 and using cloud assistants require internet access.
@@ -58,23 +68,31 @@ computers with less memory or a slower processor. You can start with your
 ChatGPT, Claude, or GitHub Copilot account, use a model hosted by your company, or just browse
 and choose an assistant later.
 
-If a Local AI reply takes too long, select **Stop** and try a short question with **Use this page** turned off. Nabsun ends a reply if the model stops responding. On a slower computer, Qwen is the smaller Local AI option under **Settings → Assistant choice**.
+Starting with 2.0.0 RC5, the percentage under **Preparing your reply** shows how much of the request
+the model has processed. Replies can still take several minutes on a CPU. If a reply
+takes too long, select **Stop** and try a shorter question. For a general question,
+turn off **Use this page**. Qwen is the smaller option
+under **Settings → Assistant choice**.
 
-Windows v1.0.6 builds are unsigned, and its Mac build uses ad-hoc signing without
-notarization. New production Mac versions are blocked unless signing and notarization pass.
-Compare your download with the release's `SHA256SUMS.txt`, for example:
+### Verify a download
+
+Compute the SHA-256 of the downloaded file and compare it with the matching entry in
+the release's `SHA256SUMS.txt`. On Windows, swap in the name of your download in this command.
 
 ```powershell
 Get-FileHash .\Nabsun-<version>-x64-setup.exe -Algorithm SHA256
 ```
 
-On Mac, use `shasum -a 256` followed by the downloaded ZIP's path. A matching
-checksum confirms the file matches that release; it does not establish publisher
-identity or guarantee safety.
+On Mac, use `shasum -a 256` followed by the downloaded file's path. On Linux, use
+`sha256sum` followed by its path. Publisher verification is covered in the
+[code signing policy](CODE_SIGNING.md).
 
 ### Google sign-in
 
-If Google blocks sign-in, select **Google sign-in help** beside the address bar. Start a fresh sign-in in Chrome, Firefox, or another browser Google supports. The account session stays in that browser. [Google’s supported-browser guidance](https://support.google.com/accounts/answer/7675428)
+In 2.0.0 RC4 and later, select **Google sign-in help** beside the address bar if Google
+blocks sign-in. Choose **Open in default browser** when available, or use **Copy sign-in link**
+and paste it into Chrome, Firefox, or another browser Google supports. The new sign-in
+stays in that browser. [Google’s supported-browser guidance](https://support.google.com/accounts/answer/7675428)
 
 ## Use the assistant
 

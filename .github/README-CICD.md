@@ -1,6 +1,6 @@
 # CI and releases
 
-[verify.yml](workflows/verify.yml) runs on main/master pushes, pull requests,
+[verify.yml](workflows/verify.yml) runs on pushes to `main`, `master`, and `pre-release`, pull requests,
 `v*` tags, and manual dispatches. Jobs use Node.js 22.
 
 ## Verification and packaging
@@ -14,17 +14,17 @@
 | `release-status` | Detects a new version on `main` and blocks production release unless Mac signing is enabled |
 | `package-macos` | Ad-hoc Apple silicon and Intel ZIPs for pull requests, existing-version pushes, and previews |
 | `package-macos-signed` | Protected Developer ID-signed and Apple-notarized DMG installer plus ZIP archive for new production versions or an explicit candidate run |
+| `package-linux` | Ubuntu 24.04 x64 `.deb` and AppImage for production releases and explicit branch previews. Runs Qwen and Granite inference, a cold Granite page prompt, and package checks. |
 | `package` | Windows setup/portable builds and combined artifacts; selects the correct verified Mac package for the release type |
 
 The native connection checks run official installers but do not initiate OAuth
 or sign out. They do not prove account consent or a live cloud model response.
-Local inference must run with the pinned model in the source workspace; missing
-test resources fail the CI step.
+Local inference uses the pinned Qwen and Granite models in the source workspace.
+Missing test resources fail the CI step.
 
 Model weights are cached and verified after restoration. Native engines use
 pinned downloads. Packaging checks the shipped engine and licenses, and fails if
 optional GGUF weights accidentally enter an installer.
-Linux connection checks do not imply Linux release support.
 
 The separate [task-benchmark workflow](workflows/benchmark.yml) requires all 111
 scripted attempts to pass on Windows and macOS for pull requests. Its scheduled
@@ -34,9 +34,9 @@ establish model accuracy. Packaging also waits for the action-workflow matrix.
 ## Download artifacts
 
 Open a successful **verify** run in GitHub Actions and use its **Artifacts** list.
-The combined upload contains the Windows setup executable, both Mac ZIPs, and
-`SHA256SUMS.txt`. Stable releases also include the Windows portable executable
-and both Mac DMGs. Failed uploads fail the package job.
+The combined upload for a published preview contains the Windows setup executable, both Mac ZIPs,
+the Linux `.deb` and AppImage, and `SHA256SUMS.txt`. Stable releases also include
+the Windows portable executable and both Mac DMGs. Failed uploads fail the package job.
 
 These artifacts are separate from public GitHub Releases.
 
