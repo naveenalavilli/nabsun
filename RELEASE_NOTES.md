@@ -9,6 +9,18 @@ history. **Published** dates use America/Chicago. A tag, a draft release or a
 package-version change is not treated as proof of publication. Earlier versions
 are marked accordingly, and their behavior may differ from the current product.
 
+## 2.0.0 - Prepared for stable release
+
+Publication is pending release CI, signed installer verification, and publication.
+
+- Choose Qwen3 1.7B or IBM Granite 4.1 3B for Local AI, with request-processing progress and recovery from stalled replies.
+- Switch local models without removing a working download. The existing verified model stays available if the replacement download fails or is cancelled; downloaded models remain available for switching back.
+- Choose **Just browse** before accepting AI use. The assistant stays closed, and its acknowledgement appears when you choose to use it later.
+- Linux update checks offer the matching Debian package or AppImage instead of reporting that no installer is available.
+- Includes the Google sign-in compatibility and Local AI configuration fixes from the release candidates.
+
+Local AI is intended for short, simple tasks. Performance depends on the computer and model; verification results and remaining release gates are recorded in `docs/release-2.0.0-validation.md`.
+
 ## 2.0.0-rc.5 - Release candidate
 
 Published December 25, 2026. [GitHub prerelease](https://github.com/naveenalavilli/nabsun/releases/tag/v2.0.0-rc.5)

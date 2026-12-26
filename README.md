@@ -55,10 +55,12 @@ Open the `.deb` with your package installer or install it with `sudo apt install
 
 ### Local AI and download checks
 
-Nabsun includes the local inference engine. The 2.0.0 release candidates let you choose
+Nabsun includes the local inference engine. Version 2.0.0 lets you choose
 **Qwen3 1.7B** (1.3 GB) or **IBM Granite 4.1 3B** (2.1 GB) during setup or in
-**Settings → Assistant choice**. Nabsun keeps one downloaded model at a time.
-To switch, use **Remove downloaded model**, then select and download the other model.
+**Settings → Assistant choice**. To switch, select and download the other model. Your verified model remains usable
+until the replacement is ready, including if its download fails or is cancelled.
+Both downloads are kept so you can switch back without downloading again. To free
+disk space, select a downloaded model and choose **Remove downloaded model**.
 Downloads can be cancelled or resumed and are checked against their pinned SHA-256 before use. An existing Qwen download carries over when you upgrade. Earlier bundled weights and custom model files continue to work. After the model
 is installed, local inference works offline; downloading it, accessing websites,
 and using cloud assistants require internet access.
@@ -96,10 +98,11 @@ stays in that browser. [Google’s supported-browser guidance](https://support.g
 
 ## Use the assistant
 
-1. Review the first-use acknowledgement, then choose how to use the assistant.
+1. Choose **Just browse** to start without setting up AI. To use the assistant,
+   review the first-use acknowledgement, then choose how to connect.
    Sign in with ChatGPT, Claude, or GitHub Copilot, use your company's AI, download Local AI,
    or choose **Just browse** to skip assistant setup.
-2. Open a website. The assistant opens by default, even if you skip setup.
+2. Open a website. Choosing **Just browse** keeps the assistant closed.
    Use the **Assistant** toolbar button to show or hide it. Choose **Use this page** when you
    want to include page context.
 3. Type a task or choose an editable example, review it, and press **Send**.

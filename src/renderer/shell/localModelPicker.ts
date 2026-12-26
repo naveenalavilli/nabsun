@@ -41,7 +41,8 @@ export function localModelPicker(onChange: (status: LocalModelStatus) => void, s
     controls.disabled = locked || !status || status.selectionLocked === true;
     hint.textContent = status?.state === 'downloading' || status?.state === 'verifying' ? 'Cancel the download to switch models.'
       : status?.source === 'custom' ? 'Clear your custom model file in Advanced settings to choose a download.'
-      : status?.hasManagedDownload || status?.source === 'managed' ? 'Remove the downloaded model before switching.'
+      : status?.fallbackModelName ? 'Your existing model remains available until the selected model is ready.'
+      : status?.hasManagedDownload || status?.source === 'managed' ? 'Switch models without removing this download. Downloaded models stay available until you remove them.'
       : status?.state !== 'ready' && (status?.hasPartialDownload || status?.downloadedBytes) && !status.selectionLocked
         ? 'Starting a different model download replaces the unfinished download.'
       : 'Qwen is smaller. Granite is better at following browser instructions and may take longer to start.';
@@ -65,7 +66,7 @@ export function localModelPicker(onChange: (status: LocalModelStatus) => void, s
     catch (cause) {
       const message = errorMessage(cause, '');
       const known = ['Wait for the current Local AI task to finish.',
-        'Finish the current download, or remove the downloaded model before switching.',
+        'Finish the current download or clear the custom model before switching.',
         'Free up space on this computer, then try saving your model choice again.',
         'Local AI is still closing. Try again in a moment.'];
       error.textContent = known.includes(message) ? message : 'Could not save your model choice. Try again.';

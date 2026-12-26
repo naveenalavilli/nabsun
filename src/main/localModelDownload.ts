@@ -127,8 +127,8 @@ export class LocalModelDownload extends EventEmitter {
   async select(id: unknown, release?: ReleaseModel): Promise<LocalModelStatus> {
     if (!isLocalModelId(id)) throw new Error('Choose an available Local AI model.');
     if (id === this.modelId) return this.status();
-    if (this.active || this.changing || this.discarding || this.readyModelPath() || this.existingModel(this.modelId)?.source === 'custom') {
-      throw new Error('Finish the current download, or remove the downloaded model before switching.');
+    if (this.active || this.changing || this.discarding || this.existingModel(this.modelId)?.source === 'custom') {
+      throw new Error('Finish the current download or clear the custom model before switching.');
     }
     this.changing = true;
     try {
@@ -166,7 +166,15 @@ export class LocalModelDownload extends EventEmitter {
 
   /** Never expose an unverified crash remnant to llama.cpp. */
   providerModelPath(): string {
-    return this.readyModelPath() || `${this.modelPath}.not-installed`;
+    if (!this.changing) {
+      for (const id of [this.modelId, ...modelIds.filter(id => id !== this.modelId)]) {
+        const existing = this.existingModel(id);
+        if (existing?.source === 'custom') return existing.path;
+        if (existing && isRegularFile(existing.path)) return existing.path;
+        if (this.hasVerifiedManagedModel(id)) return path.join(this.directory, LOCAL_MODELS[id].file);
+      }
+    }
+    return `${this.modelPath}.not-installed`;
   }
 
   status(): LocalModelStatus {
@@ -293,7 +301,10 @@ export class LocalModelDownload extends EventEmitter {
   ): LocalModelStatus {
     const hasManagedDownload = Boolean(this.readyModelPath());
     const transferring = state === 'downloading' || state === 'verifying';
+    const activePath = this.providerModelPath();
+    const fallback = modelIds.find(id => id !== this.modelId && path.basename(activePath) === LOCAL_MODELS[id].file);
     return { state, source, downloadedBytes, totalBytes: this.model.bytes,
+      fallbackModelName: fallback ? LOCAL_MODELS[fallback].name : undefined,
       displayName: source === 'custom' ? 'Custom model' : this.model.name, error, hasManagedDownload,
       hasPartialDownload: !transferring && modelIds.some(id => {
         const file = path.join(this.directory, LOCAL_MODELS[id].file);
@@ -301,8 +312,7 @@ export class LocalModelDownload extends EventEmitter {
         return (this.partialBytes(id) > 0 && !sameModelPath(`${file}.partial`, customPath)) ||
           (this.unverifiedBytes(id) > 0 && !sameModelPath(file, customPath));
       }),
-      modelId: this.modelId, selectionLocked: this.changing || this.discarding || transferring ||
-        hasManagedDownload || source === 'custom' };
+      modelId: this.modelId, selectionLocked: this.changing || this.discarding || transferring || source === 'custom' };
   }
 
   private changed(force = true): void {

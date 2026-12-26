@@ -248,19 +248,20 @@ async function main() {
     settings.save({usageAgreementRequired:true, usageAgreementVersion:0, onboardingCompleted:false});
     win.openWorkspace('onboarding');
     await until(()=>win.shell.webContents.executeJavaScript('!!document.querySelector("#usage-agreement-check")'));
-    assert.equal(await win.shell.webContents.executeJavaScript('document.querySelector("#workspace-close").hidden && document.querySelector("#usage-agreement-continue").disabled'), true);
-    win.openWorkspace(null);
+    assert.equal(await win.shell.webContents.executeJavaScript('document.querySelector("#usage-agreement-continue").disabled'), true);
+    await win.shell.webContents.executeJavaScript('document.querySelector("#usage-agreement-browse").click()');
+    await until(()=>settings.get().onboardingCompleted && !win.state.sidebarOpen);
+    await until(()=>win.shell.webContents.executeJavaScript('document.querySelector("#workspace").hidden'));
+    assert.equal(settings.get().usageAgreementVersion, 0, 'browsing does not accept AI use');
+    await win.shell.webContents.executeJavaScript('document.querySelector("#sidebar-toggle").click()');
     await until(()=>win.shell.webContents.executeJavaScript('!document.querySelector("#workspace").hidden && !!document.querySelector("#usage-agreement-check")'));
-    win.shell.webContents.sendInputEvent({type:'keyDown',keyCode:'Escape'});
-    await delay(60);
-    assert.equal(await win.shell.webContents.executeJavaScript('document.querySelector("#workspace").hidden'), false);
     await win.shell.webContents.executeJavaScript('document.querySelector("#usage-agreement-check").click();document.querySelector("#usage-agreement-continue").click()');
     await until(()=>settings.get().usageAgreementVersion===1);
     await until(()=>win.shell.webContents.executeJavaScript('!!document.querySelector("[data-model-action=skip]") && !document.querySelector("#workspace-close").hidden'));
     await win.shell.webContents.executeJavaScript('document.querySelector("#workspace-close").click()');
     await until(()=>win.shell.webContents.executeJavaScript('document.querySelector("#workspace").hidden'));
-    settings.set({onboardingCompleted:true});
-    console.log('PASS first-use acknowledgement cannot be dismissed with Escape or workspace close, persists acceptance and restores normal navigation');
+    win.toggleSidebar(true);
+    console.log('PASS Just browse defers AI acknowledgement, hides Assistant, and asks on later Assistant use');
     const browserTab = win.tabs.create('about:blank');
     await until(() => !browserTab.wc.isLoading());
     const workspaceServer = http.createServer((req, res) => {
@@ -1205,10 +1206,12 @@ async function main() {
     await until(() => win.shell.webContents.executeJavaScript('document.querySelector("#view-onboarding").classList.contains("active")'));
     await win.shell.webContents.executeJavaScript('document.querySelector("[data-model-action=skip]").click()');
     await until(() => win.shell.webContents.executeJavaScript('document.querySelector("#workspace").hidden'));
-    assert.equal(win.state.sidebarOpen, true);
+    await until(() => !win.state.sidebarOpen);
     assert.equal(settings.get().provider, 'anthropic', 'skipping setup preserves the selected provider');
+    assert.equal(win.assistant.isVisible(), false);
+    console.log('PASS first-use examples require Send and Just browse hides the assistant');
+    win.toggleSidebar(true);
     await until(() => win.assistant.isVisible());
-    console.log('PASS first-use examples require Send and the assistant stays open after skipping setup');
     await win.assistant.webContents.executeJavaScript('document.querySelector(".starter-tour").click()');
     await until(() => win.shell.webContents.executeJavaScript('document.querySelector("#view-onboarding").classList.contains("active")'));
     const draft = await win.shell.webContents.executeJavaScript(`(() => {

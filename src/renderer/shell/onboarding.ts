@@ -256,7 +256,7 @@ export class OnboardingView {
     const canDiscard = status && status.state !== 'downloading' && status.state !== 'verifying' &&
       (status.hasPartialDownload || (status.state !== 'ready' && status.source !== 'custom' && status.downloadedBytes > 0));
     root.innerHTML = `<div class="welcome-account-choices" role="group" aria-label="Connect an assistant">${accountButtons}</div>
-      ${card}<div data-model-picker></div>${reportOffer}
+      ${card}${status?.fallbackModelName ? `<p class="hint">${escapeHtml(status.fallbackModelName)}. ${t('Your existing model remains available until the selected model is ready.')}</p>` : ''}<div data-model-picker></div>${reportOffer}
       ${canDiscard ? '<button class="ghost" data-model-action="discard-partial">Discard partial download</button><p class="welcome-status" data-discard-status role="alert" hidden></p>' : ''}
       <div class="local-model-actions"><button class="welcome-skip" data-model-action="${keepAction}">${browseLabel}</button></div>`;
     translateUI(root);
@@ -367,14 +367,15 @@ export class OnboardingView {
           <p>Local AI runs on this computer. Online assistants have their own terms, fees, and limits. AI can follow misleading instructions on websites, so review forms, messages, and file changes carefully.</p>
         </details>
         <label class="agreement-accept"><input id="usage-agreement-check" type="checkbox"> <span>I understand how Nabsun uses AI and the access I choose.</span></label>
-        <div class="actions"><button class="primary" id="usage-agreement-continue" disabled>Agree and continue</button><button class="ghost" id="usage-agreement-exit">Exit Nabsun</button></div>
-        <p id="usage-agreement-status" role="status" aria-live="polite"></p>
+        <div class="actions"><button class="primary" id="usage-agreement-continue" disabled>Agree and continue</button><button class="ghost" id="usage-agreement-browse">Just browse</button><button class="ghost" id="usage-agreement-exit">Exit Nabsun</button></div>
+        <p id="usage-agreement-status" class="welcome-status" role="status" aria-live="polite"></p>
       </section>`;
     this.addLanguagePicker(settings);
     const check = this.root.querySelector<HTMLInputElement>('#usage-agreement-check')!;
     const proceed = this.root.querySelector<HTMLButtonElement>('#usage-agreement-continue')!;
     check.addEventListener('change', () => { proceed.disabled = !check.checked; });
     this.root.querySelector('#usage-agreement-exit')!.addEventListener('click', () => window.nabsun.window.close());
+    this.root.querySelector('#usage-agreement-browse')!.addEventListener('click', () => void this.complete('skip'));
     proceed.addEventListener('click', async () => {
       if (!check.checked) return;
       proceed.disabled = true; check.disabled = true;

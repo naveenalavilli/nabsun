@@ -44,7 +44,21 @@ async function main() {
   const intelChecker = targetCheck('darwin', 'x64');
   assert.equal((await intelChecker.check()).state, 'available');
   assert.equal(intelChecker.availableInstaller.url, intelMac.browser_download_url);
-  for (const [platform, arch] of [['darwin', 'ia32'], ['linux', 'x64']]) {
+  const previousAppImage = process.env.APPIMAGE;
+  try {
+    for (const [appImage, suffix] of [['', 'linux-amd64.deb'], ['/opt/Nabsun.AppImage', 'linux-x86_64.AppImage']]) {
+      process.env.APPIMAGE = appImage;
+      const linux = asset(`Nabsun-0.2.0-${suffix}`);
+      const checker = targetCheck('linux', 'x64', [linux]);
+      assert.equal((await checker.check()).state, 'available');
+      assert.equal(checker.availableInstaller.url, linux.browser_download_url);
+      assert.equal((await targetCheck('linux', 'x64', []).check()).state, 'error');
+    }
+  } finally {
+    if (previousAppImage === undefined) delete process.env.APPIMAGE;
+    else process.env.APPIMAGE = previousAppImage;
+  }
+  for (const [platform, arch] of [['darwin', 'ia32'], ['linux', 'arm64']]) {
     const target = targetCheck(platform, arch);
     assert.equal((await target.check()).state, 'unsupported');
     assert.equal(target.availableInstaller, undefined);
@@ -315,12 +329,12 @@ async function main() {
       const modelHint = panel.querySelector('.local-model-picker .hint');
       if ([discard.textContent, remove.textContent, modelHint.textContent, choiceError.textContent].some(copy => !copy) ||
           remove.textContent === 'Remove downloaded model' || discard.textContent === 'Discard partial download' ||
-          modelHint.textContent === 'Remove the downloaded model before switching.' || choiceError.textContent === 'Wait for the current Local AI task to finish.')
+          modelHint.textContent === 'Switch models without removing this download. Downloaded models stay available until you remove them.' || choiceError.textContent === 'Wait for the current Local AI task to finish.')
         throw Error('Local AI controls did not translate to Spanish');
       SettingsUi.applyInterfaceLanguage('en');
       SettingsUi.translateUI(root);
       if (discard.textContent !== 'Discard partial download' || remove.textContent !== 'Remove downloaded model' ||
-          modelHint.textContent !== 'Remove the downloaded model before switching.' || choiceError.textContent !== 'Wait for the current Local AI task to finish.')
+          modelHint.textContent !== 'Switch models without removing this download. Downloaded models stay available until you remove them.' || choiceError.textContent !== 'Wait for the current Local AI task to finish.')
         throw Error('Local AI controls kept the previous language');
     })()`);
     console.log('PASS advanced local settings remain available behind a closed disclosure');

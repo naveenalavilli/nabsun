@@ -283,7 +283,14 @@ export function registerIpc(deps: IpcDeps): void {
     else win.window.maximize();
   });
   ipcMain.on(CH.winClose, () => win.window.close());
-  ipcMain.on(CH.sidebarToggle, (_e, open?: boolean) => {voice.stop();win.toggleSidebar(open)});
+  ipcMain.on(CH.sidebarToggle, (_e, open?: boolean) => {
+    voice.stop();
+    if ((open ?? !win.state.sidebarOpen) && needsUsageAgreement(settings.get())) {
+      win.openWorkspace('onboarding');
+      return;
+    }
+    win.toggleSidebar(open);
+  });
   ipcMain.on(CH.sidebarResize, (_e, width: number) => win.resizeSidebar(width));
   const savedWorkspaces = deps.savedWorkspaces ?? new SavedWorkspaces();
   ipcMain.handle(CH.savedWorkspaceList, () => savedWorkspaces.list());
@@ -462,6 +469,7 @@ export function registerIpc(deps: IpcDeps): void {
   });
 
   ipcMain.on(CH.agentSend, (_e, sessionId: string, text: string, opts?: { attachPage?: boolean }) => {
+    if (needsUsageAgreement(settings.get())) { win.openWorkspace('onboarding'); return; }
     if (!sessions.load(sessionId) || typeof text !== 'string') return;
     promptQueue.submit(sessionId, text, opts?.attachPage === true);
   });
@@ -896,7 +904,7 @@ export function registerIpc(deps: IpcDeps): void {
       },
       assistant: {
         Provider: config.provider,
-        Model: config.provider === 'local' ? localModelDownload.status().displayName
+        Model: config.provider === 'local' ? (localModelDownload.status().fallbackModelName ?? localModelDownload.status().displayName)
           : config.models[config.provider]?.trim() || 'Assistant default',
         Tools: String(agent.toolSpecs().length),
         Plugins: String(plugins.status().filter(plugin => plugin.loaded).length),

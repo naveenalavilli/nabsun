@@ -55,6 +55,7 @@ export class ChatView {
   private queues = new Map<string, PromptQueueState>();
   private queuePanel = $('#prompt-queue');
   private nextWarmupAt = 0;
+  private agreementRequired = true;
   /**
    * Questions waiting on an answer, keyed by id and tagged with their session.
    *
@@ -276,11 +277,14 @@ export class ChatView {
   private submit() {
     const text = this.prompt.value.trim();
     if (!text || !this.sessionId) return;
+    if (this.agreementRequired) { window.nabsun.window.openWorkspace('onboarding'); return; }
     window.nabsun.agent.send(this.sessionId, text, { attachPage: this.attachPage.checked });
     this.prompt.value = '';
     this.nextWarmupAt = 0;
     this.autoGrow();
   }
+
+  setAgreementRequired(required: boolean) { this.agreementRequired = required; }
 
   private setBusy(busy: boolean) {
     this.busyBar.hidden = !busy;

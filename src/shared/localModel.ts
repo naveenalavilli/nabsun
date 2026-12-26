@@ -20,6 +20,8 @@ export interface LocalModelStatus {
   selectionLocked?: boolean;
   hasManagedDownload?: boolean;
   hasPartialDownload?: boolean;
+  /** Verified model used while the selected replacement is unavailable. */
+  fallbackModelName?: string;
   state: 'available' | 'downloading' | 'verifying' | 'ready' | 'failed';
   source?: LocalModelSource;
   downloadedBytes: number;

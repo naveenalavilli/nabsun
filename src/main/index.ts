@@ -248,12 +248,9 @@ async function boot() {
 
   const localPaths = () => {
     const configured = settings.get().localModel;
-    const selected = localModelDownload.modelPath;
-    const included = path.join(path.dirname(bundled.modelPath), path.basename(selected));
     return {
       serverPath: configured.serverPath.trim() || bundled.serverPath,
-      modelPath: configured.modelPath.trim() ||
-        (regularFile(included) ? included : localModelDownload.providerModelPath()),
+      modelPath: configured.modelPath.trim() || localModelDownload.providerModelPath(),
       visionProjectorPath: configured.modelPath.trim() ? configured.visionProjectorPath?.trim() || undefined : undefined,
     };
   };

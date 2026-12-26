@@ -742,10 +742,12 @@ export class SettingsView {
         label.textContent = customMissing ? t('Custom model file missing') : ready ? 'Ready'
           : modelStatus?.state === 'downloading' ? 'Downloading'
           : modelStatus?.state === 'verifying' ? 'Verifying' : 'Ready to download';
-        detail.textContent = ready
+        detail.textContent = modelStatus?.fallbackModelName ? `${modelStatus.fallbackModelName}. ${t(downloadRequestError || modelStatus.error || '')}` : ready
           ? modelStatus?.source === 'custom' ? 'Using your model file' : modelStatus?.displayName ?? 'Downloaded local model'
           : t(customMissing ? '' : downloadRequestError || modelStatus?.error || '');
-        statusHint.textContent = customMissing ? t('Clear your custom model file in Advanced settings to choose a download.') : ready
+        statusHint.textContent = modelStatus?.fallbackModelName
+          ? 'Your existing model remains available until the selected model is ready.'
+          : customMissing ? t('Clear your custom model file in Advanced settings to choose a download.') : ready
           ? 'Answers are generated on your computer. Your questions and included page text are not sent to an online AI service. Browsing websites still uses the internet.'
           : 'Download AI to use it on this computer, or choose an assistant above.';
 

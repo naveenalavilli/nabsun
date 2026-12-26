@@ -7,6 +7,7 @@ export function installerSuffix(platform: NodeJS.Platform, arch: string): string
   if (platform === 'win32' && arch === 'x64') return 'x64-setup.exe';
   if (platform === 'darwin' && arch === 'arm64') return 'arm64.dmg';
   if (platform === 'darwin' && arch === 'x64') return 'x64.dmg';
+  if (platform === 'linux' && arch === 'x64') return process.env.APPIMAGE ? 'linux-x86_64.AppImage' : 'linux-amd64.deb';
 }
 
 function installerFor(tag: string, suffix: string, assets: unknown): UpdateInstaller {

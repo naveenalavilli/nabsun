@@ -221,17 +221,15 @@ async function main() {
       const announcement = main.querySelector('[data-local-model-announcement]');
       modelStatus = {...bundledQwen, state:'verifying'};
       modelChanged(structuredClone(modelStatus));
-      modelStatus = { ...bundledQwen, source:'managed', selectionLocked:true };
+      modelStatus = { ...bundledQwen, source:'managed', selectionLocked:false };
       modelChanged(structuredClone(modelStatus));
       check('download completion updates a persistent status for screen readers',
         announcement === main.querySelector('[data-local-model-announcement]') && announcement.getAttribute('role') === 'status' &&
         announcement.textContent === 'Local AI download is ready.');
       check('verified managed model becomes the existing start flow', main.textContent.includes('Start with local AI') && main.textContent.includes('downloaded and ready'));
-      check('installed model shows Granite and points to the removal controls in Settings', modelOptions().includes('granite') &&
-        main.querySelector('.local-model-choices input[value=granite]').matches(':disabled') && !!main.querySelector('[data-model-action=local-settings]'));
-      check('the Settings shortcut makes the provider switch explicit', main.querySelector('[data-model-action=local-settings]').textContent.includes('Switch to Local AI'));
-      main.querySelector('[data-model-action=local-settings]').click(); await tick();
-      check('the Settings shortcut opens Local AI controls', finished?.[1] === 'settings' && settings.provider === 'local');
+      check('installed model can switch without deleting the working download', modelOptions().includes('granite') &&
+        !main.querySelector('.local-model-choices input[value=granite]').matches(':disabled') &&
+        main.textContent.includes('without removing this download'));
 
       settings = {...settings, onboardingCompleted:false, usageAgreementRequired:true, usageAgreementVersion:0};
       let exited = 0;
@@ -240,6 +238,10 @@ async function main() {
       check('new users receive an unchecked agreement before the tour', !!main.querySelector('#usage-agreement-heading') && !main.querySelector('#usage-agreement-check').checked && main.querySelector('#usage-agreement-continue').disabled && !main.querySelector('[data-model-action=local]'));
       main.querySelector('#usage-agreement-exit').click();
       check('agreement offers an exit without accepting', exited === 1 && settings.usageAgreementVersion === 0);
+      main.querySelector('#usage-agreement-browse').click(); await tick();
+      check('Just browse completes setup without accepting AI use', settings.onboardingCompleted && settings.usageAgreementVersion === 0 && finished[1] === 'browse');
+      settings.onboardingCompleted = false;
+      welcome.render(settings);
       const acknowledgement = main.querySelector('#usage-agreement-check');
       acknowledgement.checked = true; acknowledgement.dispatchEvent(new Event('change'));
       fail = true; main.querySelector('#usage-agreement-continue').click(); await tick();

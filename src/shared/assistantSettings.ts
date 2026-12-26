@@ -52,5 +52,5 @@ export function needsSetupConfirmation(
 export function needsSetupPrompt(
   settings: Pick<Settings, 'onboardingCompleted' | 'setupConfirmationVersion' | 'usageAgreementRequired' | 'usageAgreementVersion'>,
 ): boolean {
-  return !settings.onboardingCompleted || needsUsageAgreement(settings) || needsSetupConfirmation(settings);
+  return !settings.onboardingCompleted || needsSetupConfirmation(settings);
 }

@@ -586,7 +586,7 @@ function showView(name: ViewName) {
     selectedSessionIds.clear();
     bulkDeleteArmed = false;
   }
-  if (!assistantWindow && settings && needsUsageAgreement(settings)) name = 'onboarding';
+  if (name === 'chat' && settings && needsUsageAgreement(settings)) name = 'onboarding';
   if (assistantWindow && name !== 'passwords') passwordsView.clear();
   if (name === 'settings' || name === 'onboarding') {
     window.nabsun.window.openWorkspace(name);
@@ -676,7 +676,6 @@ async function renderSavedPrompts() {
 }
 
 function closeWorkspace() {
-  if (settings && needsUsageAgreement(settings)) { showView('onboarding'); return; }
   document.documentElement.classList.remove('workspace-open');
   $('#workspace').hidden = true;
   window.nabsun.window.openWorkspace(null);
@@ -969,7 +968,7 @@ const onboarding = new OnboardingView($('#onboarding-body'), (next, destination,
     return;
   }
   if (destination === 'browse') {
-    if (!state?.sidebarOpen) window.nabsun.window.toggleSidebar(true);
+    window.nabsun.window.toggleSidebar(false);
     return;
   }
   showView(destination);
@@ -1091,10 +1090,11 @@ window.nabsun.onWindowState((next) => {
 
 window.nabsun.onSettingsChanged((next) => {
   settings = next;
+  chat.setAgreementRequired(needsUsageAgreement(next));
   applyInterfaceLanguage(next.interfaceLanguage);
   applyTheme(next.theme);
   applyVerbose(next.verbose);
-  $('#workspace-close').hidden = needsUsageAgreement(next);
+  $('#workspace-close').hidden = false;
   if (assistantWindow) void chat.refreshSessionGrants();
 });
 
@@ -1148,7 +1148,6 @@ window.nabsun.onCommand((command, arg) => {
       break;
     case 'workspace':
       if (assistantWindow) break;
-      if (settings && needsUsageAgreement(settings) && arg !== 'onboarding') { showView('onboarding'); break; }
       $('#workspace').hidden = arg === null;
       document.documentElement.classList.toggle('workspace-open', arg !== null);
       for (const name of ['settings', 'onboarding', 'workflows', 'activity']) {
@@ -1162,7 +1161,7 @@ window.nabsun.onCommand((command, arg) => {
       }
       if (arg === 'workflows') void workflowsView?.render();
       if (arg === 'activity') void activityView?.render();
-      $('#workspace-close').hidden = !!settings && needsUsageAgreement(settings);
+      $('#workspace-close').hidden = false;
       if (arg !== null && !$('#workspace-close').hidden) $('#workspace-close').focus();
       break;
     case 'continue-workspace-chat':
@@ -1268,6 +1267,7 @@ async function boot() {
 
   const finishStartup = async () => {
     settings = await window.nabsun.settings.get();
+    chat.setAgreementRequired(needsUsageAgreement(settings));
     applyInterfaceLanguage(settings.interfaceLanguage);
     applyTheme(settings.theme);
     applyVerbose(settings.verbose);

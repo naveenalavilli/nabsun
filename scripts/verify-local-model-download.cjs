@@ -65,8 +65,14 @@ async function main() {
   assert.equal(restored.providerModelPath(), restored.modelPath);
   assert.equal(restored.status().modelId, 'qwen');
   assert.equal(JSON.parse(fs.readFileSync(choicePath, 'utf8')), 'qwen', 'an installed fallback survives later restarts');
-  await assert.rejects(() => restored.select('granite', release), /remove the downloaded model/);
-  assert.equal(releases, 0);
+  const qwenPath = restored.modelPath;
+  await restored.select('granite', release);
+  assert.equal(restored.providerModelPath(), qwenPath, 'the working model remains usable before the replacement download');
+  assert.equal(restored.status().fallbackModelName, modelPin.name);
+  assert.equal(fs.existsSync(qwenPath), true);
+  assert.equal(releases, 1);
+  await restored.select('qwen');
+  releases = 0;
 
   const configured = new LocalModelDownload(root, session.defaultSession, () => existing);
   existing = { path: path.join(root, 'missing.gguf'), source: 'custom' };
@@ -124,7 +130,9 @@ async function main() {
     id => id === 'granite' ? { path: bundledFile, source: 'bundled' } : null);
   assert.equal(installed.status().source, 'bundled');
   assert.equal(installed.status().hasManagedDownload, true);
-  await assert.rejects(() => installed.select('qwen'), /remove the downloaded model/);
+  await installed.select('qwen');
+  assert.equal(installed.providerModelPath(), bundledFile);
+  await installed.select('granite');
   const oldPartial = path.join(installed.directory, `${modelPin.file}.partial`);
   fs.writeFileSync(oldPartial, 'left behind by an older release');
   let allowRemoval;
@@ -177,15 +185,44 @@ async function main() {
     entryPoints: [path.join(__dirname, '../src/main/localModelDownload.ts')],
     bundle: true, write: false, platform: 'node', format: 'cjs', external: ['electron'],
     plugins: [{ name: 'fixture-model-pin', setup(builder) {
-      builder.onLoad({ filter: /[\\/]localModel\.json$/ }, () => ({
+      builder.onLoad({ filter: /[\\/](localModel|graniteModel)\.json$/ }, args => ({
         loader: 'json',
-        contents: JSON.stringify({ ...modelPin, bytes: weights.length, sha256: createHash('sha256').update(weights).digest('hex') }),
+        contents: JSON.stringify({ ...(args.path.endsWith('graniteModel.json') ? granitePin : modelPin), bytes: weights.length, sha256: createHash('sha256').update(weights).digest('hex') }),
       }));
     } }],
   });
   const smallModule = path.join(root, 'small-download.cjs');
   fs.writeFileSync(smallModule, smallBundle.outputFiles[0].contents);
   const SmallDownload = require(smallModule).LocalModelDownload;
+  let replacementMode = 'success';
+  const replacementRoot = path.join(root, 'replacement');
+  const replacement = new SmallDownload(replacementRoot, session.defaultSession, () => null,
+    2_000, async () => {
+      if (replacementMode === 'disk-full') throw Object.assign(new Error('ENOSPC'), {code:'ENOSPC'});
+      const body = replacementMode === 'stalled' ? new Readable({read(){}})
+        : Readable.from([replacementMode === 'corrupt' ? Buffer.alloc(weights.length) : weights]);
+      return Object.assign(body, {statusCode:200, headers:{}});
+    });
+  assert.equal((await replacement.download()).state, 'ready');
+  const workingPath = replacement.providerModelPath();
+  await replacement.select('granite');
+  for (const mode of ['disk-full', 'corrupt', 'stalled']) {
+    replacementMode = mode;
+    const pending = replacement.download();
+    assert.equal(replacement.providerModelPath(), workingPath, 'old model remains available during replacement');
+    if (mode === 'stalled') replacement.cancel();
+    assert.notEqual((await pending).state, 'ready');
+    assert.deepEqual(fs.readFileSync(workingPath), weights, 'failed or cancelled replacement preserves working bytes');
+    assert.equal(replacement.providerModelPath(), workingPath);
+    assert.equal(new SmallDownload(replacementRoot, session.defaultSession, () => null).providerModelPath(), workingPath);
+  }
+  replacementMode = 'success';
+  assert.equal((await replacement.download()).state, 'ready');
+  assert.notEqual(replacement.providerModelPath(), workingPath, 'verified replacement becomes active');
+  assert.deepEqual(fs.readFileSync(workingPath), weights, 'previous download remains available for switching back');
+  await replacement.select('qwen');
+  assert.equal(replacement.providerModelPath(), workingPath);
+  console.log('PASS replacement downloads preserve a usable model through disk errors, invalid bytes, cancellation, restart and successful switching');
   let networkCalls = 0;
   const interrupted = new SmallDownload(path.join(root, 'interrupted-commit'), session.defaultSession, () => null,
     2_000, async () => { networkCalls++; throw Error('Full local bytes should be reused'); });
