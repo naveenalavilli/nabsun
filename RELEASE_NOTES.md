@@ -9,9 +9,16 @@ history. **Published** dates use America/Chicago. A tag, a draft release or a
 package-version change is not treated as proof of publication. Earlier versions
 are marked accordingly, and their behavior may differ from the current product.
 
-## 2.0.0 - Prepared for stable release
+## 2.0.0 - Stable release
 
-Publication is pending release CI, signed installer verification, and publication.
+Published December 26, 2026. [GitHub release](https://github.com/naveenalavilli/nabsun/releases/tag/v2.0.0)
+
+Same-version rebuild changes:
+
+- Make the Assistant toolbar button easier to read when the panel is closed, across all appearances and color modes.
+- Remove the duplicate progress bar at the top of the assistant panel. Per-task chat progress and Stop remain available.
+
+This rebuild keeps version 2.0.0. Existing 2.0.0 installations need a manual reinstall to receive these UI changes.
 
 - Choose Qwen3 1.7B or IBM Granite 4.1 3B for Local AI, with request-processing progress and recovery from stalled replies.
 - Switch local models without removing a working download. The existing verified model stays available if the replacement download fails or is cancelled; downloaded models remain available for switching back.
