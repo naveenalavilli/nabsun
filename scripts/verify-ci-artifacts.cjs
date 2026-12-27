@@ -45,6 +45,43 @@ function runStep(dir, step, env = {}) {
   });
 }
 
+test('stable rebuilds require explicit main-branch opt-in, an existing stable tag, and signing', t => {
+  const gate = workflow.jobs['release-status'].steps.find(step => step.id === 'release');
+  assert.equal(workflow.on.workflow_dispatch.inputs.rebuild_stable_release.default, false);
+  const stubGit = "function git { $global:LASTEXITCODE = 0; if ($env:FIXTURE_EXISTING_TAG -eq 'true') { 'fixture-sha' } }\n";
+  const cases = [
+    { name: 'existing main push', event: 'push', optIn: 'false', expected: false },
+    { name: 'new main push', event: 'push', optIn: 'false', existing: 'false', expected: true },
+    { name: 'ordinary manual run', optIn: 'false', expected: false },
+    { name: 'explicit stable rebuild', expected: true },
+    { name: 'missing tag', existing: 'false', error: true },
+    { name: 'branch rebuild', ref: 'refs/heads/feature', error: true },
+    { name: 'unsigned rebuild', signing: 'false', error: true },
+    { name: 'conflicting modes', other: 'true', error: true },
+    { name: 'prerelease rebuild', version: '2.0.0-rc.1', error: true },
+    { name: 'non-manual opt-in', event: 'pull_request', error: true },
+  ];
+  for (const scenario of cases) {
+    const dir = fixture(t, scenario.version ?? '2.0.0');
+    const result = runStep(dir, { run: stubGit + gate.run }, {
+      GITHUB_EVENT_NAME: scenario.event ?? 'workflow_dispatch',
+      GITHUB_REF: scenario.ref ?? 'refs/heads/main',
+      STABLE_REBUILD: scenario.optIn ?? 'true',
+      OTHER_RELEASE_MODE: scenario.other ?? 'false',
+      MAC_SIGNING_ENABLED: scenario.signing ?? 'true',
+      FIXTURE_EXISTING_TAG: scenario.existing ?? 'true',
+    });
+    assert.equal(result.status, scenario.error ? 1 : 0, `${scenario.name}: ${result.error ?? result.stderr}`);
+    if (!scenario.error) assert.match(fs.readFileSync(path.join(dir, 'outputs.txt'), 'utf8'),
+      new RegExp(`production-release=${scenario.expected}`), scenario.name);
+  }
+  // Rebuild dispatches create artifacts, never replace public assets or tags.
+  assert.equal(job.steps.find(step => step.id === 'gate').if,
+    "github.event_name == 'push' && github.ref == 'refs/heads/main'");
+  assert.match(upload.with.path, /release\/latest\.yml/);
+  assert.match(upload.with.path, /release\/latest-mac\.yml/);
+});
+
 test('successful package jobs must upload both installers and checksums on every trigger', () => {
   // `needs` is a bare string with one dependency and a list with several, so
   // adding a platform to the gate changed its type and failed a test that is

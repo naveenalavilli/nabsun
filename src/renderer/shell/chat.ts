@@ -42,7 +42,6 @@ export class ChatView {
   private sendBtn = $<HTMLButtonElement>('#send');
   private stopBtn = $<HTMLButtonElement>('#stop');
   private stepBadge = $('#step-badge');
-  private busyBar = $('#busy-bar');
   private attachPage = $<HTMLInputElement>('#attach-page');
 
   private sessionId: string | null = null;
@@ -287,7 +286,6 @@ export class ChatView {
   setAgreementRequired(required: boolean) { this.agreementRequired = required; }
 
   private setBusy(busy: boolean) {
-    this.busyBar.hidden = !busy;
     this.sendBtn.hidden = false;
     this.stopBtn.hidden = !busy;
     this.prompt.disabled = false;
@@ -298,7 +296,6 @@ export class ChatView {
   private renderQueue() {
     const working = this.runningSessionId !== null || [...this.queues.values()].some(queue => queue.active);
     this.stopBtn.hidden = !working;
-    this.busyBar.hidden = !working;
     const state = this.sessionId ? this.queues.get(this.sessionId) : undefined;
     const sendLabel = this.sendBtn.querySelector('.send-label') ?? this.sendBtn;
     sendLabel.textContent = state?.active ? 'Send next' : 'Send';

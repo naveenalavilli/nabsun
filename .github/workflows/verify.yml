@@ -19,6 +19,10 @@ on:
         description: Build only a signed and notarized macOS candidate after verification
         type: boolean
         default: false
+      rebuild_stable_release:
+        description: Rebuild signed artifacts for the existing stable version on main without publishing
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
@@ -36,7 +40,7 @@ env:
 
 jobs:
   release-status:
-    if: github.event_name != 'workflow_dispatch' || !inputs.windows_test_installer
+    if: github.event_name != 'workflow_dispatch' || !inputs.windows_test_installer || inputs.rebuild_stable_release
     runs-on: ubuntu-latest
     outputs:
       production-release: ${{ steps.release.outputs.production-release }}
@@ -46,15 +50,22 @@ jobs:
         id: release
         env:
           MAC_SIGNING_ENABLED: ${{ vars.MAC_SIGNING_ENABLED }}
+          STABLE_REBUILD: ${{ github.event_name == 'workflow_dispatch' && inputs.rebuild_stable_release }}
+          OTHER_RELEASE_MODE: ${{ inputs.windows_test_installer || inputs.branch_prerelease || inputs.mac_signed_candidate }}
         run: |
           $isRelease = 'false'
-          if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -eq 'refs/heads/main') {
+          $rebuild = $env:STABLE_REBUILD -eq 'true'
+          if ($rebuild -and ($env:GITHUB_EVENT_NAME -ne 'workflow_dispatch' -or $env:GITHUB_REF -ne 'refs/heads/main' -or $env:OTHER_RELEASE_MODE -eq 'true')) {
+            throw 'A stable rebuild requires manual dispatch on main with no other release mode selected.'
+          }
+          if (($env:GITHUB_EVENT_NAME -eq 'push' -or $rebuild) -and $env:GITHUB_REF -eq 'refs/heads/main') {
             $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
             if ($version -match '^\d+\.\d+\.\d+$') {
               $tag = "v$version"
               $existing = git ls-remote --tags origin "refs/tags/$tag"
               if ($LASTEXITCODE -ne 0) { throw 'Could not verify the production release tag.' }
-              if (-not $existing) {
+              if ($rebuild -and -not $existing) { throw 'A stable rebuild requires an existing version tag.' }
+              if (-not $existing -or $rebuild) {
                 if ($env:MAC_SIGNING_ENABLED -ne 'true') {
                   throw 'A new production version requires MAC_SIGNING_ENABLED=true. Refusing an unsigned Mac release.'
                 }
@@ -62,6 +73,7 @@ jobs:
               }
             }
           }
+          if ($rebuild -and $isRelease -ne 'true') { throw 'A stable rebuild requires a stable package version.' }
           "production-release=$isRelease" >> $env:GITHUB_OUTPUT
 
   verify-action-workflows:
@@ -853,6 +865,8 @@ jobs:
             ${{ steps.installers.outputs.deb }}
             ${{ steps.installers.outputs.appimage }}
             release/SHA256SUMS.txt
+            release/latest.yml
+            release/latest-mac.yml
           if-no-files-found: error
           compression-level: 0
           retention-days: 7

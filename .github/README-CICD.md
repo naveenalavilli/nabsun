@@ -40,6 +40,22 @@ the Windows portable executable and both Mac DMGs. Failed uploads fail the packa
 
 These artifacts are separate from public GitHub Releases.
 
+### Rebuilding an existing stable version
+
+Dispatch `verify.yml` on `main` with only `rebuild_stable_release=true` to produce
+signed Windows installers, notarized Mac packages, Linux packages, checksums,
+and update manifests for the existing stable package version. The tag must
+already exist, Mac signing must be enabled, and all normal verification and
+protected signing environments still apply. This mode uploads artifacts only;
+it does not move tags or replace published downloads.
+
+When an owner explicitly requests a same-version replacement, preserve the
+existing release and checksums until the rebuilt artifacts pass. Back up the
+original downloads before replacing them, point the release tag at the verified
+build commit, and update all platform assets, checksums, and update manifests
+together. Record the replacement commit in the release notes. Same-version
+installs do not receive an update notification; users must reinstall manually.
+
 The manually dispatched **Windows signed candidate** workflow builds additional
 protected test candidates through Microsoft Artifact Signing. Production releases
 perform the same signing and signature checks inside `verify.yml`, then consume
