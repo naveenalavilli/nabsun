@@ -171,13 +171,18 @@ async function main() {
       const blank=tabs.create('about:blank');await waitFor(()=>!blank.wc.isLoading());
       const beforeBlank=tabs.all.length;await blank.wc.executeJavaScript("window.open('about:blank');void 0");
       assert.equal(tabs.all.length,beforeBlank,'opaque origins must also respect the browser popup default');
-      tabs.activate(opener.id);tabs.setBounds({x:0,y:0,width:900,height:600});host.showInactive();opener.wc.focus();
+      tabs.activate(opener.id);tabs.setBounds({x:0,y:0,width:900,height:600});host.show();host.focus();opener.wc.focus();
+      await waitFor(()=>host.isVisible()&&opener.wc.isFocused());
       await opener.wc.executeJavaScript(`document.body.innerHTML='<button id="touch" style="position:absolute;left:10px;top:10px;width:150px;height:80px">Sign in</button>';document.querySelector('#touch').onclick=()=>{window.open('/touch-child','_blank');window.open('/touch-flood','_blank')};void 0`);
       opener.wc.debugger.attach('1.3');
       await opener.wc.debugger.sendCommand('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
+      await opener.wc.executeJavaScript('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+      const touchEvents:string[]=[];
+      opener.wc.on('input-event',(_event,input)=>touchEvents.push(input.type));
       const beforeTouch=tabs.all.length;
       await opener.wc.debugger.sendCommand('Input.synthesizeTapGesture',{x:60,y:40,gestureSourceType:'touch'});
-      await waitFor(()=>tabs.all.length===beforeTouch+1);
+      try { await waitFor(()=>tabs.all.length===beforeTouch+1); }
+      catch (error) { throw Error(`Touch popup failed: events=${touchEvents.join(',')}; blocked=${opener.blockedPopups}; tabs=${tabs.all.length}/${beforeTouch+1}`,{cause:error}); }
       await new Promise(resolve=>setTimeout(resolve,100));
       assert.equal(tabs.all.length,beforeTouch+1,'one touch tap allows one popup, not a flood');
       opener.wc.debugger.detach();
