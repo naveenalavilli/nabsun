@@ -48,8 +48,12 @@ notices.
 Nabsun checks GitHub for a newer release at startup and periodically (currently
 every 24 hours). This request exposes ordinary connection information to GitHub;
 the update checker does not include chat text or local file content. Update
-downloads open in your default browser and installation is manual. Development
-setup downloads the engine/model and dependencies from their respective sources.
+downloads are automatic only for eligible packaged stable Windows/macOS builds
+with the embedded official update feed; they contact GitHub and its download
+hosts and install on restart or quit. Prereleases, development builds, portable
+Windows builds, Linux, and unsupported update configurations use manual downloads.
+Development setup downloads the engines, model weights, and dependencies from
+their respective sources.
 Choosing the in-app Local AI download contacts Hugging Face and its approved
 content-delivery hosts. Nabsun verifies the pinned file before making it available.
 

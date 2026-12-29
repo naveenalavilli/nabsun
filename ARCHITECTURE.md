@@ -432,16 +432,19 @@ users share.
 
 esbuild produces main/preload bundles, renderer assets, an injected page bridge,
 and the standalone MCP server. electron-builder packages the app with the native
-engine and licenses while excluding optional GGUF weights. Engine manifests record platform, architecture,
+inference engine, Whisper speech engine/weights, and licenses while excluding optional
+assistant-model GGUF weights. Engine manifests record platform, architecture,
 file hashes, and library links; packaging also probes native startup.
 
 Use the [contributor guide](CONTRIBUTING.md) for local commands and the
 [CI guide](.github/README-CICD.md) for platform checks and release gates.
 
-Published 1.0.1 assets are Windows x64 setup/portable executables, an Apple-silicon
-Mac ZIP, and checksums. Windows builds are unsigned; Mac builds are ad-hoc signed
-without Developer ID signing or notarization. Platform CI is not a substitute
-for trusted publisher signing, installation/upgrade testing, or a security audit.
+The 2.1.0 release candidates provide Windows x64 setup, Apple silicon and Intel
+Mac ZIPs, Linux x64 `.deb` and AppImage packages, and checksums. These previews
+are unsigned distributions; Mac previews use ad-hoc signing without Developer ID
+or notarization. Production release jobs use protected signing gates. Platform
+CI is not a substitute for trusted publisher signing, physical-device testing,
+or a security audit.
 
 `main` requires PRs, the existing `verify` check, and resolved review threads,
 with no bypass actors. Direct updates, force pushes, and deletion are blocked.
@@ -459,7 +462,9 @@ updates and deletion. Changes to documentation also follow the PR path.
   wider verification; the local hash chain is not a central enterprise audit service.
 - Interrupted actions do not have general postcondition-based reconciliation.
 - Plugins and MCP servers are trusted native code.
-- There is no managed enterprise policy or automatic update channel.
+- There is no managed enterprise policy. Automatic updates are limited to eligible
+  packaged stable Windows/macOS builds with a validated embedded update feed;
+  prereleases, source runs, portable Windows builds, and Linux use manual updates.
 - Multiple regular profiles, slim distribution and cross-platform release certification
   remain incomplete. See the [verification record](docs/improvement-status.md).
 

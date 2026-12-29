@@ -5,7 +5,9 @@ Start with the [README](README.md) for installation and the
 
 ## Local setup
 
-Use Node.js 22 (the CI version) and npm:
+Use Node.js 22 (the CI version), npm, CMake, and a C++ compiler. Whisper
+source builds use Xcode Command Line Tools on macOS, Visual Studio C++ build
+tools on Windows, or a C++ toolchain on Linux:
 
 ```bash
 npm ci
@@ -14,9 +16,13 @@ npm run dev
 ```
 
 Run `npm run setup` if Electron was not downloaded during installation.
-Development model setup verifies pinned downloads so inference tests can run.
-Windows and macOS release builds include the engine but download weights only
-after a user opts into Local AI; Linux requires manual engine setup.
+Development model setup verifies pinned downloads so inference tests can run and
+invokes `fetch:voice` to build the pinned Whisper engine and fetch its verified
+Base weights. Run `npm run fetch:voice` separately to repair or prepare only the
+speech payload; `NABSUN_CMAKE` can specify an absolute CMake executable path.
+Release builds include the local inference engine but download assistant-model
+weights only after a user opts into Local AI. Whisper speech weights are bundled.
+The published Linux x64 packages target Ubuntu 24.04.
 
 Use the npm launch scripts. They clear an inherited `ELECTRON_RUN_AS_NODE`,
 which can otherwise make Electron exit without opening a window.
@@ -42,6 +48,8 @@ The suite covers browser behavior, page tools, agent approvals, MCP, CLI
 connections, regressions, and local inference. Run
 `npm run fetch:model -- --all-models` before strict local verification.
 `NABSUN_REQUIRE_LOCAL=1` requires both pinned models and the engine.
+`NABSUN_REQUIRE_VOICE=1 npm run verify:voice` requires actual bundled Whisper
+inference in addition to voice UI, capture, and permission tests.
 Ordinary checks require no cloud account and do not spend provider quota.
 
 For Windows desktop notifications in a source run, pin the Electron executable
@@ -92,13 +100,17 @@ plugins, or the external-agent bridge.
 ## Packaging
 
 See [Build installers](README.md#build-installers) and the [CI guide](.github/README-CICD.md).
-Build macOS artifacts on a Mac matching the target architecture. Apple silicon
-is the published Mac target; Intel remains unverified. Windows builds are unsigned;
-Mac builds are ad-hoc signed and need Developer ID signing and notarization for
-signed public distribution. Linux release packaging is not supported.
+Build macOS artifacts on a Mac matching the target architecture. Preview releases
+include Windows x64 setup, Apple silicon and Intel Mac ZIPs, and Linux x64 `.deb`
+and AppImage packages. Intel Mac builds require macOS 13 or later; Linux targets
+Ubuntu 24.04. CI verifies both Mac architectures and Linux package payloads.
+Previews are unsigned distributions (Mac previews use ad-hoc signing without
+Developer ID or notarization). Production signing follows the protected Windows
+and macOS workflows described in the CI guide; do not infer signing from a version
+number alone.
 
 Local packages do not publish a release. For a preview, set a unique version
-such as `1.0.9-rc.1` in the package manifest and lockfile, add its release
+such as `2.1.0-rc.5` in the package manifest and lockfile, add its release
 notes, and push `pre-release`. Pushes run CI. To publish, manually run
 **verify** on `pre-release` with **Publish a verified prerelease from pre-release**
 enabled.

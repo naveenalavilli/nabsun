@@ -23,8 +23,12 @@ Local inference uses the pinned Qwen and Granite models in the source workspace.
 Missing test resources fail the CI step.
 
 Model weights are cached and verified after restoration. Native engines use
-pinned downloads. Packaging checks the shipped engine and licenses, and fails if
-optional GGUF weights accidentally enter an installer.
+pinned downloads. `fetch:model` also builds the pinned Whisper speech engine and
+fetches checksum-verified Base weights through `fetch:voice`. The action-workflow
+matrix requires actual offline speech inference and dictation UI checks.
+Packaging checks the shipped engines, required speech weights, and licenses,
+and fails if optional assistant-model GGUF weights enter an installer.
+
 
 The separate [task-benchmark workflow](workflows/benchmark.yml) requires all 111
 scripted attempts to pass on Windows and macOS for pull requests. Its scheduled

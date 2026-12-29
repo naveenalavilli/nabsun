@@ -416,7 +416,8 @@ independent security certification or reliable completion on every website.
 
 ## Develop
 
-Use Node.js 22 (the CI version) and npm. From the repository root:
+Use Node.js 22 (the CI version), npm, CMake, and a C++ compiler. See
+[contributor prerequisites](CONTRIBUTING.md#local-setup). From the repository root:
 
 ```bash
 npm ci
@@ -425,7 +426,8 @@ npm start
 ```
 
 Run `npm run setup` if Electron did not download during installation.
-`fetch:model` downloads and verifies the engine, model weights, and licenses.
+`fetch:model` downloads and verifies the engine, model weights, and licenses. It
+also runs `fetch:voice` to build Whisper and fetch its pinned speech weights.
 On Linux x64, use Ubuntu 24.04 for the bundled engine. Other Linux architectures require a compatible `llama-server` configured in Advanced settings.
 
 ```bash
@@ -441,10 +443,11 @@ After the setup above, build on the target operating system:
 ```bash
 npm run dist:win   # Windows x64 installer and portable executable
 npm run dist:mac   # DMG and ZIP for the current Mac architecture
+npm run dist:linux -- --x64 --publish never  # Ubuntu 24.04 x64 packages
 ```
 
-Output goes to `release/`. Packaging verifies the included engine and licenses,
-and rejects accidentally bundled GGUF weights so installers stay compact. Source
+Output goes to `release/`. Packaging verifies the included engines, speech weights,
+and licenses, and rejects accidentally bundled assistant-model GGUF weights. Source
 verification still tests the pinned model. macOS packaging requires a Mac; public signed distribution also requires
 a Developer ID certificate and notarization.
 
