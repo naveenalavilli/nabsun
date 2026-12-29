@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { app, BaseWindow, clipboard, dialog, ipcMain, Menu, protocol, session, WebContentsView } from 'electron';
+import { app, autoUpdater, BaseWindow, clipboard, dialog, ipcMain, Menu, protocol, session, WebContentsView } from 'electron';
 import { detachedTabDragType } from '../shared/tabDrag';
 import { AppWindow } from '../main/appWindow';
 import { registerInternalProtocol } from '../main/internalPages';
@@ -163,12 +163,13 @@ async function main() {
   fs.writeFileSync(existingLocalModel, 'compatibility fixture');
   const localModelDownload = new LocalModelDownload(tmp, session.fromPartition('persist:nabsun'),
     () => ({ path: existingLocalModel, source: 'custom' }));
+  const passwords = new PasswordStore();
   registerIpc({
     folderAccess,
     voice:fixtureVoice,
     dataWorkspace, win, settings, sessions, history, providers, approvals, questions, agent, mcp,
     localModelDownload,
-    secrets: new SecretStore(), downloads: new DownloadManager(), passwords: new PasswordStore(),
+    secrets: new SecretStore(), downloads: new DownloadManager(), passwords,
     plugins: new PluginManager(path.join(tmp, 'plugins')),
     extensions: new ChromeExtensionManager(() => []),
     accounts: new CliAccountManager(() => '', () => {}),
@@ -214,6 +215,8 @@ async function main() {
     await until(() => startupUI.executeJavaScript('!!document.querySelector(".chat-welcome") && !document.querySelector("#view-chat").classList.contains("assistant-starting")'));
     await until(() => startupUI.executeJavaScript('document.querySelector(".welcome-sun img")?.naturalWidth === 92'));
     console.log('PASS assistant startup retries after a partial chat open without creating a second chat');
+
+
     const sessionCount = () => fs.readdirSync(path.join(tmp, 'sessions')).filter(name => name.endsWith('.json')).length;
     await until(() => win.window.contentView.children.includes(win.assistant.view) && sessionCount() === 1);
     assert.equal(win.state.assistantDetached, false, 'assistant starts attached by default');
@@ -264,6 +267,35 @@ async function main() {
     console.log('PASS Just browse defers AI acknowledgement, hides Assistant, and asks on later Assistant use');
     const browserTab = win.tabs.create('about:blank');
     await until(() => !browserTab.wc.isLoading());
+    const passwordBounds = { ...browserTab.view.getBounds() };
+    const originalSave = passwords.save;
+    let savedPasswords = 0;
+    try {
+      for (const outcome of ['save', 'dismiss', 'error']) {
+        passwords.save = () => {
+          if (outcome === 'error') throw new Error('Fixture secure storage failure');
+          savedPasswords++;
+          return undefined as never;
+        };
+        const login = { origin: 'https://password.test', username: 'fixture', password: 'fixture-only' };
+        win.setPendingLogin(login);
+        win.send(CH.pwPrompt, { origin: login.origin, username: login.username, isUpdate: false });
+        await until(() => win.shell.webContents.executeJavaScript('!document.querySelector("#password-bar").hidden'));
+        assert.equal(browserTab.view.getBounds().y, passwordBounds.y + 46);
+        await win.shell.webContents.executeJavaScript(`document.querySelector('${outcome === 'dismiss' ? '#pw-never' : '#pw-save'}').click()`);
+        await until(() => win.pendingLogin === null);
+        if (outcome === 'error') {
+          await until(() => win.shell.webContents.executeJavaScript('document.querySelector("#pw-message").textContent.includes("Fixture secure storage failure")'));
+          assert.equal(browserTab.view.getBounds().y, passwordBounds.y + 46, 'save errors remain visible until dismissed');
+          await win.shell.webContents.executeJavaScript('document.querySelector("#pw-never").click()');
+        }
+        await until(() => browserTab.view.getBounds().y === passwordBounds.y);
+        assert.deepEqual(browserTab.view.getBounds(), passwordBounds, `${outcome} restores the whole page without a resize`);
+        await until(() => win.shell.webContents.executeJavaScript('document.querySelector("#password-bar").hidden'));
+      }
+      assert.equal(savedPasswords, 1);
+    } finally { passwords.save = originalSave; }
+    console.log('PASS Save, Not now, and error Dismiss restore the page bounds without a grey gap');
     const workspaceServer = http.createServer((req, res) => {
       res.setHeader('Content-Type', 'text/html');
       res.end(req.url === '/first' ? '<title>First hotel</title>' : '<title>Second hotel</title>');
@@ -651,8 +683,12 @@ async function main() {
       assert.match(shapeRequest({ ...fixture, replyLanguage: 'match' }).system, /^Match the language of the user/);
     }
     const languageUI = win.shell.webContents;
+    // Reopening Settings paints asynchronously. The previous hidden controls
+    // still exist until then; editing them races with the new render.
+    await languageUI.executeJavaScript('window.previousSettingsModel = document.querySelector("#settings-model")');
     win.openWorkspace('settings');
-    await until(() => languageUI.executeJavaScript('!!document.querySelector("[aria-controls=settings-language]")'));
+    await until(() => languageUI.executeJavaScript('!!document.querySelector("[aria-controls=settings-language]") && document.querySelector("#settings-model") !== window.previousSettingsModel'));
+    await languageUI.executeJavaScript('delete window.previousSettingsModel');
     await languageUI.executeJavaScript(`(() => {
       document.querySelector('[aria-controls="settings-model"]').click();
       const draft = document.querySelector('#settings-model input[type=password]');
@@ -720,11 +756,11 @@ async function main() {
       assert.equal(saved.interfaceLanguage, 'en');
     }
     console.log('PASS live language preview and independent Assistant reply preference');
-    assert.equal(await languageUI.executeJavaScript(`(() => {
+    assert.deepEqual(await languageUI.executeJavaScript(`(() => {
       document.querySelector('[aria-controls="settings-model"]').click();
       const draft = document.querySelector('#settings-model input[type=password]');
-      return draft.value === 'unsaved localization fixture' && draft.selectionStart === 5;
-    })()`), true, 'switching language preserves an unsaved Settings field and caret');
+      return { value: draft.value, caret: draft.selectionStart };
+    })()`), { value: 'unsaved localization fixture', caret: 5 }, 'switching language preserves an unsaved Settings field and caret');
     console.log('PASS language switches preserve an unsaved Settings field and caret');
     await languageUI.executeJavaScript('document.querySelector("#workspace-close").click()');
     await until(() => browserTab.view.getVisible());
@@ -1653,7 +1689,8 @@ async function main() {
     let lateUpdates = 0;
     const countLateUpdate = () => lateUpdates++;
     win.tabs.on('update', countLateUpdate);
-    win.prepareToQuit();
+    // Native macOS updates close windows before app's before-quit event.
+    autoUpdater.emit('before-quit-for-update');
     win.assistant.close();
     await until(() => win.assistant.isDestroyed());
     const shellContents = win.shell.webContents;
@@ -1661,6 +1698,7 @@ async function main() {
     win.tabs.emitUpdate();
     win.window.destroy();
     await until(() => shellContents.isDestroyed());
+    assert.equal(autoUpdater.listenerCount('before-quit-for-update'), 0, 'window teardown removes the update listener');
     assert.doesNotThrow(() => {
       win.pushState();
       win.layout();

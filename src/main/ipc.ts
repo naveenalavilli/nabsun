@@ -1189,12 +1189,13 @@ export function registerIpc(deps: IpcDeps): void {
           : `The password could not be saved: ${err instanceof Error ? err.message : String(err)}`;
       win.send(CH.notice, { kind: 'error', message });
     } finally {
-      win.pendingLogin = null;
+      // Keep a save error visible until Dismiss, but release the credential.
+      win.setPendingLogin(null, true);
       win.send(CH.pwPrompt, null);
     }
   });
   ipcMain.on(CH.pwDismiss, () => {
-    win.pendingLogin = null;
+    win.setPendingLogin(null);
     win.send(CH.pwPrompt, null);
   });
 

@@ -10,7 +10,7 @@ import {fileTools} from './ai/tools/files';
 import { installCrashReporting, toggleCrashReporting } from './crashReports';
 import path from 'node:path';
 import fs from 'node:fs';
-import { Menu, app, dialog, ipcMain, powerMonitor, protocol, session, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
+import { Menu, app, autoUpdater, dialog, ipcMain, powerMonitor, protocol, session, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
 import { CH } from '../shared/ipc';
 import type { ProviderId } from '../shared/types';
 import { Agent } from './ai/agent';
@@ -98,6 +98,7 @@ if (process.platform === 'win32') app.setAppUserModelId(windowsAppId());
 let appWindow: AppWindow | null = null;
 let quitting = false;
 app.on('before-quit', () => { quitting = true; });
+autoUpdater.on('before-quit-for-update', () => { quitting = true; });
 const pendingExternalLinks = new Set<string>();
 let openExternalLinks: (() => void) | undefined;
 function receiveExternalLinks(args: string[]) {
