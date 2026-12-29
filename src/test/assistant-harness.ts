@@ -1,3 +1,4 @@
+import {SitePermissions} from '../main/sitePermissions';
 import {LocalFolderStore,FolderAccessController} from '../main/localFiles';
 import {FileStore} from '../main/files';
 import {DatasetStore} from '../main/data/datasets';
@@ -138,7 +139,11 @@ async function main() {
   console.log('PASS scheduled website writes require review even with full-access mode enabled');
   const history = new HistoryStore();
   const sessions = new SessionStore(tmp);
-  const win = new AppWindow(settings, history);
+  const sitePermissions=new SitePermissions(undefined,{mediaAccess:async()=>true});
+  const win = new AppWindow(settings, history,sitePermissions);
+  // UI regressions must keep painting even when another Mac window occludes the fixture.
+  win.shell.webContents.setBackgroundThrottling(false);
+  win.assistant.webContents.setBackgroundThrottling(false);
   const provider = new WaitingProvider();
   const providers = new Map([['anthropic' as const, provider]]);
   const approvals = new ApprovalManager(settings);
@@ -165,7 +170,7 @@ async function main() {
     () => ({ path: existingLocalModel, source: 'custom' }));
   const passwords = new PasswordStore();
   registerIpc({
-    folderAccess,
+    folderAccess,sitePermissions,
     voice:fixtureVoice,
     dataWorkspace, win, settings, sessions, history, providers, approvals, questions, agent, mcp,
     localModelDownload,
@@ -267,6 +272,47 @@ async function main() {
     console.log('PASS Just browse defers AI acknowledgement, hides Assistant, and asks on later Assistant use');
     const browserTab = win.tabs.create('about:blank');
     await until(() => !browserTab.wc.isLoading());
+    const ribbonBounds = {...browserTab.view.getBounds()};
+    const ribbonShell=win.shell.webContents;
+    await ribbonShell.executeJavaScript('window.nabsun.settings.set({browserRibbonVisible:true})');
+    await until(()=>ribbonShell.executeJavaScript('!document.querySelector("#browser-ribbon").hidden'));
+    assert.equal(browserTab.view.getBounds().y,ribbonBounds.y+44);
+    assert.equal(new SettingsStore().get().browserRibbonVisible,true);
+    await ribbonShell.executeJavaScript('window.nabsun.window.ribbonAction("zoom-in")');
+    assert(browserTab.wc.getZoomFactor()>1);
+    await until(()=>ribbonShell.executeJavaScript('document.querySelector("[data-ribbon=zoom-reset]").textContent!=="100%"'));
+    await ribbonShell.executeJavaScript('window.nabsun.window.ribbonAction("zoom-reset")');
+    assert.equal(browserTab.wc.getZoomFactor(),1);
+    const saveDialog=dialog.showSaveDialog,writeClipboard=clipboard.writeText,printPage=browserTab.wc.print;
+    const screenshotPath=path.join(tmp,'ribbon.png');
+    try {
+      await browserTab.wc.executeJavaScript('document.body.innerHTML="<h1>Ribbon screenshot fixture</h1>"');
+      await until(async()=>{try{return !(await browserTab.wc.capturePage()).isEmpty()}catch{return false}});
+      dialog.showSaveDialog=(async()=>({canceled:false,filePath:screenshotPath})) as typeof dialog.showSaveDialog;
+      await ribbonShell.executeJavaScript('window.nabsun.window.ribbonAction("screenshot")');
+      assert.equal(fs.readFileSync(screenshotPath).subarray(1,4).toString(),'PNG');
+      dialog.showSaveDialog=(async()=>({canceled:true,filePath:''})) as typeof dialog.showSaveDialog;
+      assert.equal(await ribbonShell.executeJavaScript('window.nabsun.window.ribbonAction("screenshot").then(r=>r.canceled)'),true);
+      let copied='';clipboard.writeText=async text=>{copied=text};
+      await ribbonShell.executeJavaScript('window.nabsun.window.ribbonAction("copy-link")');assert.equal(copied,'about:blank');
+      browserTab.wc.print=((options:Electron.WebContentsPrintOptions,callback:(success:boolean,reason:string)=>void)=>{assert.equal(options.silent,false);callback(false,'cancelled')}) as typeof printPage;
+      assert.equal(await ribbonShell.executeJavaScript('window.nabsun.window.ribbonAction("print").then(r=>r.canceled)'),true);
+      win.openWorkspace('settings');
+      await assert.rejects(ribbonShell.executeJavaScript('window.nabsun.window.ribbonAction("screenshot")'),/visible browser page/);
+      win.closeWorkspace();
+    } finally {dialog.showSaveDialog=saveDialog;clipboard.writeText=writeClipboard;browserTab.wc.print=printPage;}
+    await until(()=>ribbonShell.executeJavaScript('!document.querySelector("[data-ribbon=find]").disabled'));
+    await ribbonShell.executeJavaScript('document.querySelector("[data-ribbon=find]").click()');
+    await until(()=>browserTab.view.getBounds().y===ribbonBounds.y+84);
+    await ribbonShell.executeJavaScript('document.querySelector("#find-close").click()');
+    assert.equal(await ribbonShell.executeJavaScript('document.querySelector("#browser-ribbon").getBoundingClientRect().height'),44);
+    await ribbonShell.executeJavaScript('document.querySelector("#ribbon-hide").click()');
+    await until(()=>browserTab.view.getBounds().y===ribbonBounds.y);
+    assert.equal(new SettingsStore().get().browserRibbonVisible,false);
+    await new Promise(resolve=>setTimeout(resolve,150));
+    assert.equal(browserTab.view.getBounds().y,ribbonBounds.y,'stale state updates must not reopen Find or reserve a gap');
+    assert.equal(win.state.findOpen,false);
+    console.log('PASS ribbon persistence, native layout, zoom, PNG capture/cancel, clipboard, print dialog and workspace protection');
     const passwordBounds = { ...browserTab.view.getBounds() };
     const originalSave = passwords.save;
     let savedPasswords = 0;
@@ -529,6 +575,23 @@ async function main() {
         assert.ok(resume);
         resume.click();
         assert.ok(!settings.get().trackingProtectionExceptions.includes(origin));
+        const cameraMenu=siteMenus[0].items.find(item=>item.label.startsWith('Camera:'));
+        assert(cameraMenu?.submenu);
+        cameraMenu.submenu.items.find(item=>item.label==='Allow on this site')!.click();
+        assert.equal(sitePermissions.decision(origin,'camera'),'allow');
+        await until(()=>!site.wc.isLoading());
+        const messageBox=dialog.showMessageBox;
+        try {
+          dialog.showMessageBox=(async()=>({response:0,checkboxChecked:false})) as typeof dialog.showMessageBox;
+          await win.shell.webContents.executeJavaScript(`window.nabsun.sitePermissions.set(${JSON.stringify(origin)},'microphone','allow')`);
+          assert.equal(sitePermissions.decision(origin,'microphone'),'ask','native cancellation must not grant access');
+          dialog.showMessageBox=(async()=>({response:1,checkboxChecked:false})) as typeof dialog.showMessageBox;
+          await win.shell.webContents.executeJavaScript(`window.nabsun.sitePermissions.set(${JSON.stringify(origin)},'microphone','allow')`);
+          assert.equal(sitePermissions.decision(origin,'microphone'),'allow');
+          await win.shell.webContents.executeJavaScript(`window.nabsun.sitePermissions.revoke(${JSON.stringify(origin)})`);
+          assert.equal(sitePermissions.decision(origin,'camera'),'ask');
+        }finally{dialog.showMessageBox=messageBox;}
+        console.log('PASS native site permission menus, Settings confirmation/cancellation, and revocation');
         console.log('PASS address-bar site controls show the current site and can restore tracking protection');
       } finally {
         Menu.prototype.popup = originalPopup;

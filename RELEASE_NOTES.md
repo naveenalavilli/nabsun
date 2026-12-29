@@ -11,6 +11,9 @@ are marked accordingly, and their behavior may differ from the current product.
 
 ## 2.1.0 - Upcoming
 
+- Add an optional browser tools ribbon (Settings → Appearance): save a visible-page PNG screenshot, zoom in/out/reset, find text, copy the page link, and print.
+- Add editable Camera, Microphone, and Pop-ups permissions in Site controls and Settings → Browsing, including system camera/microphone access status and privacy-settings shortcuts. Temporary device grants last until navigation; private-window choices stay in memory.
+- Block automatic pop-ups by default, show a blocked count beside the address bar, and support per-site Allow/Block exceptions plus a browser-wide toggle. Allowed pop-ups preserve sign-in opener and POST behavior.
 - Connect the built-in Calendar to the assistant: list, create, edit, and remove appointments and reminders through the normal tool approval flow, including with local models.
 - Show due calendar items at the top right of the browser, with Snooze for 10 minutes and Dismiss. Responses persist across restarts; missed reminders appear when Nabsun opens again.
 - Preserve existing Calendar entries by migrating them from page storage into the shared local store. The Calendar tab can stay closed while reminders run.

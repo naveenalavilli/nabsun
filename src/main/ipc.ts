@@ -1,3 +1,7 @@
+import { sitePermissionMenu } from './sitePermissionMenu';
+import { mediaStatus, openMediaSettings } from './mediaAccess';
+import { permissionOrigin, siteCapabilityLabels, type SiteCapability } from './sitePermissions';
+import { browserRibbonActions } from './browserRibbon';
 import type {DataWorkspace} from './data/workspace';
 import type {SitePermissions} from './sitePermissions';
 import {VoiceManager} from './voice';
@@ -132,6 +136,8 @@ export function registerIpc(deps: IpcDeps): void {
     },
   ]);
 
+  const ribbonAction = browserRibbonActions(win);
+  ipcMain.handle(CH.ribbonAction, (_event, action) => ribbonAction(action));
   const updates = new UpdateChecker(app.getVersion());
   const automaticUpdates = new AutomaticUpdates(status => win.send(CH.automaticUpdateChanged, status));
   const voice=deps.voice??new VoiceManager();
@@ -248,7 +254,6 @@ export function registerIpc(deps: IpcDeps): void {
     const paused = privacyPaused(origin, config);
     const enabled = config.blockAds || config.blockFingerprinting || config.hideCookieNotices;
     const permissions = deps.sitePermissions?.list().filter(decision => decision.origin === origin) ?? [];
-    const labels = { camera: 'Camera', microphone: 'Microphone', location: 'Location', notifications: 'Notifications', 'clipboard-read': 'Clipboard' };
     const stillOnSite = () => win.tabs.active === tab && webOrigin(tab.url) === origin;
     const [width, height] = win.window.getContentSize();
     Menu.buildFromTemplate([
@@ -268,13 +273,11 @@ export function registerIpc(deps: IpcDeps): void {
         }
       } },
       { type: 'separator' },
-      { label: 'Remembered permissions', enabled: false },
-      ...(permissions.length ? permissions.map(decision => ({
-        label: `${labels[decision.capability]}: ${decision.allowed ? 'Allowed' : 'Blocked'}`,
-        enabled: false,
-      })) : [{ label: 'No remembered permissions', enabled: false }]),
+      { label: tab.blockedPopups ? `${tab.blockedPopups} pop-up(s) blocked on this page` : 'Website permissions', enabled: false },
+      { label: 'Permission changes reload matching tabs', enabled: false },
+      ...(deps.sitePermissions ? sitePermissionMenu(deps.sitePermissions, origin, stillOnSite, () => { for (const affected of win.tabs.all) if (permissionOrigin(affected.liveWc?.getURL() ?? '') === origin) affected.reload(false); }) : []),
       { label: 'Reset site permissions', enabled: permissions.length > 0, click: () => {
-        if (stillOnSite()) deps.sitePermissions?.revoke(origin);
+        if (stillOnSite()) { deps.sitePermissions?.revoke(origin); for (const affected of win.tabs.all) if (permissionOrigin(affected.liveWc?.getURL() ?? '') === origin) affected.reload(false); }
       } },
     ]).popup({ window: win.window, x: Math.min(width - 1, Math.max(0, Math.round(x))), y: Math.min(height - 1, Math.max(0, Math.round(y))) });
   });
@@ -533,9 +536,22 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.handle(CH.dataPaste,(_event,scope:string,text:string,name:string)=>{data().check(scope);if(typeof text!=='string'||typeof name!=='string')throw Error('Invalid pasted table.');return data().datasets.paste(scope,text,name)});
   ipcMain.handle(CH.workflowList,()=>deps.dataWorkspace?.workflows.list()??[]);
   ipcMain.handle(CH.sitePermissionsList,()=>deps.sitePermissions?.list()??[]);
+  ipcMain.handle(CH.mediaStatus, () => ({ camera: mediaStatus('camera'), microphone: mediaStatus('microphone'), canOpenSettings: process.platform === 'darwin' || process.platform === 'win32' }));
+  ipcMain.handle(CH.mediaSettings, (_event, device) => openMediaSettings(device));
+  ipcMain.handle(CH.sitePermissionsSet, async (_event, url: string, capability: SiteCapability, value: 'ask' | 'allow' | 'block') => {
+    const origin = permissionOrigin(url);
+    if (!origin || !Object.hasOwn(siteCapabilityLabels, capability) || !['ask', 'allow', 'block'].includes(value) || !deps.sitePermissions) throw Error('Choose a valid website and permission.');
+    const answer = await dialog.showMessageBox(win.window, { type: 'question', title: 'Change website permission',
+      message: `${siteCapabilityLabels[capability]} for ${origin}: ${value === 'ask' ? 'Use default / ask' : value === 'allow' ? 'Allow' : 'Block'}?`,
+      detail: 'Open tabs on this site will reload to apply the change. This may end an active call.',
+      buttons: ['Cancel', 'Apply and reload'], defaultId: 0, cancelId: 0, noLink: true });
+    if (answer.response !== 1) return;
+    deps.sitePermissions.set(origin, capability, value);
+    for (const tab of win.tabs.all) if (permissionOrigin(tab.liveWc?.getURL() ?? '') === origin) tab.reload(false);
+  });
   ipcMain.handle(CH.activityList,(_event,day?:string)=>{const store=agent.activityStore();store.verify();const days=store.days();return {days,records:days.length?store.records(day??days.at(-1)!):[]}});
   ipcMain.handle(CH.activityExport,async(_event,day:string)=>{const store=agent.activityStore();if(!store.days().includes(day))throw Error('Activity day not found.');const selected=await dialog.showSaveDialog({title:'Export activity journal',defaultPath:'nabsun-activity-'+day+'.jsonl',filters:[{name:'Activity journal',extensions:['jsonl']}]});if(!selected.canceled&&selected.filePath)store.exportDay(day,selected.filePath)});
-  ipcMain.handle(CH.sitePermissionsRevoke,(_event,origin?:string)=>{if(origin!==undefined&&typeof origin!=='string')throw Error('Invalid origin.');deps.sitePermissions?.revoke(origin)});
+  ipcMain.handle(CH.sitePermissionsRevoke,(_event,origin?:string)=>{if(origin!==undefined&&typeof origin!=='string')throw Error('Invalid origin.');deps.sitePermissions?.revoke(origin);for(const tab of win.tabs.all)if(!origin||permissionOrigin(tab.liveWc?.getURL()??'')===origin)tab.reload(false)});
   ipcMain.handle(CH.workflowTrace,(_event,scope:string)=>{data().check(scope);return agent.recordedTask(scope)});
   ipcMain.handle(CH.workflowSave,(_event,scope:string,name:string,successText:string,datasetId?:string,variables?:Record<string,string>)=>data().saveTrace(scope,name,successText,datasetId,variables));
   ipcMain.handle(CH.workflowUpdate,(_event,workflow:Workflow)=>data().workflows.save(workflow));
@@ -729,6 +745,8 @@ export function registerIpc(deps: IpcDeps): void {
     if (patch.startupBehavior !== undefined && patch.startupBehavior !== 'restore' && patch.startupBehavior !== 'new-tab') {
       throw Error('Invalid startup behavior.');
     }
+    if (patch.blockPopups !== undefined && typeof patch.blockPopups !== 'boolean') throw Error('Invalid popup setting.');
+    if (patch.browserRibbonVisible !== undefined && typeof patch.browserRibbonVisible !== 'boolean') throw Error('Invalid ribbon setting.');
     if (patch.defaultPageZoom !== undefined && !isPageZoom(patch.defaultPageZoom)) throw Error('Choose an available zoom level.');
     if (patch.askDownloadLocation !== undefined && typeof patch.askDownloadLocation !== 'boolean') {
       throw Error('Invalid download preference.');

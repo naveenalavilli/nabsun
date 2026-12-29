@@ -287,7 +287,7 @@ async function boot() {
     ['copilot-cli', copilot],
   ]);
 
-  const win = new AppWindow(settings, history);
+  const win = new AppWindow(settings, history, sitePermissions);
   appWindow = win;
   // Keep the runtime and its IPC handlers alive when the Mac window closes.
   // Dock activation restores the same window instead of booting a second runtime.

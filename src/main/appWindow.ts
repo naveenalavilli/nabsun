@@ -1,3 +1,4 @@
+import type { SitePermissions } from './sitePermissions';
 import path from 'node:path';
 import { CALENDAR, type CalendarSnapshot } from '../shared/calendar';
 import { app, autoUpdater, BaseWindow, WebContentsView, screen, type Menu } from 'electron';
@@ -78,6 +79,7 @@ export class AppWindow {
   private sidebarWidth: number;
   private findOpen = false;
   private bookmarksBarVisible = true;
+  private ribbonVisible = false;
   /**
    * A credential captured from a sign-in form, held in memory only until the
    * user answers the save prompt. Never written to disk before they agree.
@@ -89,12 +91,14 @@ export class AppWindow {
   constructor(
     private readonly settings: SettingsStore,
     private readonly history: HistoryStore,
+    sitePermissions?: SitePermissions,
   ) {
     const config = settings.get();
     this.sidebarOpen = config.sidebarOpen;
     this.assistantDetached = config.assistantDetached;
     this.sidebarWidth = config.sidebarWidth;
     this.bookmarksBarVisible = config.bookmarksBarVisible;
+    this.ribbonVisible = config.browserRibbonVisible;
 
     const display = screen.getPrimaryDisplay().workAreaSize;
     this.window = new BaseWindow({
@@ -209,6 +213,7 @@ export class AppWindow {
       partition: 'persist:nabsun',
       history: this.history,
       privacySettings: () => settings.get(),
+      sitePermissions,
       getRegularMenu: () => this.browserMenu,
       homepage: config.homepage,
       defaultPageZoom: config.defaultPageZoom,
@@ -254,6 +259,7 @@ export class AppWindow {
   private chromeHeight(): number {
     return (
       TOP_CHROME_H +
+      (this.ribbonVisible ? 44 : 0) +
       (this.bookmarksBarVisible ? BOOKMARK_BAR_H : 0) +
       (this.findOpen ? FIND_BAR_H : 0) +
       ((this.pendingLogin || this.noticeVisible) ? INFO_BAR_H : 0)
@@ -398,6 +404,9 @@ export class AppWindow {
       };
     }
     return this.lastWindowState = {
+      ribbonVisible: this.ribbonVisible,
+      pageZoom: Math.round((this.tabs.active?.liveWc?.getZoomFactor() ?? 1) * 100),
+      pageActionsAvailable: !!this.tabs.active?.liveWc && !this.workspaceOpen && this.tabs.active.view.getVisible(),
       maximized: this.window.isMaximized(),
       tabs: this.tabs.states,
       activeTabId: this.tabs.activeTabId,
@@ -722,6 +731,10 @@ export class AppWindow {
     if (this.disposed || this.window.isDestroyed()) return;
     this.reminders.webContents.send('calendar:appearance', next.theme);
     this.tabs.setDefaultPageZoom(next.defaultPageZoom);
+    if (this.ribbonVisible !== next.browserRibbonVisible) {
+      this.ribbonVisible = next.browserRibbonVisible;
+      this.layout();
+    }
     if (next.assistantDetached !== this.assistantDetached) this.setAssistantDetached(next.assistantDetached, false);
     if (!this.assistant.isDestroyed()) {
       const zoom = Number.isFinite(next.assistantZoom) ? Math.max(0.75, Math.min(2, next.assistantZoom)) : 1;

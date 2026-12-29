@@ -1,3 +1,4 @@
+import { permissionOrigin, type SitePermissions } from './sitePermissions';
 import { withResponsivePage } from './pageResponsiveness';
 import type { BrowserPrivacySettings } from './blockedHosts';
 import { protectPage } from './pagePrivacy';
@@ -36,6 +37,7 @@ function loadBridgeSource(): string {
 }
 
 export class Tab {
+  blockedPopups = 0;
   manualZoomLevel?: number;
   readonly id = randomUUID();
   readonly view: WebContentsView;
@@ -123,6 +125,7 @@ export class Tab {
       );
     }
     const state: TabState = {
+      blockedPopups: this.blockedPopups,
       id: this.id,
       // Show the address that was asked for, even though it never committed.
       url: this.failedUrl ?? wc.getURL(),
@@ -194,7 +197,8 @@ export interface TabManagerOptions {
   partition: string;
   history?: HistoryStore;
   privateBrowsing?: boolean;
-  privacySettings?: () => BrowserPrivacySettings & { httpsOnly?: boolean; interfaceLanguage?: InterfaceLanguage };
+  sitePermissions?: SitePermissions;
+  privacySettings?: () => BrowserPrivacySettings & { httpsOnly?: boolean; blockPopups?: boolean; interfaceLanguage?: InterfaceLanguage };
   getRegularMenu?: () => Menu | undefined;
   homepage: string;
   defaultPageZoom?: PageZoom;
@@ -621,6 +625,19 @@ export class TabManager extends EventEmitter {
     applySiteBrowserIdentity(wc);
     if (this.opts.privacySettings) protectPage(wc, this.opts.privacySettings);
     const update = () => this.emitUpdate();
+    let popupGestureAt = 0;
+    let mouseGestureConsumed = false;
+    wc.on('before-mouse-event', (_event, input) => {
+      if (input.type === 'mouseDown') { mouseGestureConsumed = false; popupGestureAt = Date.now(); }
+      else if (input.type === 'mouseUp' && !mouseGestureConsumed) popupGestureAt = Date.now();
+    });
+    wc.on('before-input-event', (_event, input) => {
+      if (input.type === 'keyDown' && !input.isAutoRepeat && ['Enter', ' '].includes(input.key)) popupGestureAt = Date.now();
+    });
+    wc.on('did-start-navigation', details => {
+      if (details.isMainFrame && !details.isSameDocument) { popupGestureAt = 0; tab.blockedPopups = 0; update(); }
+    });
+
     // Isolated mode applies zoom without affecting other tabs on the same site.
     wc.setZoomMode('isolated');
     bindWheelZoom(wc, direction => this.zoom(tab.id, direction),
@@ -759,6 +776,15 @@ export class TabManager extends EventEmitter {
       if (!allowed) {
         if (!this.opts.privateBrowsing) void requestExternalLink(this.opts.window, wc, url);
         return { action: 'deny' };
+      }
+      const origin = permissionOrigin(wc.getURL()) ?? permissionOrigin(wc.mainFrame.origin);
+      if (this.opts.sitePermissions) {
+        const choice = origin ? this.opts.sitePermissions.decision(origin, 'popups') : 'ask';
+        const userGesture = popupGestureAt > 0 && Date.now() - popupGestureAt <= 5000;
+        popupGestureAt = 0; // A gesture authorizes one new window, not a popup flood.
+        mouseGestureConsumed = true;
+        const blocked = choice === 'block' || (choice !== 'allow' && this.opts.privacySettings?.().blockPopups !== false && !userGesture);
+        if (blocked) { tab.blockedPopups = Math.min(99, tab.blockedPopups + 1); update(); return { action: 'deny' }; }
       }
       // Preserve Chromium's opener, window proxy, referrer and POST navigation.
       // OAuth popups need these to report completion to the original app.

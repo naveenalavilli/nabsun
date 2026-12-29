@@ -273,9 +273,9 @@ export class SettingsView {
       ['overview', 'Getting started', 'A good place to begin', 'start welcome setup'],
       ['model', 'Assistant choice', 'Connect your account, use local AI, or bring your company’s AI', 'provider account connection api key local ollama codex claude github copilot token engine private enterprise work'],
       ['language', 'Language', 'Choose the language for Nabsun’s interface.', 'language English español العربية हिन्दी 日本語 한국어 简体中文 Arabic Spanish Hindi Japanese Korean Chinese'],
-      ['appearance', 'Appearance', 'Make Nabsun feel like home', 'theme color light dark style default zoom page size'],
+      ['appearance', 'Appearance', 'Make Nabsun feel like home', 'theme color light dark style default zoom page size ribbon screenshot print toolbar'],
       ['assistant', 'Assistant & permissions', 'Decide how your assistant works', 'approval access folders revoke autopilot privacy memory soul reasoning steps screenshots'],
-      ['browsing', 'Browsing & data', 'Your everyday browser preferences', 'startup restore tabs homepage search downloads passwords clear history cookies cache ads trackers fingerprinting privacy notices import bookmarks Chrome Edge Firefox'],
+      ['browsing', 'Browsing & data', 'Your everyday browser preferences', 'startup restore tabs homepage search downloads passwords clear history cookies cache ads trackers fingerprinting privacy notices camera microphone permissions popups pop-ups import bookmarks Chrome Edge Firefox'],
       ['integrations', 'Advanced connections', 'MCP servers, plugins, and the browser bridge', 'mcp plugins bridge external agents'],
       ['updates', 'App updates', 'Keep your browser current', 'version release download'],
       ['advanced', 'Advanced settings', 'Files and advanced preferences', 'paths profile config reset'],
@@ -1117,7 +1117,20 @@ export class SettingsView {
       }
     };
     void refresh().catch(()=>body.append(el('p',{className:'hint',textContent:'Could not read site permissions.'})));
-    return field('Website permissions',body,'Only you can answer permission prompts. The assistant cannot approve them.');
+    const editor=el('div');
+    const website=el('input',{type:'url',placeholder:'https://example.com',id:'permission-website'});
+    const capability=el('select',{id:'permission-capability'});
+    for(const [value,label] of [['camera','Camera'],['microphone','Microphone'],['popups','Pop-ups'],['location','Location'],['notifications','Notifications'],['clipboard-read','Clipboard']]) capability.append(el('option',{value,textContent:label}));
+    const choice=el('select',{id:'permission-choice'});
+    for(const [value,label] of [['ask','Use default / ask'],['allow','Allow'],['block','Block']]) choice.append(el('option',{value,textContent:label}));
+    const apply=el('button',{className:'ghost',textContent:'Apply permission'}),status=el('p',{className:'hint',role:'status'});
+    apply.addEventListener('click',async()=>{apply.disabled=true;try{await window.nabsun.sitePermissions.set(website.value,capability.value,choice.value as 'ask'|'allow'|'block');await refresh();status.textContent='Permission choices refreshed.';}catch{status.textContent='Could not change permission. Enter a full http:// or https:// website address.';}finally{apply.disabled=false;}});
+    editor.append(field('Website address',website),field('Permission',capability),field('Choice',choice),apply,status,body);
+    void Promise.resolve().then(()=>window.nabsun.sitePermissions.mediaStatus()).then(state=>{
+      editor.append(el('p',{className:'hint',textContent:`System access — Camera: ${state.camera}; Microphone: ${state.microphone}`}));
+      if(state.canOpenSettings)for(const device of ['camera','microphone'] as const){const button=el('button',{className:'ghost',textContent:`Open system ${device} settings`});button.addEventListener('click',()=>{void window.nabsun.sitePermissions.openMediaSettings(device).catch(()=>{status.textContent='Could not open system settings.';});});editor.append(button);}
+    }).catch(()=>{});
+    return field('Website permissions',editor,'Permission changes reload matching tabs and may end active calls. Only you can answer native permission prompts.');
   }
 
   private networkField(s:Settings){
@@ -1159,7 +1172,10 @@ export class SettingsView {
       field('Default page zoom', size, 'Applies to web pages that use the default zoom. Reset a page’s zoom to use this size.'),
       status,
     ]);
-    root.append(appearanceSelector(s, next => { this.settings = next; this.onChanged(next); }), pages);
+    root.append(appearanceSelector(s, next => { this.settings = next; this.onChanged(next); }),
+      checkbox('Show browser tools ribbon', s.browserRibbonVisible,
+        'Screenshot, page zoom, Find, Copy link, and Print below the address bar.',
+        value => void this.patch({ browserRibbonVisible: value })), pages);
     return root;
   }
 
@@ -1234,6 +1250,10 @@ export class SettingsView {
   private browsingSection(s: Settings): HTMLElement {
     const set = el('fieldset');
     set.append(el('legend', { textContent: 'Browsing' }));
+    const popups=el('input',{type:'checkbox',id:'block-popups',checked:s.blockPopups!==false});
+    popups.addEventListener('change',()=>void this.patch({blockPopups:popups.checked}));
+    set.append(field('Pop-up blocker',el('label',{className:'check'},[popups,el('span',{textContent:'Block automatic pop-ups'})]),'Links you click can open new tabs. Use Site controls beside the address bar to allow or block pop-ups for a specific website.'));
+
 
     const startup = el('select', { id: 'browser-startup-behavior' });
     for (const [value, label] of [['restore', 'Restore previous tabs'], ['new-tab', 'Open a new tab']] as const) {

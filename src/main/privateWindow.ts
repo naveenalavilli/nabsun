@@ -1,3 +1,5 @@
+import { SitePermissions } from './sitePermissions';
+import { sitePermissionMenu } from './sitePermissionMenu';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -55,7 +57,8 @@ async function createPrivateWindow(getSettings: () => Settings, owner: BaseWindo
     await privateSession.closeAllConnections().catch(() => {});
     return;
   }
-  applyPermissionPolicy(privateSession, undefined, false);
+  const sitePermissions = new SitePermissions(undefined, { persistent: false });
+  applyPermissionPolicy(privateSession, sitePermissions, false);
   const siteOverrides = new Map<string, boolean>();
   const getPrivacy = (): Settings => {
     const settings = getSettings();
@@ -92,7 +95,7 @@ async function createPrivateWindow(getSettings: () => Settings, owner: BaseWindo
   lockUiNavigation(contents);
   window.contentView.addChildView(shell);
   const tabs = new TabManager({
-    window, partition, privateBrowsing: true, privacySettings: getPrivacy, homepage: 'about:blank', onFindResult: () => {},
+    window, partition, sitePermissions, privateBrowsing: true, privacySettings: getPrivacy, homepage: 'about:blank', onFindResult: () => {},
     defaultPageZoom: getSettings().defaultPageZoom,
     preloadPath: path.join(__dirname, '..', 'preload', 'httpsError.js'),
   });
@@ -153,6 +156,9 @@ async function createPrivateWindow(getSettings: () => Settings, owner: BaseWindo
     popup([
       { label: origin, enabled: false },
       { label: origin.startsWith('https:') ? 'Connection uses HTTPS' : 'Connection is not encrypted', enabled: false },
+      { label: active.blockedPopups ? `${active.blockedPopups} pop-up(s) blocked on this page` : 'Permissions apply only to this private window', enabled: false },
+      { label: 'Permission changes reload matching private tabs', enabled: false },
+      ...sitePermissionMenu(sitePermissions, origin, () => tabs.active === active && webOrigin(active.liveWc?.getURL() ?? '') === origin, () => { for (const tab of tabs.all) if (webOrigin(tab.liveWc?.getURL() ?? '') === origin) tab.reload(); }),
       { type: 'separator' },
       { label: paused ? 'Resume tracking protection' : 'Pause tracking protection', click: () => {
         siteOverrides.set(origin, !paused);

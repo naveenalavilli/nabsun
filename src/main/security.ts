@@ -102,10 +102,10 @@ export function applyPermissionPolicy(ses: Session,sites?:SitePermissions, repor
     try{if(!_wc||new URL(_wc.getURL()).origin!==origin)return false}catch{return false}
     if(permission==='media'){
       const media=(details as {mediaType?:string}).mediaType;
-      return media==='video'?sites.allowed(origin,'camera'):media==='audio'?sites.allowed(origin,'microphone'):false;
+      return media==='video'?sites.allowed(origin,'camera',_wc):media==='audio'?sites.allowed(origin,'microphone',_wc):false;
     }
     const capability=permission==='geolocation'?'location':permission==='notifications'?'notifications':permission==='clipboard-read'?'clipboard-read':null;
-    return capability?sites.allowed(origin,capability):false;
+    return capability?sites.allowed(origin,capability,_wc):false;
   });
 
   // Device pickers (WebUSB, WebHID, Web Serial, Bluetooth) never resolve to a

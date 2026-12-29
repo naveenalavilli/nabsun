@@ -495,3 +495,24 @@ and macOS notarization before publishing a production build. [Security](SECURITY
 [Architecture](ARCHITECTURE.md) · [MIT license](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.md)
 
 Nabsun is patent pending. Created by [Naveen Alavilli](https://github.com/naveenalavilli).
+
+### Browser tools and website permissions (2.1.0)
+
+Enable **Settings → Appearance → Show browser tools ribbon** for Screenshot,
+Zoom out/in/reset, Find, Copy link, and Print. Screenshot saves the visible
+webpage as a PNG through a save dialog. Zoom changes text and images together;
+reset returns to your default page zoom. Hide the ribbon with its × button.
+
+Use **Site controls** beside the address bar to choose Ask, Allow, or Block for
+camera and microphone, or to change a site's pop-up policy. Permission changes
+reload matching tabs and can end active calls. Settings → Browsing also lets you
+manage a website by its full address and open system camera/microphone privacy
+settings. System permission is required in addition to website permission.
+Temporary grants expire on navigation; private-window choices are discarded
+when that window closes.
+
+Automatic pop-ups are blocked by default. A count on Site controls indicates
+blocked windows. Allow pop-ups for a trusted site and retry its action, or change
+the browser-wide blocker in Settings → Browsing. Explicit site Block choices
+still apply when the browser-wide blocker is off. Allowed sign-in windows keep
+their opener and form submission behavior.

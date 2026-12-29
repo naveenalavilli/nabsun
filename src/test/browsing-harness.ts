@@ -579,6 +579,9 @@ app.whenReady().then(async () => {
       await until(() => privateTab.wc.getURL() === privateUrl && !privateTab.wc.isLoading());
       await privateSession.cookies.set({ url: origin, name: 'private', value: 'yes' });
       await privateTab.wc.executeJavaScript("window.open('/page2', '_blank'); true");
+      check('private automatic popups are blocked by default',privateTabs.all.length===1 && privateTab.blockedPopups===1);
+      privateTab.wc.emit('before-input-event',{}, {type:'keyDown',key:'Enter'});
+      await privateTab.wc.executeJavaScript("window.open('/page2', '_blank'); true");
       check('popups stay in private tabs and share only the private session',
         await until(() => privateTabs.all.length === 2 && privateTabs.active?.url.endsWith('/page2') === true) &&
         privateTabs.active?.wc.session === privateSession &&
@@ -630,6 +633,7 @@ app.whenReady().then(async () => {
       await draftChrome.executeJavaScript(`document.querySelector('#address').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
       check('Escape restores the latest committed address',
         await draftChrome.executeJavaScript(`document.querySelector('#address').value === ${JSON.stringify(origin + '/page2')}`));
+      draftTab.wc.emit('before-input-event',{}, {type:'keyDown',key:'Enter'});
       await draftTab.wc.executeJavaScript(`(() => {
         const blob = new Blob(['<title>Private blob</title>'], { type: 'text/html' });
         window.open(URL.createObjectURL(blob), '_blank');
