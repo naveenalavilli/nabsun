@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { app, BaseWindow, WebContentsView, screen, type Menu } from 'electron';
+import { app, autoUpdater, BaseWindow, WebContentsView, screen, type Menu } from 'electron';
 import type { Settings, WindowState } from '../shared/types';
 import { CH } from '../shared/ipc';
 import type { HistoryStore } from './history';
@@ -55,6 +55,7 @@ export class AppWindow {
   private shellReady = false;
   private disposed = false;
   private quitting = false;
+  private noticeVisible = false;
   private lastWindowState: WindowState | null = null;
   private lastContentRect = { x: 0, y: 0, width: 0, height: 0 };
   private readonly onTabsUpdated = () => {
@@ -204,7 +205,12 @@ export class AppWindow {
     this.window.on('resize', () => this.layout());
     this.window.on('maximize', () => this.layout());
     this.window.on('unmaximize', () => this.layout());
+    // Native update installation closes windows before app's before-quit.
+    // Allow the assistant to close instead of vetoing the restart by hiding.
+    const prepareForUpdate = () => this.prepareToQuit();
+    autoUpdater.on('before-quit-for-update', prepareForUpdate);
     this.window.on('closed', () => {
+      autoUpdater.removeListener('before-quit-for-update', prepareForUpdate);
       this.disposed = true;
       this.overlayRequest++;
       this.tabs.off('update', this.onTabsUpdated);
@@ -236,7 +242,7 @@ export class AppWindow {
       TOP_CHROME_H +
       (this.bookmarksBarVisible ? BOOKMARK_BAR_H : 0) +
       (this.findOpen ? FIND_BAR_H : 0) +
-      (this.pendingLogin ? INFO_BAR_H : 0)
+      ((this.pendingLogin || this.noticeVisible) ? INFO_BAR_H : 0)
     );
   }
 
@@ -359,6 +365,10 @@ export class AppWindow {
 
   send(channel: string, payload?: unknown) {
     if (this.disposed || this.window.isDestroyed()) return;
+    if (channel === CH.notice) {
+      this.noticeVisible = true;
+      this.layout();
+    }
     if (channel === CH.overlayCommand) {
       const command = (payload as { command?: string })?.command;
       if (command === 'open-settings' || command === 'open-clear-data') {
@@ -489,11 +499,12 @@ export class AppWindow {
   }
 
   /** Shows or hides the "save password?" bar, which shrinks the page area. */
-  setPendingLogin(login: { origin: string; username: string; password: string } | null) {
+  setPendingLogin(login: { origin: string; username: string; password: string } | null, keepNotice = false) {
     if (this.disposed || this.window.isDestroyed()) return;
-    const had = Boolean(this.pendingLogin);
+    const had = Boolean(this.pendingLogin || this.noticeVisible);
     this.pendingLogin = login;
-    if (had !== Boolean(login)) this.layout();
+    if (!keepNotice) this.noticeVisible = false;
+    if (had !== Boolean(login || this.noticeVisible)) this.layout();
   }
 
   setFindOpen(open: boolean) {
