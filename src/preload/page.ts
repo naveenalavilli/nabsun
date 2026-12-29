@@ -14,3 +14,18 @@ if (process.isMainFrame && location.protocol === 'nabsun:' && location.hostname 
 }
 
 enableWheelZoom();
+
+if (process.isMainFrame && location.protocol === 'nabsun:' && location.hostname === 'desk' && location.pathname === '/') {
+  contextBridge.exposeInMainWorld('nabsunCalendar', {
+    list: () => ipcRenderer.invoke('calendar:list'),
+    save: (input: unknown) => ipcRenderer.invoke('calendar:save', input),
+    remove: (id: string) => ipcRenderer.invoke('calendar:remove', id),
+    snooze: (id: string) => ipcRenderer.invoke('calendar:snooze', id),
+    dismiss: (id: string) => ipcRenderer.invoke('calendar:dismiss', id),
+    onChanged: (callback: (snapshot: unknown) => void) => {
+      const listener = (_event: unknown, snapshot: unknown) => callback(snapshot);
+      ipcRenderer.on('calendar:changed', listener);
+      return () => ipcRenderer.removeListener('calendar:changed', listener);
+    },
+  });
+}

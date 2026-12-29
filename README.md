@@ -279,7 +279,16 @@ preview can read the loaded page and report its findings without editing it.
 New Tab has shortcuts to a to-do list with optional deadlines, a scratchpad, a
 calendar for local entries and to-do deadlines, a Pomodoro timer, and two offline
 games. The to-do list, notes, and calendar entries are stored in your browser
-profile. Use **Ctrl/Cmd + Plus**, **Minus**, or **0** to zoom a webpage or reset
+profile. The assistant can list, add, edit, and remove built-in Calendar entries;
+calendar changes follow your action approval settings. Ask, for example, “Remind
+me to register on January 11 at 9 a.m.” Due entries appear at the browser’s top
+right with **Snooze 10 min** and **Dismiss**, even with the Calendar tab closed.
+Responses persist across restarts. Times use the browser’s local time zone;
+date-only entries alert at 9 a.m. Nabsun must be open for an alert to appear;
+missed reminders appear on the next launch. Existing entries migrate automatically.
+This is the local Nabsun calendar, without external calendar account syncing.
+
+Use **Ctrl/Cmd + Plus**, **Minus**, or **0** to zoom a webpage or reset
 its zoom. On Windows, you can also use **Ctrl + scroll**. Pinch with two
 fingers on a supported trackpad or touchscreen to magnify a webpage.
 

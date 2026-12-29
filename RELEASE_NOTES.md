@@ -9,6 +9,14 @@ history. **Published** dates use America/Chicago. A tag, a draft release or a
 package-version change is not treated as proof of publication. Earlier versions
 are marked accordingly, and their behavior may differ from the current product.
 
+## 2.1.0 - Upcoming
+
+- Connect the built-in Calendar to the assistant: list, create, edit, and remove appointments and reminders through the normal tool approval flow, including with local models.
+- Show due calendar items at the top right of the browser, with Snooze for 10 minutes and Dismiss. Responses persist across restarts; missed reminders appear when Nabsun opens again.
+- Preserve existing Calendar entries by migrating them from page storage into the shared local store. The Calendar tab can stay closed while reminders run.
+
+Dates and times use the browser's local time zone. Date-only entries alert at 9 a.m. Notifications run while Nabsun is open; this does not connect an external Google, Outlook, or Apple calendar.
+
 ## 2.0.0 - Stable release
 
 Published December 26, 2026. [GitHub release](https://github.com/naveenalavilli/nabsun/releases/tag/v2.0.0)

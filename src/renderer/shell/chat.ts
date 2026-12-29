@@ -703,7 +703,7 @@ export class ChatView {
 
     const tool = document.createElement('div');
     tool.className = 'muted';
-    tool.textContent = req.source==='local-files'?'Local files in this chat':req.toolName+(req.source&&req.source!=='browser'?' ('+req.source+')':'');
+    tool.textContent = req.source === 'calendar' ? 'Nabsun Calendar' : req.source==='local-files'?'Local files in this chat':req.toolName+(req.source&&req.source!=='browser'?' ('+req.source+')':'');
 
     const detail = document.createElement('pre');
     detail.textContent = req.detail;
@@ -886,6 +886,8 @@ export class ChatView {
       ['local_excel_create', 'Created an Excel workbook'],
       ['local_word_edit', 'Edited a Word document'],
       ['local_excel_edit', 'Edited an Excel workbook'],
+      ['calendar_save', 'Saved a calendar entry'],
+      ['calendar_remove', 'Removed a calendar entry'],
       ['memory_write', 'Saved a note'],
       ['memory_delete', 'Deleted a saved note'],
     ]);
@@ -1118,6 +1120,9 @@ export function humanizeTool(name: string): string {
     read_text: 'Reading the page',
     snapshot: 'Looking at the page',
     navigate: 'Opening a page',
+    calendar_list: 'Reading your calendar',
+    calendar_save: 'Saving a calendar entry',
+    calendar_remove: 'Removing a calendar entry',
     tab_open: 'Opening a tab',
     click: 'Clicking',
     type: 'Typing',

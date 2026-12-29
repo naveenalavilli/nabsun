@@ -1,3 +1,6 @@
+import { CalendarStore } from './calendar';
+import { registerCalendarIpc, migrateCalendar } from './calendarIpc';
+import { calendarTools } from './ai/tools/calendar';
 import {DatasetStore} from './data/datasets';
 import { needsSetupPrompt } from '../shared/assistantSettings';
 import { SETUP_LANDING_URL, showSetupLanding } from './setupLanding';
@@ -331,7 +334,9 @@ async function boot() {
       return result.response===1?'read':result.response===2?'read-write':null;
     },
   });
+  const calendar = new CalendarStore();
   const builtins: Tool[] = [
+    ...calendarTools(calendar),
     ...localFileTools(),
     ...fileTools(),
     ...datasetTools(),
@@ -471,6 +476,18 @@ async function boot() {
         preview: win.tabs.previewFor(site.url),
       }))),
     };
+  });
+
+  const closeCalendarIpc = registerCalendarIpc(calendar,
+    () => win.tabs.all.flatMap(tab => tab.liveWc ? [tab.liveWc] : []), win.reminders.webContents, height => win.setReminderHeight(height));
+  calendar.on('changed', snapshot => win.setCalendarReminders(snapshot));
+  calendar.ready = migrateCalendar(calendar, session.fromPartition('persist:nabsun'));
+  void calendar.ready.then(() => { if (!win.window.isDestroyed()) calendar.start(); }).catch(error => console.error('[calendar] Could not load existing calendar', error));
+  const resumeCalendar = () => { void calendar.ready.then(() => calendar.tick()).catch(() => {}); };
+  powerMonitor.on('resume', resumeCalendar);
+  win.window.once('closed', () => {
+    powerMonitor.removeListener('resume', resumeCalendar);
+    calendar.close(); closeCalendarIpc();
   });
 
   /* --------------------------------------------------- password autofill */
@@ -641,6 +658,7 @@ async function boot() {
     settings.flush();
     history.flush();
     passwords.flush();
+    calendar.close();
     bridge.stop();
     void mcp.shutdown();
     plugins.shutdown();

@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+<title>Calendar reminders</title>
+<style>
+:root { color-scheme:light dark; font:14px system-ui,sans-serif; color:light-dark(#20211e,#f4f2eb); background:transparent; }
+:root[data-theme=light] {color-scheme:light} :root[data-theme=dark] {color-scheme:dark}
+* {box-sizing:border-box} body {margin:0;padding:8px} main {background:light-dark(#fffdf7,#252824);border:1px solid light-dark(#9c9e95,#747b70);border-radius:12px;box-shadow:0 3px 8px #0003;padding:14px;max-height:calc(100vh - 16px);overflow:auto}
+h1 {font-size:15px;margin:0 0 10px} article+article {border-top:1px solid light-dark(#c5c8be,#51584c);margin-top:12px;padding-top:12px}
+h2 {font-size:14px;margin:0;overflow-wrap:anywhere} p {font-size:12px;margin:6px 0;color:light-dark(#51564d,#c7cfc0)}
+.actions {display:flex;gap:8px;margin-top:9px} button {font:inherit;cursor:pointer;border:1px solid light-dark(#686f60,#a2af96);border-radius:6px;padding:7px 10px;background:light-dark(#f1f5ea,#303a29);color:inherit}
+button:focus-visible {outline:2px solid light-dark(#296036,#b2e1a4);outline-offset:2px} button:disabled {opacity:.65;cursor:wait}
+#error {color:light-dark(#962b24,#ffb0a8)}
+</style></head><body><main aria-label="Calendar reminders"><h1 id="heading" aria-live="polite">Calendar reminders</h1><div id="items"></div><p id="error" role="alert"></p></main><script type="module" src="main.js"></script></body></html>

@@ -77,6 +77,7 @@ export interface AgentDeps {
  * options chooses badly.
  */
 const CORE_TOOLS = new Set([
+  'calendar_list', 'calendar_save', 'calendar_remove',
   'browser_snapshot',
   'browser_click',
   'browser_type',
@@ -141,8 +142,10 @@ export function shapeRequest(opts: {
   const fileEditing = opts.localFilesEnabled && (!lean || opts.localFilesAvailable)
     ? ' Read a file before changing it; use its current hash and prefer local_edit for a small exact change. Text/CSV/code can be written; Use local_office_read for Word body paragraphs and Excel cells/formulas, local_word_create/edit for .docx, and local_excel_create/edit for .xlsx. These save actual Office documents with backups and revision checks. PDF readers and supported image previews are available; other binary formats are metadata-only. Never overwrite binary documents as text. Use local_append to add text, and local_trash only when the user requests deletion. Trash is recoverable through the OS; no permanent deletion or recursive folder deletion is available. No shell or desktop-app execution is provided by these tools.'
     : '';
+  const calendar = tools.some(tool => tool.name === 'calendar_save')
+    ? '\nCalendar: use calendar_list and calendar_save for appointments and reminders in Nabsun. Ask if the date is unclear and confirm only after the tool succeeds. Reminders appear while Nabsun is open or on next launch.' : '';
   return {
-    system: reply + (lean ? compactSystemPrompt(opts.soul) : systemPrompt(opts.soul)) + localFiles + fileEditing,
+    system: reply + (lean ? compactSystemPrompt(opts.soul) : systemPrompt(opts.soul)) + localFiles + fileEditing + calendar,
     tools,
     lean,
   };
