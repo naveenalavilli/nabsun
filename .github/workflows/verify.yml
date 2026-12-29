@@ -109,9 +109,11 @@ jobs:
         run: |
           if ($IsLinux) {
             xvfb-run -a node scripts/electron-run.mjs scripts/verify-voice-ui.cjs --no-sandbox
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             xvfb-run -a node scripts/electron-run.mjs scripts/verify-voice-capture.cjs --no-sandbox
           } else {
             node scripts/electron-run.mjs scripts/verify-voice-ui.cjs
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             node scripts/electron-run.mjs scripts/verify-voice-capture.cjs
           }
       - run: node dist/test/integration-trust-harness.js
