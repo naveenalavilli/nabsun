@@ -682,8 +682,12 @@ async function main() {
       assert.match(shapeRequest({ ...fixture, replyLanguage: 'match' }).system, /^Match the language of the user/);
     }
     const languageUI = win.shell.webContents;
+    // Reopening Settings paints asynchronously. The previous hidden controls
+    // still exist until then; editing them races with the new render.
+    await languageUI.executeJavaScript('window.previousSettingsModel = document.querySelector("#settings-model")');
     win.openWorkspace('settings');
-    await until(() => languageUI.executeJavaScript('!!document.querySelector("[aria-controls=settings-language]")'));
+    await until(() => languageUI.executeJavaScript('!!document.querySelector("[aria-controls=settings-language]") && document.querySelector("#settings-model") !== window.previousSettingsModel'));
+    await languageUI.executeJavaScript('delete window.previousSettingsModel');
     await languageUI.executeJavaScript(`(() => {
       document.querySelector('[aria-controls="settings-model"]').click();
       const draft = document.querySelector('#settings-model input[type=password]');
@@ -751,11 +755,11 @@ async function main() {
       assert.equal(saved.interfaceLanguage, 'en');
     }
     console.log('PASS live language preview and independent Assistant reply preference');
-    assert.equal(await languageUI.executeJavaScript(`(() => {
+    assert.deepEqual(await languageUI.executeJavaScript(`(() => {
       document.querySelector('[aria-controls="settings-model"]').click();
       const draft = document.querySelector('#settings-model input[type=password]');
-      return draft.value === 'unsaved localization fixture' && draft.selectionStart === 5;
-    })()`), true, 'switching language preserves an unsaved Settings field and caret');
+      return { value: draft.value, caret: draft.selectionStart };
+    })()`), { value: 'unsaved localization fixture', caret: 5 }, 'switching language preserves an unsaved Settings field and caret');
     console.log('PASS language switches preserve an unsaved Settings field and caret');
     await languageUI.executeJavaScript('document.querySelector("#workspace-close").click()');
     await until(() => browserTab.view.getVisible());
