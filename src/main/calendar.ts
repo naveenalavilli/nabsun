@@ -78,7 +78,7 @@ export class CalendarStore extends EventEmitter {
     const due: CalendarEntry[] = [];
     for (const entry of entries) {
       try {
-        const when = calendarDate(entry.date, entry.time);
+        const when = calendarDate(entry.date, entry.time) - (entry.time ? 15 * 60_000 : 0);
         if (!entry.dismissed && (entry.snoozedUntil ?? when) <= this.now()) due.push(entry);
       } catch { entry.timingIssue = 'This local time does not exist in the current time zone. Edit the entry to restore its alert.'; }
     }

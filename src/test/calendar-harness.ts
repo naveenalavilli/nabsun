@@ -42,7 +42,7 @@ class CalendarProvider implements Provider {
 }
 async function main() {
   await app.whenReady();
-  let now = calendarDate('2027-01-11', '08:59');
+  let now = calendarDate('2027-01-11', '08:45') - 1;
   let calendar = new CalendarStore(() => now);
   assert.throws(() => calendar.importLegacy('{invalid'));
   assert.equal(calendar.migrated, false, 'failed migration keeps legacy data eligible for retry');
@@ -56,12 +56,14 @@ async function main() {
   const dateOnly = calendar.save({ title: 'Date only', date: '2027-01-11', time: '', kind: 'reminder' });
   const timed = calendar.save({ title: '<img src=x onerror=alert(1)>', date: '2027-01-11', time: '09:00', kind: 'appointment' });
   assert.equal(calendar.snapshot().due.length, 0);
-  now += 60_000; calendar.tick();
+  now += 1; calendar.tick();
+  assert.deepEqual(calendar.snapshot().due.map(entry => entry.id), [timed.id], 'timed meetings alert exactly 15 minutes early');
+  now = calendarDate('2027-01-11', '09:00'); calendar.tick();
   let repeatedAlerts = 0;
   calendar.on('changed', () => repeatedAlerts++);
   calendar.tick(); calendar.tick();
   assert.equal(repeatedAlerts, 0, 'repeated scheduler ticks do not duplicate visible alerts');
-  assert.equal(calendar.snapshot().due.length, 2, 'date-only and timed reminders become due together');
+  assert.equal(calendar.snapshot().due.length, 2, 'date-only entries still alert at 09:00 alongside undismissed timed entries');
   calendar.snooze(timed.id); calendar.dismiss(dateOnly.id);
   calendar.close(); calendar = new CalendarStore(() => now);
   assert.equal(calendar.snapshot().due.length, 0, 'responses survive restart');
@@ -73,6 +75,13 @@ async function main() {
   now = calendarDate('2027-01-13', '10:00');
   assert.equal(calendar.snapshot().due.length, 1, 'missed reminders appear on next launch');
   calendar.remove(timed.id);
+  const savedNow = now;
+  const midnight = calendar.save({title:'After midnight', date:'2027-01-14',time:'00:05',kind:'appointment'});
+  now = calendarDate('2027-01-13','23:50') - 1;
+  assert(!calendar.snapshot().due.some(entry=>entry.id===midnight.id));
+  now++;
+  assert(calendar.snapshot().due.some(entry=>entry.id===midnight.id), 'advance alerts can fall on the previous day');
+  calendar.remove(midnight.id); now = savedNow;
   calendar.importLegacy(JSON.stringify([timed]));
   assert(!calendar.snapshot().entries.some(entry => entry.id === timed.id), 'migration cannot resurrect deleted entries');
   for (const date of ['2027-02-29', '2027-13-01', '2027-01-32']) assert.throws(() => calendar.save({ ...dateOnly, date }));

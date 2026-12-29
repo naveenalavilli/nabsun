@@ -11,6 +11,8 @@ are marked accordingly, and their behavior may differ from the current product.
 
 ## Unreleased
 
+- Show timed calendar alerts 15 minutes before the event. Date-only alerts stay at 9 a.m.; Snooze still delays by 10 minutes.
+
 - Start English dictation directly from the microphone button, with a live audio-level waveform and a Stop icon to transcribe into the draft. Remove the repeated app confirmation and language selector.
 
 ## 2.1.0-rc.3 - Release candidate (2026-12-29)

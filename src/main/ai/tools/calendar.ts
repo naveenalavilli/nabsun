@@ -30,7 +30,7 @@ export function calendarTools(calendar: CalendarStore): Tool[] {
       return JSON.stringify(response());
     }),
     defineTool({ name: 'calendar_save', source: 'calendar', risk: 'write',
-      description: 'Create or edit an appointment/reminder in Nabsun Calendar. Notifications appear at the top right while Nabsun is open, or on next launch if overdue. Use browser-local dates/times; date-only entries alert at 09:00. Ask if the intended date/time is unclear. Omit id to create; use an existing id to edit. Confirm success only after this tool succeeds.',
+      description: 'Create or edit an appointment/reminder in Nabsun Calendar. Notifications appear at the top right 15 minutes before a scheduled time while Nabsun is open, or on next launch if overdue. Use browser-local dates/times; date-only entries alert at 09:00. Ask if the intended date/time is unclear. Omit id to create; use an existing id to edit. Confirm success only after this tool succeeds.',
       properties: { id: { type: 'string' }, title: { type: 'string', maxLength: 160 }, date: { type: 'string', description: 'YYYY-MM-DD in browser local time' },
         time: { type: 'string', description: 'HH:mm (24-hour) or empty for date-only at 09:00' }, kind: { type: 'string', enum: ['appointment', 'reminder'] } },
       required: ['title', 'date', 'time', 'kind'] },
