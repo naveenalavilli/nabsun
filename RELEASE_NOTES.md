@@ -11,6 +11,8 @@ are marked accordingly, and their behavior may differ from the current product.
 
 ## Unreleased
 
+- Stop requesting alert repairs for dismissed calendar entries. Add a persistent Dismiss recovery notice action that keeps malformed data available for recovery and shows a new notice if more malformed entries appear.
+
 - Show timed calendar alerts 15 minutes before the event. Date-only alerts stay at 9 a.m.; Snooze still delays by 10 minutes.
 
 - Start English dictation directly from the microphone button, with a live audio-level waveform and a Stop icon to transcribe into the draft. Remove the repeated app confirmation and language selector.

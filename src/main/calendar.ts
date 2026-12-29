@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { JsonStore } from './store';
 import type { CalendarEntry, CalendarInput, CalendarSnapshot } from '../shared/calendar';
 
-interface CalendarFile { entries: CalendarEntry[]; migrated: boolean; rejectedEntries?: unknown[] }
+interface CalendarFile { entries: CalendarEntry[]; migrated: boolean; rejectedEntries?: unknown[]; acknowledgedRejectedCount?: number }
 
 /** Dates are browser-local wall time. Date-only plans alert at 09:00. */
 export function calendarDate(date: string, time: string, strictLocal = true): number {
@@ -80,18 +80,27 @@ export class CalendarStore extends EventEmitter {
       try {
         const when = calendarDate(entry.date, entry.time) - (entry.time ? 15 * 60_000 : 0);
         if (!entry.dismissed && (entry.snoozedUntil ?? when) <= this.now()) due.push(entry);
-      } catch { entry.timingIssue = 'This local time does not exist in the current time zone. Edit the entry to restore its alert.'; }
+      } catch {
+        if (!entry.dismissed) entry.timingIssue = 'This local time does not exist in the current time zone. Edit the entry to restore its alert.';
+      }
     }
     const count = rejected.length + (this.store.get().rejectedEntries?.length ?? 0);
     const invalidTimes = entries.filter(entry => entry.timingIssue);
     const warnings = invalidTimes.slice(0, 3).map(entry => `“${entry.title}” (${entry.date} ${entry.time}) needs a valid local time. Edit it in Calendar to restore its alert.`);
     if (invalidTimes.length > 3) warnings.push(`${invalidTimes.length - 3} more entries need valid local times.`);
-    if (count) warnings.push(`${count} malformed calendar entries were preserved for recovery; other entries remain available.`);
+    const recoveryNotice = count > (this.store.get().acknowledgedRejectedCount ?? 0);
+    if (recoveryNotice) warnings.push(`${count} malformed calendar entries were preserved for recovery; other entries remain available.`);
     return {
-      entries, due,
+      entries, due, recoveryNotice,
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       ...(warnings.length ? { warnings } : {}),
     };
+  }
+  dismissRecoveryNotice() {
+    const { entries, rejected } = this.readEntries();
+    const rejectedEntries = [...(this.store.get().rejectedEntries ?? []), ...rejected];
+    this.store.commit({ ...this.store.get(), entries, rejectedEntries, acknowledgedRejectedCount: rejectedEntries.length });
+    this.tick();
   }
   save(input: CalendarInput): CalendarEntry {
     const clean = validate(input);

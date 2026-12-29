@@ -21,6 +21,7 @@ if (process.isMainFrame && location.protocol === 'nabsun:' && location.hostname 
     save: (input: unknown) => ipcRenderer.invoke('calendar:save', input),
     remove: (id: string) => ipcRenderer.invoke('calendar:remove', id),
     snooze: (id: string) => ipcRenderer.invoke('calendar:snooze', id),
+    dismissRecoveryNotice: () => ipcRenderer.invoke('calendar:dismiss-recovery-notice'),
     dismiss: (id: string) => ipcRenderer.invoke('calendar:dismiss', id),
     onChanged: (callback: (snapshot: unknown) => void) => {
       const listener = (_event: unknown, snapshot: unknown) => callback(snapshot);

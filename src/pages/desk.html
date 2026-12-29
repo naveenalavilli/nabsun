@@ -195,6 +195,7 @@
           <button id="calendar-submit" type="submit">Add to day</button>
           <button id="calendar-cancel" type="button" hidden>Cancel</button>
         </form>
+        <button id="calendar-dismiss-recovery" type="button" hidden title="Hide this notice; preserved entries are kept for recovery">Dismiss recovery notice</button>
         <p class="calendar-hint">Connected to the assistant. Alerts appear at the top right 15 minutes before the scheduled time while Nabsun is open, or next time you open it. Date-only entries alert at 9 a.m. local time. Snooze delays an alert by 10 minutes.</p>
       </section>
       <section id="timer" aria-labelledby="title" hidden>
@@ -324,6 +325,7 @@
       const timeInput = document.getElementById('calendar-time');
       const submit = document.getElementById('calendar-submit');
       const cancel = document.getElementById('calendar-cancel');
+      const dismissRecovery = document.getElementById('calendar-dismiss-recovery');
       const monthLabel = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' });
       const dayLabel = new Intl.DateTimeFormat(undefined, { dateStyle: 'full' });
       const timeLabel = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
@@ -337,10 +339,11 @@
       let calendarEntries = [];
       let busy = false;
       let revision = 0;
-      const refresh = snapshot => { revision++; calendarEntries = snapshot.entries; status.textContent = snapshot.warnings?.join(' ') || 'Connected to the assistant · ' + snapshot.timeZone; render(grid.contains(document.activeElement)); };
+      const refresh = snapshot => { revision++; calendarEntries = snapshot.entries; dismissRecovery.hidden = !snapshot.recoveryNotice; status.textContent = snapshot.warnings?.join(' ') || 'Connected to the assistant · ' + snapshot.timeZone; render(grid.contains(document.activeElement)); };
+      dismissRecovery.addEventListener('click', () => { void change(() => api.dismissRecoveryNotice()); });
       const change = async operation => {
         if (busy) return false;
-        busy = true; submit.disabled = true;
+        busy = true; submit.disabled = true; dismissRecovery.disabled = true;
         try {
           const before = revision;
           const snapshot = await operation();
@@ -350,7 +353,7 @@
         } catch (error) {
           status.textContent = error instanceof Error ? error.message : 'Could not save your calendar changes.';
           return false;
-        } finally { busy = false; submit.disabled = false; }
+        } finally { busy = false; submit.disabled = false; dismissRecovery.disabled = false; }
       };
 
       function stopEditing() {

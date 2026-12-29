@@ -53,6 +53,26 @@ async function main() {
   assert.equal(calendar.snapshot().warnings?.length,1);
   assert.equal(JSON.parse(fs.readFileSync(path.join(tmp,'calendar.json'),'utf8')).rejectedEntries.length,2);
   calendar.remove('old-good');
+  assert.equal(calendar.snapshot().entries.length, 0);
+  assert.equal(calendar.snapshot().recoveryNotice, true, 'recovery notice can be cleared even with an empty calendar');
+  const recoveryRename = fs.renameSync;
+  fs.renameSync = () => { throw Error('Recovery acknowledgement disk failure'); };
+  try { assert.throws(() => calendar.dismissRecoveryNotice(), /disk failure/); }
+  finally { fs.renameSync = recoveryRename; }
+  assert.equal(calendar.snapshot().recoveryNotice, true, 'failed acknowledgement must leave the notice visible');
+  calendar.dismissRecoveryNotice();
+  calendar = new CalendarStore(() => now);
+  assert.equal(calendar.snapshot().recoveryNotice, false, 'dismissed recovery notice stays dismissed after restart');
+  const recoveryFile = path.join(tmp,'calendar.json');
+  const recoveryData = JSON.parse(fs.readFileSync(recoveryFile,'utf8'));
+  assert.equal(recoveryData.rejectedEntries.length, 2, 'dismissing a notice does not discard preserved data');
+  recoveryData.entries.push({id:'new-broken', title:'Another malformed entry'});
+  fs.writeFileSync(recoveryFile, JSON.stringify(recoveryData));
+  calendar = new CalendarStore(() => now);
+  assert.equal(calendar.snapshot().recoveryNotice, true, 'newly malformed data produces a fresh notice');
+  calendar.dismissRecoveryNotice();
+  assert.equal(JSON.parse(fs.readFileSync(recoveryFile,'utf8')).rejectedEntries.length, 3);
+
   const dateOnly = calendar.save({ title: 'Date only', date: '2027-01-11', time: '', kind: 'reminder' });
   const timed = calendar.save({ title: '<img src=x onerror=alert(1)>', date: '2027-01-11', time: '09:00', kind: 'appointment' });
   assert.equal(calendar.snapshot().due.length, 0);
@@ -98,6 +118,15 @@ async function main() {
     assert(calendar.snapshot().warnings?.some(warning=>warning.includes('Timezone change')&&warning.includes('2027-03-14')));
     assert.doesNotThrow(()=>calendar.tick());
     assert(!calendar.snapshot().due.some(entry=>entry.id===shifted.id));
+    const beforeDismiss = now;
+    now = calendarDate('2027-04-01','12:00');
+    calendar.dismiss(shifted.id);
+    assert(!calendar.snapshot().entries.find(entry=>entry.id===shifted.id)?.timingIssue, 'dismissed past entries no longer request alert repair');
+    assert(!calendar.snapshot().warnings?.some(warning=>warning.includes('Timezone change')));
+    calendar.snooze(shifted.id);
+    assert(calendar.snapshot().entries.find(entry=>entry.id===shifted.id)?.timingIssue, 'rearming an invalid entry restores actionable guidance');
+    now = beforeDismiss;
+
     calendar.save({...shifted,time:'03:30'});
     assert(!calendar.snapshot().entries.find(entry=>entry.id===shifted.id)?.timingIssue);
     calendar.remove(shifted.id);calendar.remove(healthy.id);
@@ -144,7 +173,7 @@ async function main() {
   registerInternalProtocol(browserSession, () => ({ THEME: 'light' }));
   const legacy = new WebContentsView({ webPreferences: { session: browserSession, sandbox: true } });
   await legacy.webContents.loadURL('nabsun://desk?view=calendar');
-  await legacy.webContents.executeJavaScript(`localStorage.setItem('nabsun.calendar', JSON.stringify([{ id:'legacy', title:'Existing appointment', date:'2027-01-11', time:'08:00', kind:'appointment' }]))`);
+  await legacy.webContents.executeJavaScript(`localStorage.setItem('nabsun.calendar', JSON.stringify([{ id:'legacy', title:'Existing appointment', date:'2027-01-11', time:'08:00', kind:'appointment' },null]))`);
   legacy.webContents.close();
   const settings = new SettingsStore();
   settings.set({ provider: 'anthropic', models: { ...settings.get().models, anthropic: 'fixture' }, approvalMode: 'ask', autoApprove: { safe: true, write: false, dangerous: false } });
@@ -164,6 +193,14 @@ async function main() {
   await until(() => page.wc.executeJavaScript('!document.querySelector("#calendar-submit").disabled'));
   const snapshot = await page.wc.executeJavaScript('window.nabsunCalendar.list()');
   assert.equal(snapshot.entries[0].title, 'Existing appointment');
+  await until(() => page.wc.executeJavaScript('!document.querySelector("#calendar-dismiss-recovery").hidden'));
+  await page.wc.executeJavaScript('document.querySelector("#calendar-dismiss-recovery").click()');
+  await until(() => page.wc.executeJavaScript('document.querySelector("#calendar-dismiss-recovery").hidden'));
+  assert.equal(new CalendarStore(() => now).snapshot().recoveryNotice, false);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(tmp,'calendar.json'),'utf8')).rejectedEntries.length,1);
+  assert.equal(await page.wc.executeJavaScript('document.body.textContent.includes("1 malformed calendar entries")'),false);
+  console.log('PASS dismissible recovery notices persist without deleting archived entries or hiding new damage');
+
   await page.wc.executeJavaScript(`window.nabsunCalendar.save({title:'<img src=x onerror=alert(1)>',date:'2027-01-11',time:'08:00',kind:'reminder'})`);
   await until(() => win.reminders.webContents.executeJavaScript('document.querySelectorAll("article").length === 2'));
   assert.equal(await win.reminders.webContents.executeJavaScript('document.querySelectorAll("img").length'), 0, 'titles are text, never markup');

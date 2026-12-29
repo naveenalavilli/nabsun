@@ -14,7 +14,7 @@ export function isCalendarPage(event: IpcMainInvokeEvent, pages: readonly WebCon
   } catch { return false; }
 }
 export function registerCalendarIpc(calendar: CalendarStore, pages: () => WebContents[], reminders?: WebContents, resize?: (height: number) => void) {
-  const channels = [CALENDAR.height, CALENDAR.list, CALENDAR.save, CALENDAR.remove, CALENDAR.snooze, CALENDAR.dismiss];
+  const channels = [CALENDAR.height, CALENDAR.list, CALENDAR.save, CALENDAR.remove, CALENDAR.snooze, CALENDAR.dismiss, CALENDAR.dismissRecoveryNotice];
   for (const channel of channels) {
     ipcMain.handle(channel, async (event, input) => {
       const toast = reminders && isTrustedUiSender(event, channel, [{ contents: reminders,
@@ -29,6 +29,7 @@ export function registerCalendarIpc(calendar: CalendarStore, pages: () => WebCon
       await calendar.ready;
       // Recheck after asynchronous migration; a page may have navigated away.
       if (!toast && !isCalendarPage(event, pages())) throw Error('Calendar page changed.');
+      if (channel === CALENDAR.dismissRecoveryNotice) calendar.dismissRecoveryNotice();
       if (channel === CALENDAR.save) calendar.save(input as CalendarInput);
       if (channel === CALENDAR.remove) calendar.remove(input);
       if (channel === CALENDAR.snooze) calendar.snooze(input);
