@@ -173,7 +173,7 @@ async function main() {
       assert.equal(tabs.all.length,beforeBlank,'opaque origins must also respect the browser popup default');
       tabs.activate(opener.id);tabs.setBounds({x:0,y:0,width:900,height:600});host.show();host.focus();opener.wc.focus();
       await waitFor(()=>host.isVisible()&&opener.wc.isFocused());
-      await opener.wc.executeJavaScript(`document.body.innerHTML='<button id="touch" style="position:absolute;left:10px;top:10px;width:150px;height:80px">Sign in</button>';document.querySelector('#touch').onclick=()=>{window.open('/touch-child','_blank');window.open('/touch-flood','_blank')};void 0`);
+      await opener.wc.executeJavaScript(`document.body.innerHTML='<button id="touch" style="position:absolute;left:10px;top:10px;width:150px;height:80px">Sign in</button>';document.querySelector('#touch').addEventListener('touchend',event=>{event.preventDefault();window.open('/touch-child','_blank');window.open('/touch-flood','_blank')},{passive:false});void 0`);
       opener.wc.debugger.attach('1.3');
       await opener.wc.debugger.sendCommand('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
       await opener.wc.executeJavaScript('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
