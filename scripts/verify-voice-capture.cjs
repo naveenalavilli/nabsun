@@ -29,11 +29,11 @@ app.commandLine.appendSwitch('use-file-for-fake-audio-capture', path.resolve('sc
     const result=await win.webContents.executeJavaScript(`(async()=>{
       const original=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);let tracks=[];
       navigator.mediaDevices.getUserMedia=async options=>{const stream=await original(options);tracks=stream.getTracks();return stream};
-      const capture=new Capture.VoiceCapture();await capture.start(()=>{});
+      let maxLevel=0;const capture=new Capture.VoiceCapture();await capture.start(()=>{},level=>{maxLevel=Math.max(maxLevel,level)});
       await new Promise(r=>setTimeout(r,1200));const pcm=capture.finish();
-      return {length:pcm.length,nonzero:pcm.some(x=>Math.abs(x)>100),stopped:tracks.every(t=>t.readyState==='ended')};
+      return {maxLevel,length:pcm.length,nonzero:pcm.some(x=>Math.abs(x)>100),stopped:tracks.every(t=>t.readyState==='ended')};
     })()`);
-    assert.ok(result.length>8000&&result.length<=32000,JSON.stringify(result));assert.ok(result.nonzero,'real worklet receives fake microphone audio');assert.ok(result.stopped,'Finish must stop every microphone track');
+    assert.ok(result.length>8000&&result.length<=32000,JSON.stringify(result));assert.ok(result.nonzero,'real worklet receives fake microphone audio');assert.ok(result.maxLevel>0&&result.maxLevel<=1,'waveform level comes from real microphone samples');assert.ok(result.stopped,'Finish must stop every microphone track');
     granted=false;
     assert.equal(await win.webContents.executeJavaScript(`navigator.mediaDevices.getUserMedia({audio:true}).then(s=>{s.getTracks().forEach(t=>t.stop());return 'allowed'},()=> 'denied')`),'denied');
     console.log('PASS native microphone permission lease, camera denial, real AudioWorklet PCM capture and permission revocation (synthetic microphone)');

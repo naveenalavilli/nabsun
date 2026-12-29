@@ -154,9 +154,9 @@ async function main() {
     userDataPath: tmp, emit: event => win.send(CH.agentEvent, event) });
   const mcp = new McpManager(tmp);
   const dataWorkspace=new DataWorkspace(tmp,files,agent,win.tabs,sessions,settings,providers,batch=>win.send(CH.batchChanged,batch),datasets);
-  let voiceCalls = 0;
+  let voiceCalls = 0, voiceDirectStart = false;
   class FixtureVoice extends VoiceManager {
-    override start(...args:Parameters<VoiceManager['start']>){args[5]=async()=>false;return super.start(...args)}
+    override async start(...args:Parameters<VoiceManager['start']>){voiceDirectStart=args[3]==='en'&&await args[5]();return false}
   }
   const fixtureVoice=new FixtureVoice({availability:async()=>({available:true,languages:[{code:'en',name:'English'}],help:'Local test recognizer'}),transcribe:async()=>{voiceCalls++;return 'fixture'}});
   const localFixture=fs.mkdtempSync(path.join(os.tmpdir(),'nabsun-folder-ui-'));
@@ -1222,10 +1222,11 @@ async function main() {
     await win.assistant.webContents.executeJavaScript('document.querySelector("#prompt").value="Existing draft";document.querySelector("#voice-toggle").click()');
     await delay(80);
     assert.equal(await win.assistant.webContents.executeJavaScript('!document.querySelector("#voice-toggle").hidden && !document.querySelector("#voice-toggle").disabled'), true);
-    assert.equal(voiceCalls, 0, 'declining microphone consent never transcribes');
+    assert.equal(voiceDirectStart, true, 'mic click starts English dictation without an app confirmation');
+    assert.equal(voiceCalls, 0, 'starting dictation does not transcribe or submit a draft');
     assert.equal(await win.assistant.webContents.executeJavaScript('document.querySelector("#prompt").value'), 'Existing draft');
     await win.assistant.webContents.executeJavaScript('document.querySelector("#voice-close").click();document.querySelector("#prompt").value=""');
-    console.log('PASS Whisper dictation is visible and declining consent preserves the draft');
+    console.log('PASS Whisper dictation starts directly in English and preserves the draft');
     win.openWorkspace('settings');
     win.toggleSidebar(true);
     await until(() => settingsUI().executeJavaScript('document.querySelector("#workspace").hidden'));

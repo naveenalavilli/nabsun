@@ -1402,10 +1402,13 @@ legend { padding: 0 6px; color: var(--text-dim); font-size: 11px; text-transform
 .attachment-preview { width:40px; height:40px; object-fit:contain; border-radius:4px; flex-shrink:0; }
 #voice-controls { padding:8px 0; }
 #voice-close { float:right; width:32px; height:32px; }
-#voice-controls[hidden], #voice-controls label[hidden] { display:none; }
+#voice-controls[hidden], #voice-waveform[hidden] { display:none; }
 #voice-toggle[hidden] { display:none !important; }
-#voice-controls label { display:flex; align-items:center; gap:8px; font-size:12px; }
-#voice-language { max-width:100%; min-width:0; color:var(--text); background:var(--bg-input); border:1px solid var(--border); border-radius:8px; padding:6px; }
+#voice-waveform { display:flex; align-items:center; gap:3px; height:36px; margin-right:42px; overflow:hidden; }
+#voice-waveform span { flex:1; min-width:2px; max-width:6px; background:var(--accent-text); border-radius:3px; }
+#voice-toggle .voice-stop-icon { display:none; fill:currentColor; stroke:none; }
+#voice-toggle.recording .voice-mic-icon { display:none; }
+#voice-toggle.recording .voice-stop-icon { display:block; }
 #voice-toggle { flex-shrink:0; width:36px; height:36px; align-self:flex-end; }
 #voice-toggle[aria-pressed="true"] { color:var(--danger, #bd3540); background:var(--bg-input); outline:2px solid currentColor; outline-offset:-2px; }
 .attached-file button { flex-shrink:0; background:transparent; color:var(--accent-text); border:0; cursor:pointer; }

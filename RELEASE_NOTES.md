@@ -9,6 +9,10 @@ history. **Published** dates use America/Chicago. A tag, a draft release or a
 package-version change is not treated as proof of publication. Earlier versions
 are marked accordingly, and their behavior may differ from the current product.
 
+## Unreleased
+
+- Start English dictation directly from the microphone button, with a live audio-level waveform and a Stop icon to transcribe into the draft. Remove the repeated app confirmation and language selector.
+
 ## 2.1.0-rc.3 - Release candidate (2026-12-29)
 
 - Restore trusted assistant clipboard writes without granting clipboard reads or website access.

@@ -12,9 +12,12 @@ export class VoiceInput {
   private button = document.querySelector<HTMLButtonElement>('#voice-toggle')!;
   private panel = document.querySelector<HTMLElement>('#voice-controls')!;
   private status = document.querySelector<HTMLElement>('#voice-status')!;
-  private languages = document.querySelector<HTMLSelectElement>('#voice-language')!;
+  private waveform = document.querySelector<HTMLElement>('#voice-waveform')!;
+  private levels = Array<number>(32).fill(0);
+  private lastLevelAt = 0;
   constructor(private prompt: HTMLTextAreaElement, private session: () => string | null,
     private makeCapture = () => new VoiceCapture()) {
+    this.waveform.replaceChildren(...this.levels.map(() => { const bar = document.createElement('span'); bar.style.height = '3px'; return bar; }));
     this.button.hidden = false; this.button.disabled = false;
     this.button.addEventListener('click', () => { void this.toggle(); });
     document.querySelector('#voice-close')!.addEventListener('click', () => { this.stop(); this.button.focus(); });
@@ -39,9 +42,22 @@ export class VoiceInput {
   }
   private render(active: boolean) {
     this.button.setAttribute('aria-pressed', String(active));
-    const label = active ? (this.recording ? 'Finish recording and transcribe' : 'Cancel dictation') : 'Dictate a message';
+    const label = active ? (this.recording ? 'Stop recording and transcribe' : 'Cancel dictation') : 'Dictate a message';
     this.button.setAttribute('aria-label', label); this.button.title = label;
-    this.languages.disabled = active;
+    this.button.classList.toggle('recording', this.recording);
+    this.waveform.hidden = !this.recording;
+    if (!this.recording) { this.levels.fill(0); this.lastLevelAt = 0; this.drawLevels(); }
+  }
+  private drawLevels() {
+    Array.from(this.waveform.children).forEach((bar, index) => {
+      (bar as HTMLElement).style.height = `${3 + this.levels[index] * 29}px`;
+    });
+  }
+  private showLevel(level: number) {
+    if (!this.recording || performance.now() - this.lastLevelAt < 50) return;
+    this.lastLevelAt = performance.now();
+    this.levels.shift(); this.levels.push(Math.min(1, Math.sqrt(Math.max(0, level)) * 2));
+    this.drawLevels();
   }
   private async finish() {
     const id = this.requestId, capture = this.capture, generation = this.generation;
@@ -70,30 +86,21 @@ export class VoiceInput {
       const availability = await window.nabsun.voice.availability();
       if (generation !== this.generation) return;
       if (this.session() !== sessionId) { this.stop(); return; }
-      if (!this.languages.options.length) {
-        for (const language of availability.languages) {
-          const option = document.createElement('option'); option.value = language.code; option.textContent = language.name;
-          this.languages.append(option);
-        }
-        const preferred = availability.languages.find(language => language.code === navigator.language.split('-')[0]);
-        if (preferred) this.languages.value = preferred.code;
-      }
-      this.languages.parentElement!.hidden = !availability.available;
       this.status.textContent = availability.help;
       if (!availability.available) return;
       const id = crypto.randomUUID(); this.requestId = id; this.render(true);
-      this.status.textContent = 'Waiting for microphone approval…';
-      const granted = await window.nabsun.voice.start(sessionId, id, this.languages.value);
+      this.status.textContent = 'Opening microphone…';
+      const granted = await window.nabsun.voice.start(sessionId, id, 'en');
       if (generation !== this.generation || this.requestId !== id) return;
       if (!granted) { this.stop(); return; }
       const capture = this.capture = this.makeCapture();
-      await capture.start(() => { void this.finish(); });
+      await capture.start(() => { void this.finish(); }, level => { if (generation === this.generation && this.requestId === id) this.showLevel(level); });
       if (generation !== this.generation || this.requestId !== id) { capture.cancel(); return; }
       const ready = await window.nabsun.voice.recordingStarted(id);
       if (generation !== this.generation || this.requestId !== id) { capture.cancel(); return; }
       if (!ready) { capture.cancel(); this.stop(); return; }
       this.recording = true; this.render(true);
-      this.status.textContent = 'Recording locally (up to 60 seconds). Click the microphone to transcribe; Escape cancels.';
+      this.status.textContent = 'Listening · English · Stop to transcribe (up to 60 seconds).';
     } catch (error) {
       if (generation !== this.generation) return;
       const id = this.requestId; this.requestId = null;

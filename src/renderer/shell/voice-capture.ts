@@ -9,7 +9,7 @@ export class VoiceCapture {
   private count = 0;
   private closed = false;
   private timer?: ReturnType<typeof setTimeout>;
-  async start(onLimit: () => void): Promise<void> {
+  async start(onLimit: () => void, onLevel?: (rms: number) => void): Promise<void> {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: {
       channelCount: 1, echoCancellation: true, noiseSuppression: true,
     }, video: false });
@@ -23,6 +23,11 @@ export class VoiceCapture {
       const node = this.node = new AudioWorkletNode(context, 'nabsun-voice-capture');
       node.port.onmessage = ({ data }) => {
         if (this.closed || !(data instanceof Float32Array)) return;
+        if (onLevel && data.length) {
+          let energy = 0;
+          for (const sample of data) energy += sample * sample;
+          onLevel(Math.sqrt(energy / data.length));
+        }
         const length = Math.min(data.length, VOICE_MAX_SAMPLES - this.count);
         if (length) {
           const pcm = new Int16Array(length);

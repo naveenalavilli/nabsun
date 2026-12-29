@@ -149,13 +149,11 @@ export function registerIpc(deps: IpcDeps): void {
   win.assistant.on('minimize',()=>voice.stop());
   win.window.on('minimize',()=>voice.stop());
   ipcMain.handle(CH.voiceAvailability,()=>voice.availability());
-  ipcMain.handle(CH.voiceStart,async(event,sessionId:string,requestId:string,language:string)=>{
+  ipcMain.handle(CH.voiceStart,async(event,sessionId:string,requestId:string,_language:string)=>{
     if(!sessions.load(sessionId))throw Error('Open a chat before starting dictation.');
     if(event.sender!==win.assistant.webContents)throw Error('Open the assistant to use dictation.');
-    return voice.start(event.sender.id,sessionId,requestId,language,payload=>{if(!event.sender.isDestroyed())event.sender.send(CH.voiceEvent,payload)},async()=>{
-      const choice=await dialog.showMessageBox({type:'question',title:'Use microphone for this chat?',message:'Speak to draft your message',detail:'Whisper Base will transcribe up to one minute on this computer. Audio stays in memory and is not uploaded or saved as a recording. Click the microphone again to transcribe, or Escape to cancel. Review the words and press Send yourself.',buttons:['Cancel','Start dictation'],defaultId:0,cancelId:0,noLink:true});
-      return choice.response===1&&!!sessions.load(sessionId)&&!event.sender.isDestroyed();
-    });
+    return voice.start(event.sender.id,sessionId,requestId,'en',payload=>{if(!event.sender.isDestroyed())event.sender.send(CH.voiceEvent,payload)},
+      async()=>!!sessions.load(sessionId)&&!event.sender.isDestroyed());
   });
   ipcMain.on(CH.voiceStop,(event,requestId:string)=>voice.stop(event.sender.id,requestId));
   ipcMain.handle(CH.voiceRecordingStarted,(event,requestId:string)=>voice.recordingStarted(event.sender.id,requestId));

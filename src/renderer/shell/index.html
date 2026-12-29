@@ -173,7 +173,7 @@
                 <p id="attachment-status" class="hint" role="status"></p>
                 <div id="voice-controls" hidden>
                   <button id="voice-close" type="button" class="icon-btn" title="Close dictation (Escape)" aria-label="Close dictation"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg></button>
-                  <label>Speech language <select id="voice-language" aria-label="Speech language"></select></label>
+                  <div id="voice-waveform" role="img" aria-label="Microphone audio level" hidden></div>
                   <p id="voice-status" class="hint" role="status" aria-live="polite"></p>
                 </div>
                 <div id="prompt-queue" aria-label="Queued prompts" aria-live="polite" hidden></div>
@@ -182,7 +182,7 @@
                   <div class="composer-row">
                     <button id="attach-files" class="composer-tool" aria-label="Attach images or files" title="Attach images, documents or data. Up to 20 files, 20 MB each; visual analysis up to 5 MB per image."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 12 7-7a4 4 0 0 1 6 6L10 22a6 6 0 0 1-8-8L13 3M6 16 17 5"/></svg></button>
                     <button id="choose-local-folder" class="composer-tool folder-access-button" aria-label="Choose a folder on your computer" title="Choose a folder and decide whether Nabsun can read files or make changes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 3h9v11H3Z M16 12v5M13.5 14.5h5"/></svg><span>Folder</span></button>
-                    <button id="voice-toggle" hidden disabled class="icon-btn" title="Dictate a message" aria-label="Dictate a message" aria-pressed="false" aria-controls="voice-controls" aria-expanded="false"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="2" width="6" height="10" rx="3"/><path d="M4 9a6 6 0 0 0 12 0M10 15v3M7 18h6"/></svg></button>
+                    <button id="voice-toggle" hidden disabled class="icon-btn" title="Dictate a message" aria-label="Dictate a message" aria-pressed="false" aria-controls="voice-controls" aria-expanded="false"><svg viewBox="0 0 20 20" aria-hidden="true"><g class="voice-mic-icon"><rect x="7" y="2" width="6" height="10" rx="3"/><path d="M4 9a6 6 0 0 0 12 0M10 15v3M7 18h6"/></g><rect class="voice-stop-icon" x="5" y="5" width="10" height="10" rx="1"/></svg></button>
                     <div class="grow"></div>
                     <span class="composer-shortcut">Enter to send</span>
                     <button id="send" class="primary" aria-label="Send"><span class="send-label">Send</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 15V5M5 10l5-5 5 5"/></svg></button>
