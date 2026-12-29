@@ -1128,8 +1128,9 @@ export class SettingsView {
     editor.append(field('Website address',website),field('Permission',capability),field('Choice',choice),apply,status,body);
     void Promise.resolve().then(()=>window.nabsun.sitePermissions.mediaStatus()).then(state=>{
       editor.append(el('p',{className:'hint',textContent:`System access — Camera: ${state.camera}; Microphone: ${state.microphone}`}));
-      if(state.canOpenSettings)for(const device of ['camera','microphone'] as const){const button=el('button',{className:'ghost',textContent:`Open system ${device} settings`});button.addEventListener('click',()=>{void window.nabsun.sitePermissions.openMediaSettings(device).catch(()=>{status.textContent='Could not open system settings.';});});editor.append(button);}
+      if(state.canOpenSettings)for(const device of ['camera','microphone','location'] as const){const button=el('button',{className:'ghost',textContent:`Open system ${device} settings`});button.addEventListener('click',()=>{void window.nabsun.sitePermissions.openMediaSettings(device).catch(()=>{status.textContent='Could not open system settings.';});});editor.append(button);}
     }).catch(()=>{});
+    editor.append(el('p',{className:'hint',textContent:'Location sharing: choose a website, select Location, then Allow or Block. If a site says location is blocked, apply Allow and retry after the page reloads. Your system Location Services must also allow Nabsun. Reset permissions to ask again.'}));
     return field('Website permissions',editor,'Permission changes reload matching tabs and may end active calls. Only you can answer native permission prompts.');
   }
 

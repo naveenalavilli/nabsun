@@ -577,6 +577,10 @@ async function main() {
         assert.ok(!settings.get().trackingProtectionExceptions.includes(origin));
         const cameraMenu=siteMenus[0].items.find(item=>item.label.startsWith('Camera:'));
         assert(cameraMenu?.submenu);
+        const locationMenu=siteMenus[0].items.find(item=>item.label.startsWith('Location:'));
+        assert(locationMenu?.submenu);
+        assert(locationMenu.submenu.items.some(item=>item.label==='Open system privacy settings'));
+
         cameraMenu.submenu.items.find(item=>item.label==='Allow on this site')!.click();
         assert.equal(sitePermissions.decision(origin,'camera'),'allow');
         await until(()=>!site.wc.isLoading());
@@ -588,8 +592,14 @@ async function main() {
           dialog.showMessageBox=(async()=>({response:1,checkboxChecked:false})) as typeof dialog.showMessageBox;
           await win.shell.webContents.executeJavaScript(`window.nabsun.sitePermissions.set(${JSON.stringify(origin)},'microphone','allow')`);
           assert.equal(sitePermissions.decision(origin,'microphone'),'allow');
+          await win.shell.webContents.executeJavaScript(`window.nabsun.sitePermissions.set(${JSON.stringify(origin)},'location','allow')`);
+          assert.equal(sitePermissions.decision(origin,'location'),'allow');
+          await win.shell.webContents.executeJavaScript(`window.nabsun.sitePermissions.set(${JSON.stringify(origin)},'location','block')`);
+          assert.equal(sitePermissions.decision(origin,'location'),'block');
+
           await win.shell.webContents.executeJavaScript(`window.nabsun.sitePermissions.revoke(${JSON.stringify(origin)})`);
           assert.equal(sitePermissions.decision(origin,'camera'),'ask');
+          assert.equal(sitePermissions.decision(origin,'location'),'ask');
         }finally{dialog.showMessageBox=messageBox;}
         console.log('PASS native site permission menus, Settings confirmation/cancellation, and revocation');
         console.log('PASS address-bar site controls show the current site and can restore tracking protection');

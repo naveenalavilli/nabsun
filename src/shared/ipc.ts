@@ -314,7 +314,7 @@ export interface ShellApi {
   sitePermissions:{list():Promise<{origin:string;capability:string;allowed:boolean}[]>;revoke(origin?:string):Promise<void>;
     set(origin:string,capability:string,value:'ask'|'allow'|'block'):Promise<void>;
     mediaStatus():Promise<{camera:string;microphone:string;canOpenSettings:boolean}>;
-    openMediaSettings(device:'camera'|'microphone'):Promise<void>;
+    openMediaSettings(device:'camera'|'microphone'|'location'):Promise<void>;
   };
   readonly platform: string;
   updates: {

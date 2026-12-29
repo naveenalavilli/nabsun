@@ -27,6 +27,8 @@
     <true/>
     <key>com.apple.security.device.camera</key>
     <true/>
+    <key>com.apple.security.personal-information.location</key>
+    <true/>
 
     <!-- Downloads, and reading files the user picks for config import. -->
     <key>com.apple.security.files.user-selected.read-write</key>

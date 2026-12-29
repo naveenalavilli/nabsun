@@ -4,10 +4,14 @@ export function mediaStatus(device: MediaDevice): string {
   if (!['camera', 'microphone'].includes(device)) throw Error('Unknown media device.');
   return process.platform === 'darwin' || process.platform === 'win32' ? systemPreferences.getMediaAccessStatus(device) : 'system-managed';
 }
-export async function openMediaSettings(device: MediaDevice) {
-  if (!['camera', 'microphone'].includes(device)) throw Error('Unknown media device.');
-  if (process.platform === 'darwin') await shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?Privacy_${device === 'camera' ? 'Camera' : 'Microphone'}`);
-  else if (process.platform === 'win32') await shell.openExternal(device === 'camera' ? 'ms-settings:privacy-webcam' : 'ms-settings:privacy-microphone');
+export async function openMediaSettings(device: MediaDevice | 'location') {
+  const destinations = {
+    camera: { darwin: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Camera', win32: 'ms-settings:privacy-webcam' },
+    microphone: { darwin: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone', win32: 'ms-settings:privacy-microphone' },
+    location: { darwin: 'x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices', win32: 'ms-settings:privacy-location' },
+  };
+  if (!Object.hasOwn(destinations, device)) throw Error('Unknown privacy setting.');
+  if (process.platform === 'darwin' || process.platform === 'win32') await shell.openExternal(destinations[device][process.platform]);
 }
 export async function requestMediaAccess(devices: MediaDevice[]): Promise<boolean> {
   for (const device of [...new Set(devices)]) {

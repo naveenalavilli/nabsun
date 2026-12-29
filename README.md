@@ -516,3 +516,15 @@ blocked windows. Allow pop-ups for a trusted site and retry its action, or chang
 the browser-wide blocker in Settings → Browsing. Explicit site Block choices
 still apply when the browser-wide blocker is off. Allowed sign-in windows keep
 their opener and form submission behavior.
+
+For location sharing, choose **Site controls → Location → Allow on this site**
+or **Block on this site**. You can also select Location under Settings → Browsing
+& data → Website permissions. Applying a choice reloads matching tabs. Reset
+permissions to ask again when a site requests location. Some sites check permission
+before requesting it; explicitly choosing Allow lets those sites retry.
+
+If location remains unavailable after allowing the website, use **Open system
+location settings** and enable Location Services for Nabsun. A site permission
+does not override an operating-system denial. Location availability also depends
+on the platform's location provider; network-based providers can require deployment
+configuration. Location regressions use synthetic coordinates, not your actual location.

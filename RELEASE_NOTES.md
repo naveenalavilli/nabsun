@@ -11,6 +11,8 @@ are marked accordingly, and their behavior may differ from the current product.
 
 ## 2.1.0 - Upcoming
 
+- Fix location permissions incorrectly reporting Allowed sites as blocked by normalizing the browser engine's serialized origins. Support approximate-location requests, system Location Services shortcuts, and macOS location privacy declarations.
+
 - Add an optional browser tools ribbon (Settings → Appearance): save a visible-page PNG screenshot, zoom in/out/reset, find text, copy the page link, and print.
 - Add editable Camera, Microphone, and Pop-ups permissions in Site controls and Settings → Browsing, including system camera/microphone access status and privacy-settings shortcuts. Temporary device grants last until navigation; private-window choices stay in memory.
 - Block automatic pop-ups by default, show a blocked count beside the address bar, and support per-site Allow/Block exceptions plus a browser-wide toggle. Allowed pop-ups preserve sign-in opener and POST behavior.

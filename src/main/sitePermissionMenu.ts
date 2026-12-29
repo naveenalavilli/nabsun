@@ -10,9 +10,9 @@ export function sitePermissionMenu(sites: SitePermissions, origin: string, curre
         type: 'radio' as const, checked: sites.decision(origin, capability) === value,
         click: () => { if (current()) { try { sites.set(origin, capability, value); reload(); } catch { dialog.showErrorBox('Website permission', 'Could not save this permission. Try again.'); } } },
       })),
-      ...(capability === 'camera' || capability === 'microphone' ? [
+      ...(capability === 'camera' || capability === 'microphone' || capability === 'location' ? [
         { type: 'separator' as const },
-        { label: `System access: ${mediaStatus(capability)}`, enabled: false },
+        { label: capability === 'location' ? 'Location Services must also allow Nabsun' : `System access: ${mediaStatus(capability)}`, enabled: false },
         { label: 'Open system privacy settings', enabled: process.platform === 'darwin' || process.platform === 'win32', click: () => { void openMediaSettings(capability).catch(() => dialog.showErrorBox('System settings', 'Could not open system privacy settings.')); } },
       ] : []),
     ],

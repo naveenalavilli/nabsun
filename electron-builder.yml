@@ -109,6 +109,8 @@ mac:
       - CFBundleURLName: com.nabsun.app.web
         CFBundleTypeRole: Viewer
         CFBundleURLSchemes: [http, https]
+    NSLocationUsageDescription: Nabsun lets websites use your location only after you allow access.
+    NSLocationWhenInUseUsageDescription: Nabsun lets websites use your location only after you allow access.
     NSCameraUsageDescription: Nabsun lets websites use your camera only after you allow access.
     NSMicrophoneUsageDescription: Nabsun lets websites use your microphone only after you allow access.
   gatekeeperAssess: false
