@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { test } from 'node:test';
+import { createHash } from 'node:crypto';
 import { buildEngineManifest, verifyEngineManifest, assertEngineStarts, preparePayload } from './engine-payload.mjs';
 
 async function fixture(t) {
@@ -85,10 +86,22 @@ test('the startup probe catches a missing native macOS dependency', { skip: proc
   await fs.rename(library, backing);
   await fs.symlink('libfixture.1.dylib', library);
   await fs.mkdir(path.join(root, 'scripts'));
-  for (const name of ['check-release-payload.mjs', 'engine-payload.mjs']) {
+  for (const name of ['check-release-payload.mjs', 'engine-payload.mjs', 'whisper-payload.cjs']) {
     await fs.copyFile(new URL(name, import.meta.url), path.join(root, 'scripts', name));
   }
   await fs.mkdir(path.join(root, 'src/shared'), { recursive: true });
+  const speechPin = JSON.parse(await fs.readFile(new URL('../src/shared/whisperModel.json', import.meta.url), 'utf8'));
+  const digest = data => createHash('sha256').update(data).digest('hex');
+  const speechModel = Buffer.alloc(128);
+  const speechEngine = '#!/bin/sh\nexit 0\n';
+  speechPin.bytes = speechModel.length; speechPin.sha256 = digest(speechModel);
+  await fs.writeFile(path.join(root, 'src/shared/whisperModel.json'), JSON.stringify(speechPin));
+  const speechDir = path.join(root, 'vendor/whisper');
+  await fs.mkdir(speechDir);
+  await fs.writeFile(path.join(speechDir, speechPin.file), speechModel);
+  await fs.writeFile(path.join(speechDir, 'whisper-cli'), speechEngine, { mode: 0o755 });
+  await fs.writeFile(path.join(speechDir, '.manifest.json'), JSON.stringify({target: `${process.platform}-${process.arch}`, version:speechPin.engineVersion,buildRevision:speechPin.buildRevision,sourceSha256:speechPin.sourceSha256,sha256:digest(speechEngine)}));
+  for (const name of ['LICENSE-Whisper.txt', 'LICENSE-whisper.cpp.txt', 'miniaudio.h', 'stb_vorbis.c']) await fs.writeFile(path.join(speechDir, name), 'fixture'.repeat(100));
   const modelPins = [];
   for (const name of ['localModel.json', 'graniteModel.json']) {
     const pin = JSON.parse(await fs.readFile(new URL(`../src/shared/${name}`, import.meta.url), 'utf8'));
@@ -118,6 +131,14 @@ test('the startup probe catches a missing native macOS dependency', { skip: proc
   const gate = (...args) => spawnSync(process.execPath, [path.join(root, 'scripts/check-release-payload.mjs'), ...args], { encoding: 'utf8' });
   let result = gate();
   assert.equal(result.status, 0, result.stderr);
+  const speechModelPath = path.join(speechDir, speechPin.file);
+  await fs.writeFile(speechModelPath, Buffer.alloc(speechPin.bytes, 1));
+  assert.match(gate('--engine-only').stderr, /Whisper Base model checksum mismatch/);
+  await fs.writeFile(speechModelPath, speechModel);
+  await fs.appendFile(path.join(speechDir, 'whisper-cli'), '# changed');
+  assert.match(gate('--engine-only').stderr, /Whisper engine checksum mismatch/);
+  await fs.writeFile(path.join(speechDir, 'whisper-cli'), speechEngine);
+  assert.equal(gate('--engine-only').status, 0, 'restored speech payload passes');
   const granite = path.join(root, 'vendor', 'models', modelPins[1].file);
   await fs.unlink(granite);
   result = gate();

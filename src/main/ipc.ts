@@ -4,7 +4,8 @@ import { permissionOrigin, siteCapabilityLabels, type SiteCapability } from './s
 import { browserRibbonActions } from './browserRibbon';
 import type {DataWorkspace} from './data/workspace';
 import type {SitePermissions} from './sitePermissions';
-import {VoiceManager} from './voice';
+import {VoiceManager, WhisperVoiceBackend} from './voice';
+import {installVoicePermissions} from './voicePermissions';
 import {applyBrowserNetwork,defaultNetwork,validateNetwork} from './browserNetwork';
 import {csvReport} from './data/batches';
 import {readJson} from './data/storage';
@@ -140,7 +141,8 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.handle(CH.ribbonAction, (_event, action) => ribbonAction(action));
   const updates = new UpdateChecker(app.getVersion());
   const automaticUpdates = new AutomaticUpdates(status => win.send(CH.automaticUpdateChanged, status));
-  const voice=deps.voice??new VoiceManager();
+  const voice=deps.voice??new VoiceManager(new WhisperVoiceBackend(path.join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'vendor/whisper')));
+  installVoicePermissions(win.assistant.webContents, voice, path.join(__dirname, '..', 'renderer', 'shell', 'index.html'));
   for(const contents of [win.assistant.webContents,win.shell.webContents]){const owner=contents.id;contents.once('destroyed',()=>voice.stop(owner))}
   win.window.once('closed',()=>voice.stop());
   win.assistant.on('hide',()=>voice.stop());
@@ -149,12 +151,14 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.handle(CH.voiceAvailability,()=>voice.availability());
   ipcMain.handle(CH.voiceStart,async(event,sessionId:string,requestId:string,language:string)=>{
     if(!sessions.load(sessionId))throw Error('Open a chat before starting dictation.');
-    await voice.start(event.sender.id,sessionId,requestId,language,payload=>{if(!event.sender.isDestroyed())event.sender.send(CH.voiceEvent,payload)},async()=>{
-      const choice=await dialog.showMessageBox({type:'question',title:'Use microphone for this chat?',message:'Speak to draft your message',detail:'Nabsun will use Windows speech recognition on this computer for up to one minute. Audio is not sent to your AI provider or saved by Nabsun. Review the words and press Send yourself.',buttons:['Cancel','Start dictation'],defaultId:0,cancelId:0,noLink:true});
+    if(event.sender!==win.assistant.webContents)throw Error('Open the assistant to use dictation.');
+    return voice.start(event.sender.id,sessionId,requestId,language,payload=>{if(!event.sender.isDestroyed())event.sender.send(CH.voiceEvent,payload)},async()=>{
+      const choice=await dialog.showMessageBox({type:'question',title:'Use microphone for this chat?',message:'Speak to draft your message',detail:'Whisper Base will transcribe up to one minute on this computer. Audio stays in memory and is not uploaded or saved as a recording. Click the microphone again to transcribe, or Escape to cancel. Review the words and press Send yourself.',buttons:['Cancel','Start dictation'],defaultId:0,cancelId:0,noLink:true});
       return choice.response===1&&!!sessions.load(sessionId)&&!event.sender.isDestroyed();
     });
   });
   ipcMain.on(CH.voiceStop,(event,requestId:string)=>voice.stop(event.sender.id,requestId));
+  ipcMain.handle(CH.voiceTranscribe,(event,requestId:string,pcm:Int16Array)=>voice.transcribe(event.sender.id,requestId,pcm));
   ipcMain.handle(CH.updateCheck, async (_event, manual?: boolean) => {
     const status = await updates.check(manual === true);
     if (status.state === 'available' && status.latestVersion) {

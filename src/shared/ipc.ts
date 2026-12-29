@@ -138,6 +138,7 @@ export const CH = {
   fileRemove:'files:remove',
   voiceAvailability:'voice:availability',
   voiceStart:'voice:start',
+  voiceTranscribe:'voice:transcribe',
   voiceStop:'voice:stop',
   voiceEvent:'voice:event',
   dataOpen:'data:open',
@@ -450,7 +451,8 @@ export interface ShellApi {
   };
   voice:{
     availability():Promise<VoiceAvailability>;
-    start(sessionId:string,requestId:string,language:string):Promise<void>;
+    start(sessionId:string,requestId:string,language:string):Promise<boolean>;
+    transcribe(requestId:string,pcm:Int16Array):Promise<void>;
     stop(requestId:string):void;
     onEvent(callback:(event:VoiceEvent)=>void):()=>void;
   };

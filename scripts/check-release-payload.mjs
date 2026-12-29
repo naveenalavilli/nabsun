@@ -16,6 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { verifyEngineManifest, assertEngineStarts } from './engine-payload.mjs';
+import whisperPayload from './whisper-payload.cjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const modelPins = ['localModel.json', 'graniteModel.json'].map(name =>
@@ -88,6 +89,8 @@ const REQUIRED = [
 ];
 
 const problems = [];
+try { whisperPayload.verifyWhisperPayload(resources ?? root, { signed: !!resources }); }
+catch (error) { problems.push(`Whisper speech payload: ${error.message}`); }
 if (resources) {
   const modelDirectory = path.join(resources, 'vendor/models');
   const packagedWeights = fs.existsSync(modelDirectory)
@@ -177,9 +180,9 @@ if (!problems.length) {
 
 if (!problems.length) {
   console.log(resources
-    ? 'packaged payload: engine, licences, and Copilot runtime present; optional model weights excluded'
-    : engineOnly ? 'release source payload: engine and licences present'
-      : 'release source payload: engine, model weights and licences all present');
+    ? 'packaged payload: assistant engine, Whisper Base, licences, and Copilot runtime present; optional assistant weights excluded'
+    : engineOnly ? 'release source payload: assistant engine, Whisper Base and licences present'
+      : 'release source payload: assistant engine, assistant weights, Whisper Base and licences all present');
   process.exit(0);
 }
 

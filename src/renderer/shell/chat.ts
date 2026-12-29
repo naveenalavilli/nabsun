@@ -1,4 +1,5 @@
 import { isImeKey } from './keyboard';
+import { VoiceInput } from './voice';
 import { t, translateUI } from './i18n';
 import type {
   AgentEvent,
@@ -45,6 +46,7 @@ export class ChatView {
   private attachPage = $<HTMLInputElement>('#attach-page');
 
   private sessionId: string | null = null;
+  private voice?: VoiceInput;
   private localFolders?:LocalFoldersView;
   private fileCount = 0;
   private folderCount = 0;
@@ -68,6 +70,7 @@ export class ChatView {
 
   constructor(private readonly onSessionChanged: () => void, enabled = true, private readonly onFirstSession?: () => void) {
     if (!enabled) return;
+    if (window.nabsun.voice) this.voice = new VoiceInput(this.prompt, () => this.sessionId);
     this.wireComposer();
     this.wireFiles();
     const imageInfo = $<HTMLButtonElement>('#attachment-image-info');
@@ -111,6 +114,7 @@ export class ChatView {
   }
 
   private setSession(session: ChatSession, restored = false) {
+    this.voice?.stop();
     this.flushText();
     this.live = null;
     this.nextWarmupAt = 0;
@@ -277,6 +281,7 @@ export class ChatView {
     const text = this.prompt.value.trim();
     if (!text || !this.sessionId) return;
     if (this.agreementRequired) { window.nabsun.window.openWorkspace('onboarding'); return; }
+    this.voice?.stop();
     window.nabsun.agent.send(this.sessionId, text, { attachPage: this.attachPage.checked });
     this.prompt.value = '';
     this.nextWarmupAt = 0;

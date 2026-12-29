@@ -217,8 +217,17 @@ the ChatGPT, Claude, or GitHub Copilot account connection or a supported API.
 For on-device image analysis, add a compatible vision GGUF and its matching
 image projector under Advanced settings for Local AI. Changes apply to the next
 Local AI task after active tasks finish.
-The standard Local AI download remains text-only. Dictation is temporarily hidden while its reliability is
-improved; its microphone control cannot start the service from chat.
+The standard Local AI assistant model remains text-only. Use the microphone beside
+the message box to record up to 60 seconds, then click it again to transcribe with
+bundled Whisper Base (multilingual Q5_1). Review the draft and press Send yourself.
+Escape or closing dictation cancels and discards audio. Recognition runs on this
+computer without system dictation, an API key, or a network connection. Audio is
+held in memory, never saved as a recording. Accuracy varies by language and noise.
+
+Source builds: `npm run fetch:voice` builds the pinned whisper.cpp engine using
+CMake and a C++ compiler, and downloads checksum-verified Base weights (57 MiB).
+Release payload checks require the engine, model, and license notices. End users
+need no compiler or model download.
 
 ### Work with files on your computer
 

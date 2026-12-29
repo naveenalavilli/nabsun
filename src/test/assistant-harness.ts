@@ -32,7 +32,6 @@ import { ChromeExtensionManager } from '../main/integrations/extensions';
 import { CliAccountManager } from '../main/integrations/cliAccounts';
 import { CH } from '../shared/ipc';
 import {VoiceManager} from '../main/voice';
-import type {VoiceEvent} from '../shared/voice';
 import { LocalModelDownload } from '../main/localModelDownload';
 
 process.env.ELECTRON_DISABLE_SECURITY_WARNINGS = 'true';
@@ -155,11 +154,11 @@ async function main() {
     userDataPath: tmp, emit: event => win.send(CH.agentEvent, event) });
   const mcp = new McpManager(tmp);
   const dataWorkspace=new DataWorkspace(tmp,files,agent,win.tabs,sessions,settings,providers,batch=>win.send(CH.batchChanged,batch),datasets);
-  let voiceEmit:((event:Pick<VoiceEvent,'type'|'text'>)=>void)|undefined,voiceStops=0;
+  let voiceCalls = 0;
   class FixtureVoice extends VoiceManager {
-    override start(...args:Parameters<VoiceManager['start']>){args[5]=async()=>true;return super.start(...args)}
+    override start(...args:Parameters<VoiceManager['start']>){args[5]=async()=>false;return super.start(...args)}
   }
-  const fixtureVoice=new FixtureVoice({availability:async()=>({available:true,languages:[{code:'en-US',name:'English'},{code:'te-IN',name:'Telugu'}],help:'Local test recognizer'}),listen:(_language,emit)=>{voiceEmit=emit;setImmediate(()=>emit({type:'listening'}));return()=>{voiceStops++}}});
+  const fixtureVoice=new FixtureVoice({availability:async()=>({available:true,languages:[{code:'en',name:'English'}],help:'Local test recognizer'}),transcribe:async()=>{voiceCalls++;return 'fixture'}});
   const localFixture=fs.mkdtempSync(path.join(os.tmpdir(),'nabsun-folder-ui-'));
   const localStore=new LocalFolderStore([tmp]);
   let folderChoice:string|null=localFixture;
@@ -1219,14 +1218,11 @@ async function main() {
     console.log('PASS Choose assistant opens the focused full Settings category with account connections');
     await win.assistant.webContents.executeJavaScript('document.querySelector("#prompt").value="Existing draft";document.querySelector("#voice-toggle").click()');
     await delay(80);
-    assert.equal(await win.assistant.webContents.executeJavaScript('document.querySelector("#voice-toggle").hidden && document.querySelector("#voice-toggle").disabled && document.querySelector("#voice-controls").hidden'), true);
-    assert.equal(await win.assistant.webContents.executeJavaScript('getComputedStyle(document.querySelector("#voice-toggle")).display'), 'none', 'icon button styles must not override hidden dictation');
-    assert.equal(await win.assistant.webContents.executeJavaScript('document.querySelector("#voice-toggle").getClientRects().length'), 0, 'hidden dictation must occupy no layout space');
-    assert.equal(voiceEmit, undefined, 'hidden dictation cannot start a recognizer');
-    assert.equal(voiceStops, 0);
+    assert.equal(await win.assistant.webContents.executeJavaScript('!document.querySelector("#voice-toggle").hidden && !document.querySelector("#voice-toggle").disabled'), true);
+    assert.equal(voiceCalls, 0, 'declining microphone consent never transcribes');
     assert.equal(await win.assistant.webContents.executeJavaScript('document.querySelector("#prompt").value'), 'Existing draft');
-    await win.assistant.webContents.executeJavaScript('document.querySelector("#prompt").value=""');
-    console.log('PASS dictation is hidden and cannot start or alter the draft');
+    await win.assistant.webContents.executeJavaScript('document.querySelector("#voice-close").click();document.querySelector("#prompt").value=""');
+    console.log('PASS Whisper dictation is visible and declining consent preserves the draft');
     win.openWorkspace('settings');
     win.toggleSidebar(true);
     await until(() => settingsUI().executeJavaScript('document.querySelector("#workspace").hidden'));

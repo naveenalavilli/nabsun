@@ -28,8 +28,8 @@ files:
   - node_modules/vscode-jsonrpc/**/*
   - node_modules/zod/**/*
 
-# The native engine and model notices ship with the app. Setup downloads the
-# selected verified model when the user chooses Local AI.
+# Native engines, Whisper Base speech weights, and notices ship with the app.
+# Setup downloads the larger optional assistant model when Local AI is chosen.
 extraResources:
   - from: vendor
     to: vendor
@@ -112,7 +112,7 @@ mac:
     NSLocationUsageDescription: Nabsun lets websites use your location only after you allow access.
     NSLocationWhenInUseUsageDescription: Nabsun lets websites use your location only after you allow access.
     NSCameraUsageDescription: Nabsun lets websites use your camera only after you allow access.
-    NSMicrophoneUsageDescription: Nabsun lets websites use your microphone only after you allow access.
+    NSMicrophoneUsageDescription: Nabsun uses your microphone for offline dictation and websites only after you allow access.
   gatekeeperAssess: false
 
 dmg:

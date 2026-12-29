@@ -104,3 +104,13 @@ information; [Google's privacy policy](https://policies.google.com/privacy) appl
 to its processing. Links to GitHub, LinkedIn and other services take you to their
 respective policies. Requests you send to the maintainer are used to address the
 request; do not include more personal information than necessary.
+
+## Offline voice input
+
+Assistant dictation uses bundled Whisper Base and whisper.cpp on your computer.
+It asks before recording, stops after at most 60 seconds, and keeps audio in
+memory rather than saving recording files. Escape, leaving the chat, or closing
+dictation cancels capture. Audio is not uploaded to a speech service or your AI
+provider. The transcript is added to the draft; if you press Send, the text is
+handled by your selected assistant provider like any other message. Website
+microphone permissions are separate from assistant dictation.

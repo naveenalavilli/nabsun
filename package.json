@@ -55,12 +55,13 @@
     "verify:permissions": "node scripts/electron-run.mjs dist/test/site-permission-harness.js",
     "verify:network": "node scripts/electron-run.mjs dist/test/network-auth-harness.js && node scripts/electron-run.mjs dist/test/network-config-harness.js",
     "verify:integrations": "node dist/test/integration-trust-harness.js && node scripts/electron-run.mjs dist/test/plugin-isolation-harness.js",
-    "verify:voice": "node dist/test/voice-harness.js && node scripts/electron-run.mjs scripts/verify-voice-ui.cjs",
+    "verify:voice": "node dist/test/voice-harness.js && node scripts/electron-run.mjs scripts/verify-voice-ui.cjs && node scripts/electron-run.mjs scripts/verify-voice-capture.cjs",
     "verify:delegation": "node scripts/electron-run.mjs dist/test/delegation-harness.js",
     "verify:local-files": "node dist/test/local-files-harness.js && node scripts/electron-run.mjs dist/test/local-files-agent-harness.js",
     "verify:office": "node dist/test/office-harness.js",
     "verify:copilot": "node scripts/electron-run.mjs scripts/verify-copilot.cjs",
-    "verify:calendar": "node scripts/electron-run.mjs dist/test/calendar-harness.js"
+    "verify:calendar": "node scripts/electron-run.mjs dist/test/calendar-harness.js",
+    "fetch:voice": "node scripts/fetch-whisper.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.124.0",

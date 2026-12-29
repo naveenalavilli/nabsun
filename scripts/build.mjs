@@ -127,6 +127,7 @@ function copyStatic() {
   for(const directory of ['standard_fonts','cmaps'])fs.cpSync(path.join(root,'node_modules/pdfjs-dist',directory),path.join(pdfOut,directory),{recursive:true});
   fs.copyFileSync(path.join(root,'node_modules/pdfjs-dist/LICENSE'),path.join(pdfOut,'LICENSE'));
   const jobs = [
+    ['src/renderer/shell/voice-worklet.js', 'renderer/shell/voice-worklet.js'],
     ['src/renderer/reminders/index.html', 'renderer/reminders/index.html'],
     ['src/renderer/shell/index.html', 'renderer/shell/index.html'],
     ['src/renderer/shell/styles.css', 'renderer/shell/styles.css'],

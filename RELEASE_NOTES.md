@@ -9,6 +9,12 @@ history. **Published** dates use America/Chicago. A tag, a draft release or a
 package-version change is not treated as proof of publication. Earlier versions
 are marked accordingly, and their behavior may differ from the current product.
 
+## Unreleased
+
+- Restore the existing assistant microphone button using bundled Whisper Base multilingual Q5_1 and whisper.cpp. Dictation runs entirely on-device on macOS, Windows, and Linux, with no system speech service or API subscription.
+- Record up to 60 seconds, click the microphone to transcribe, review the draft, then send. Escape, closing dictation, changing chats, or hiding the assistant cancels capture. Audio stays in memory and is never saved as a recording or uploaded.
+- Bundle about 57 MiB of verified speech weights, native speech engine, and MIT notices. Release gates require the speech payload and actual offline transcription. Camera/microphone capture regression uses a simulated microphone; live microphone quality still needs manual checking.
+
 ## 2.1.0-rc.1 - Release candidate (2026-12-28)
 
 - Fix location permissions incorrectly reporting Allowed sites as blocked by normalizing the browser engine's serialized origins. Support approximate-location requests, system Location Services shortcuts, and macOS location privacy declarations.

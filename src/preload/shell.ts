@@ -12,7 +12,7 @@ function on<T>(channel: string, cb: (payload: T) => void): () => void {
 }
 
 const api: ShellApi = {
-  voice:{availability:()=>ipcRenderer.invoke(CH.voiceAvailability),start:(sessionId,requestId,language)=>ipcRenderer.invoke(CH.voiceStart,sessionId,requestId,language),stop:requestId=>ipcRenderer.send(CH.voiceStop,requestId),onEvent:callback=>on(CH.voiceEvent,callback)},
+  voice:{availability:()=>ipcRenderer.invoke(CH.voiceAvailability),start:(sessionId,requestId,language)=>ipcRenderer.invoke(CH.voiceStart,sessionId,requestId,language),transcribe:(requestId,pcm)=>ipcRenderer.invoke(CH.voiceTranscribe,requestId,pcm),stop:requestId=>ipcRenderer.send(CH.voiceStop,requestId),onEvent:callback=>on(CH.voiceEvent,callback)},
   activity:{list:day=>ipcRenderer.invoke(CH.activityList,day),export:day=>ipcRenderer.invoke(CH.activityExport,day)},
   platform: process.platform,
   updates: {
