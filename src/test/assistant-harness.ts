@@ -215,35 +215,7 @@ async function main() {
     await until(() => startupUI.executeJavaScript('!!document.querySelector(".chat-welcome") && !document.querySelector("#view-chat").classList.contains("assistant-starting")'));
     await until(() => startupUI.executeJavaScript('document.querySelector(".welcome-sun img")?.naturalWidth === 92'));
     console.log('PASS assistant startup retries after a partial chat open without creating a second chat');
-    const passwordBounds = { ...win.contentBounds };
-    const originalSave = passwords.save;
-    let savedPasswords = 0;
-    try {
-      for (const outcome of ['save', 'dismiss', 'error']) {
-        passwords.save = () => {
-          if (outcome === 'error') throw new Error('Fixture secure storage failure');
-          savedPasswords++;
-          return undefined as never;
-        };
-        const login = { origin: 'https://password.test', username: 'fixture', password: 'fixture-only' };
-        win.setPendingLogin(login);
-        win.send(CH.pwPrompt, { origin: login.origin, username: login.username, isUpdate: false });
-        await until(() => win.shell.webContents.executeJavaScript('!document.querySelector("#password-bar").hidden'));
-        assert.equal(win.contentBounds.y, passwordBounds.y + 46);
-        await win.shell.webContents.executeJavaScript(`document.querySelector('${outcome === 'dismiss' ? '#pw-never' : '#pw-save'}').click()`);
-        await until(() => win.pendingLogin === null);
-        if (outcome === 'error') {
-          await until(() => win.shell.webContents.executeJavaScript('document.querySelector("#pw-message").textContent.includes("Fixture secure storage failure")'));
-          assert.equal(win.contentBounds.y, passwordBounds.y + 46, 'save errors remain visible until dismissed');
-          await win.shell.webContents.executeJavaScript('document.querySelector("#pw-never").click()');
-        }
-        await until(() => win.contentBounds.y === passwordBounds.y);
-        assert.deepEqual(win.contentBounds, passwordBounds, `${outcome} restores the whole page without a resize`);
-        await until(() => win.shell.webContents.executeJavaScript('document.querySelector("#password-bar").hidden'));
-      }
-      assert.equal(savedPasswords, 1);
-    } finally { passwords.save = originalSave; }
-    console.log('PASS Save, Not now, and error Dismiss restore the page bounds without a grey gap');
+
 
     const sessionCount = () => fs.readdirSync(path.join(tmp, 'sessions')).filter(name => name.endsWith('.json')).length;
     await until(() => win.window.contentView.children.includes(win.assistant.view) && sessionCount() === 1);
@@ -295,6 +267,35 @@ async function main() {
     console.log('PASS Just browse defers AI acknowledgement, hides Assistant, and asks on later Assistant use');
     const browserTab = win.tabs.create('about:blank');
     await until(() => !browserTab.wc.isLoading());
+    const passwordBounds = { ...browserTab.view.getBounds() };
+    const originalSave = passwords.save;
+    let savedPasswords = 0;
+    try {
+      for (const outcome of ['save', 'dismiss', 'error']) {
+        passwords.save = () => {
+          if (outcome === 'error') throw new Error('Fixture secure storage failure');
+          savedPasswords++;
+          return undefined as never;
+        };
+        const login = { origin: 'https://password.test', username: 'fixture', password: 'fixture-only' };
+        win.setPendingLogin(login);
+        win.send(CH.pwPrompt, { origin: login.origin, username: login.username, isUpdate: false });
+        await until(() => win.shell.webContents.executeJavaScript('!document.querySelector("#password-bar").hidden'));
+        assert.equal(browserTab.view.getBounds().y, passwordBounds.y + 46);
+        await win.shell.webContents.executeJavaScript(`document.querySelector('${outcome === 'dismiss' ? '#pw-never' : '#pw-save'}').click()`);
+        await until(() => win.pendingLogin === null);
+        if (outcome === 'error') {
+          await until(() => win.shell.webContents.executeJavaScript('document.querySelector("#pw-message").textContent.includes("Fixture secure storage failure")'));
+          assert.equal(browserTab.view.getBounds().y, passwordBounds.y + 46, 'save errors remain visible until dismissed');
+          await win.shell.webContents.executeJavaScript('document.querySelector("#pw-never").click()');
+        }
+        await until(() => browserTab.view.getBounds().y === passwordBounds.y);
+        assert.deepEqual(browserTab.view.getBounds(), passwordBounds, `${outcome} restores the whole page without a resize`);
+        await until(() => win.shell.webContents.executeJavaScript('document.querySelector("#password-bar").hidden'));
+      }
+      assert.equal(savedPasswords, 1);
+    } finally { passwords.save = originalSave; }
+    console.log('PASS Save, Not now, and error Dismiss restore the page bounds without a grey gap');
     const workspaceServer = http.createServer((req, res) => {
       res.setHeader('Content-Type', 'text/html');
       res.end(req.url === '/first' ? '<title>First hotel</title>' : '<title>Second hotel</title>');
