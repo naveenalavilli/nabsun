@@ -8,12 +8,14 @@ export interface CalendarInput {
 export interface CalendarEntry extends CalendarInput {
   id: string;
   dismissed: boolean;
+  timingIssue?: string;
   snoozedUntil?: number;
 }
 export interface CalendarSnapshot {
   entries: CalendarEntry[];
   due: CalendarEntry[];
   timeZone: string;
+  warnings?: string[];
 }
 export interface CalendarApi {
   list(): Promise<CalendarSnapshot>;

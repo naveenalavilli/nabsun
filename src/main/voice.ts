@@ -25,6 +25,23 @@ export function voiceWave(pcm: Int16Array): Buffer {
   return wave;
 }
 
+/** Remove decoder metadata, never ordinary bracketed words dictated by the user. */
+export function cleanVoiceTranscript(text: string): string {
+  return text.replace(/\[(?:BLANK_AUDIO|SILENCE|NO_SPEECH)\]|<\|[^|<>]*\|>/gi, '').replace(/\s+/g, ' ').trim();
+}
+/** Require sustained energy above the quiet floor; an isolated click is not speech. */
+export function hasVoiceEnergy(pcm: Int16Array): boolean {
+  let consecutive = 0;
+  for (let offset = 0; offset + 320 <= pcm.length; offset += 320) {
+    let sum = 0, mean = 0;
+    for (let i = offset; i < offset + 320; i++) { sum += pcm[i] * pcm[i]; mean += pcm[i]; }
+    const variance = sum / 320 - (mean / 320) ** 2;
+    consecutive = variance >= 100 ** 2 ? consecutive + 1 : 0;
+    if (consecutive >= 5) return true;
+  }
+  return false;
+}
+
 export class WhisperVoiceBackend implements VoiceBackend {
   private verified?: Promise<boolean>;
   constructor(private directory = path.join(process.resourcesPath || path.resolve(__dirname, '../..'), 'vendor/whisper')) {}
@@ -60,7 +77,7 @@ export class WhisperVoiceBackend implements VoiceBackend {
     signal.throwIfAborted();
     const wave = voiceWave(pcm);
     // Reject digital silence before invoking a recognizer that may hallucinate text.
-    if (!pcm.some(sample => Math.abs(sample) > 100)) return '';
+    if (!hasVoiceEnergy(pcm)) return '';
     return new Promise((resolve, reject) => {
       const child = spawn(this.executable(), ['-m', path.join(this.directory, pin.file), '-l', language,
         '-f', '-', '-otxt', '-of', '-', '-nt', '-np', '-ng', '-t', '4'], {
@@ -70,7 +87,7 @@ export class WhisperVoiceBackend implements VoiceBackend {
       const finish = (error?: Error) => {
         if (settled) return;
         settled = true; clearTimeout(timer); signal.removeEventListener('abort', abort);
-        if (error) { stopCliProcess(child); reject(error); } else resolve(text.trim());
+        if (error) { stopCliProcess(child); reject(error); } else resolve(cleanVoiceTranscript(text));
       };
       const abort = () => finish(Error('Dictation cancelled.'));
       const timer = setTimeout(() => finish(Error('Transcription took too long. Try a shorter recording.')), 120_000);
@@ -94,17 +111,17 @@ export class WhisperVoiceBackend implements VoiceBackend {
 export class VoiceManager {
   private active?: {
     owner: number; sessionId: string; requestId: string; language: string;
-    granted: boolean; processing: boolean; controller: AbortController;
+    granted: boolean; recording: boolean; processing: boolean; controller: AbortController;
     timer?: ReturnType<typeof setTimeout>; emit: (event: VoiceEvent) => void;
   };
-  constructor(private backend: VoiceBackend = new WhisperVoiceBackend()) {}
+  constructor(private backend: VoiceBackend = new WhisperVoiceBackend(), private deadlines = { startup: 120_000, recording: 75_000 }) {}
   availability() { return this.backend.availability(); }
   canCapture(owner: number) { return !!this.active && this.active.owner === owner && this.active.granted && !this.active.processing; }
   async start(owner: number, sessionId: string, requestId: string, language: string,
     emit: (event: VoiceEvent) => void, consent: () => Promise<boolean>): Promise<boolean> {
     if (this.active) throw Error('Dictation is already starting or listening. Stop it first.');
     if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/i.test(requestId)) throw Error('Invalid dictation request.');
-    const active = { owner, sessionId, requestId, language, emit, granted: false, processing: false,
+    const active = { owner, sessionId, requestId, language, emit, granted: false, recording: false, processing: false,
       controller: new AbortController(), timer: undefined as ReturnType<typeof setTimeout> | undefined };
     this.active = active;
     try {
@@ -116,18 +133,30 @@ export class VoiceManager {
       if (this.active !== active) return false;
       if (!allowed) { this.stop(owner, requestId); return false; }
       active.granted = true;
-      // Renderer finishes recording at 60 seconds. This main-process deadline
-      // also revokes a stalled UI's lease independently of renderer timers.
-      active.timer = setTimeout(() => this.stop(owner, requestId), 75_000);
+      active.timer = setTimeout(() => this.expire(owner, requestId, 'Microphone approval took too long. Please try dictation again.'), this.deadlines.startup);
       return true;
     } catch (error) {
       if (this.active === active) this.stop(owner, requestId);
       throw error;
     }
   }
+  recordingStarted(owner: number, requestId: string): boolean {
+    const active = this.active;
+    if (!active || active.owner !== owner || active.requestId !== requestId || !active.granted || active.processing || active.recording) return false;
+    active.recording = true;
+    clearTimeout(active.timer);
+    active.timer = setTimeout(() => this.expire(owner, requestId, 'Recording timed out before transcription. Please try again.'), this.deadlines.recording);
+    return true;
+  }
+  private expire(owner: number, requestId: string, message: string) {
+    const active = this.active;
+    if (!active || active.owner !== owner || active.requestId !== requestId) return;
+    active.emit({ type: 'error', text: message, sessionId: active.sessionId, requestId });
+    this.stop(owner, requestId);
+  }
   async transcribe(owner: number, requestId: string, pcm: Int16Array): Promise<void> {
     const active = this.active;
-    if (!active || active.owner !== owner || active.requestId !== requestId || !active.granted || active.processing)
+    if (!active || active.owner !== owner || active.requestId !== requestId || !active.granted || !active.recording || active.processing)
       throw Error('No matching dictation recording.');
     voiceWave(pcm); // Validate before marking the single submission as consumed.
     active.processing = true;

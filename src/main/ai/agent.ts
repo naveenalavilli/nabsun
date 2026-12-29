@@ -590,7 +590,7 @@ export class Agent {
       if (input.tabId !== undefined && input.tabId !== run.scheduledTab) throw Error('Scheduled tasks can only use their own tab.');
       return { tabId: run.scheduledTab, url };
     }
-    if(tool?.source==='local-files')return {tabId:null,url:null};
+    if(tool?.source==='local-files'||tool?.source==='calendar')return {tabId:null,url:null};
     const explicit = typeof input.tabId === 'string' ? input.tabId : null;
     const chosen = explicit ?? this.toolContext(run).getAgentTabId() ?? (tool?.name.startsWith('browser_')?this.deps.tabs.activeTabId:null);
     const tab = chosen ? this.deps.tabs.byId(chosen) : null;

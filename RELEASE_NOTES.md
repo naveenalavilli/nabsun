@@ -9,6 +9,16 @@ history. **Published** dates use America/Chicago. A tag, a draft release or a
 package-version change is not treated as proof of publication. Earlier versions
 are marked accordingly, and their behavior may differ from the current product.
 
+## Unreleased
+
+- Restore trusted assistant clipboard writes without granting clipboard reads or website access.
+- Ignore Whisper non-speech markers and quiet/impulsive noise. Start the recording deadline after microphone readiness and show an explicit error if it expires.
+- Keep Calendar usable when individual saved entries have invalid local times or malformed legacy data. Preserve rejected data, show repair guidance, and continue other reminders.
+- Keep calendar approvals independent of tab changes; paginate and filter assistant calendar queries, with upcoming plans shown first by default.
+- Recognize native touch input for pop-ups while retaining the one-window-per-gesture limit. Automated touch coverage passes; physical touchscreen confirmation is still outstanding.
+- Copy the original address from error pages and let already-approved camera/microphone requests reach OS consent independently.
+- Build Whisper without BMI2/SSE4.2 assumptions and use native Windows tar when building from Git Bash.
+
 ## 2.1.0-rc.2 - Release candidate (2026-12-29)
 
 - Includes all calendar, ribbon, site-permission, and pop-up updates from 2.1.0-rc.1.

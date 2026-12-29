@@ -158,6 +158,7 @@ export function registerIpc(deps: IpcDeps): void {
     });
   });
   ipcMain.on(CH.voiceStop,(event,requestId:string)=>voice.stop(event.sender.id,requestId));
+  ipcMain.handle(CH.voiceRecordingStarted,(event,requestId:string)=>voice.recordingStarted(event.sender.id,requestId));
   ipcMain.handle(CH.voiceTranscribe,(event,requestId:string,pcm:Int16Array)=>voice.transcribe(event.sender.id,requestId,pcm));
   ipcMain.handle(CH.updateCheck, async (_event, manual?: boolean) => {
     const status = await updates.check(manual === true);

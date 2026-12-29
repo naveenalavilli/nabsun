@@ -89,6 +89,9 @@ export class VoiceInput {
       const capture = this.capture = this.makeCapture();
       await capture.start(() => { void this.finish(); });
       if (generation !== this.generation || this.requestId !== id) { capture.cancel(); return; }
+      const ready = await window.nabsun.voice.recordingStarted(id);
+      if (generation !== this.generation || this.requestId !== id) { capture.cancel(); return; }
+      if (!ready) { capture.cancel(); this.stop(); return; }
       this.recording = true; this.render(true);
       this.status.textContent = 'Recording locally (up to 60 seconds). Click the microphone to transcribe; Escape cancels.';
     } catch (error) {

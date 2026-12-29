@@ -32,7 +32,7 @@ if (!validEngine) {
   try {
     const archive = path.join(work, 'source.tar.gz');
     download(`https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v${pin.engineVersion}.tar.gz`, archive, pin.sourceSha256);
-    execFileSync('tar', ['-xzf', archive, '-C', work]);
+    execFileSync(process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar', ['-xzf', archive, '-C', work]);
     const source = path.join(work, `whisper.cpp-${pin.engineVersion}`);
     const build = path.join(work, 'build');
     const cmake = process.env.NABSUN_CMAKE || 'cmake';
@@ -40,7 +40,7 @@ if (!validEngine) {
       '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_POLICY_VERSION_MINIMUM=3.5', '-DCMAKE_POLICY_DEFAULT_CMP0091=NEW',
       '-DBUILD_SHARED_LIBS=OFF', '-DGGML_NATIVE=OFF', '-DGGML_OPENMP=OFF',
       '-DGGML_METAL=OFF', '-DGGML_ACCELERATE=OFF', '-DGGML_CUDA=OFF',
-      '-DGGML_AVX=OFF', '-DGGML_AVX2=OFF', '-DGGML_FMA=OFF', '-DGGML_F16C=OFF',
+      '-DGGML_BMI2=OFF', '-DGGML_SSE42=OFF', '-DGGML_AVX=OFF', '-DGGML_AVX2=OFF', '-DGGML_FMA=OFF', '-DGGML_F16C=OFF',
       '-DWHISPER_BUILD_TESTS=OFF', '-DWHISPER_BUILD_SERVER=OFF', '-DWHISPER_BUILD_IS_DEV=OFF',
       ...(process.platform === 'darwin' ? [`-DCMAKE_OSX_DEPLOYMENT_TARGET=${pin.minimumMacOS}`] : []),
       ...(process.platform === 'win32' ? ['-A', process.arch === 'arm64' ? 'ARM64' : 'x64', '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded'] : []),

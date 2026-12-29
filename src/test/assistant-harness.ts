@@ -294,6 +294,9 @@ async function main() {
       assert.equal(await ribbonShell.executeJavaScript('window.nabsun.window.ribbonAction("screenshot").then(r=>r.canceled)'),true);
       let copied='';clipboard.writeText=async text=>{copied=text};
       await ribbonShell.executeJavaScript('window.nabsun.window.ribbonAction("copy-link")');assert.equal(copied,'about:blank');
+      browserTab.failedUrl='https://failed.example/original';
+      await ribbonShell.executeJavaScript('window.nabsun.window.ribbonAction("copy-link")');assert.equal(copied,'https://failed.example/original');
+      browserTab.failedUrl=null;
       browserTab.wc.print=((options:Electron.WebContentsPrintOptions,callback:(success:boolean,reason:string)=>void)=>{assert.equal(options.silent,false);callback(false,'cancelled')}) as typeof printPage;
       assert.equal(await ribbonShell.executeJavaScript('window.nabsun.window.ribbonAction("print").then(r=>r.canceled)'),true);
       win.openWorkspace('settings');

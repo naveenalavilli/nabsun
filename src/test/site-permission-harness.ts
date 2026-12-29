@@ -97,6 +97,14 @@ async function main() {
     await window.loadURL(origin+'/changed');answerPrompt!('remember');
     assert.equal(await pendingRequest,false);assert.equal(pendingSites.list().length,0,'navigation invalidates unanswered prompts');
     assert.throws(()=>pendingSites.set('file:///tmp','camera','allow'));
+    const pendingSystem = new Map<string,(allowed:boolean)=>void>();
+    const concurrentSites = new SitePermissions(undefined,{persistent:false,mediaAccess:devices=>new Promise(resolve=>pendingSystem.set(devices.join(','),resolve))});
+    concurrentSites.set(origin,'camera','allow');concurrentSites.set(origin,'microphone','allow');
+    const cameraPending=concurrentSites.request(window.webContents,origin,['camera']);
+    const micPending=concurrentSites.request(window.webContents,origin,['microphone']);
+    assert.equal(pendingSystem.size,2,'distinct allowed devices both reach OS approval');
+    pendingSystem.get('camera')!(true);pendingSystem.get('microphone')!(true);
+    assert.deepEqual(await Promise.all([cameraPending,micPending]),[true,true]);
     console.log('PASS OS refusal, stale navigation prompts, and permission origin validation');
     let locationPrompts=0;
     const locationSites=new SitePermissions(async(_origin,capabilities)=>{locationPrompts++;assert.deepEqual(capabilities,['location']);return 'once';},{persistent:false});
@@ -163,6 +171,17 @@ async function main() {
       const blank=tabs.create('about:blank');await waitFor(()=>!blank.wc.isLoading());
       const beforeBlank=tabs.all.length;await blank.wc.executeJavaScript("window.open('about:blank');void 0");
       assert.equal(tabs.all.length,beforeBlank,'opaque origins must also respect the browser popup default');
+      tabs.activate(opener.id);tabs.setBounds({x:0,y:0,width:900,height:600});host.showInactive();opener.wc.focus();
+      await opener.wc.executeJavaScript(`document.body.innerHTML='<button id="touch" style="position:absolute;left:10px;top:10px;width:150px;height:80px">Sign in</button>';document.querySelector('#touch').onclick=()=>{window.open('/touch-child','_blank');window.open('/touch-flood','_blank')};void 0`);
+      opener.wc.debugger.attach('1.3');
+      await opener.wc.debugger.sendCommand('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
+      const beforeTouch=tabs.all.length;
+      await opener.wc.debugger.sendCommand('Input.synthesizeTapGesture',{x:60,y:40,gestureSourceType:'touch'});
+      await waitFor(()=>tabs.all.length===beforeTouch+1);
+      await new Promise(resolve=>setTimeout(resolve,100));
+      assert.equal(tabs.all.length,beforeTouch+1,'one touch tap allows one popup, not a flood');
+      opener.wc.debugger.detach();
+      console.log('PASS Chromium touch tap opens a sign-in popup while blocking the second window');
       console.log('PASS popup default blocking, counts, site allow/block/reset, browser default, one-window gesture and preserved opener');
     }finally{tabs.destroyAll();host.destroy();}
   } finally {

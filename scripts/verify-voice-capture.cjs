@@ -22,6 +22,7 @@ app.commandLine.appendSwitch('use-file-for-fake-audio-capture', path.resolve('sc
   try {
     await win.loadFile(ui);
     assert.equal(await win.webContents.executeJavaScript(`navigator.mediaDevices.getUserMedia({audio:true}).then(s=>{s.getTracks().forEach(t=>t.stop());return 'allowed'},()=> 'denied')`),'denied');
+    assert.equal(await win.webContents.executeJavaScript(`navigator.permissions.query({name:'clipboard-write'}).then(p=>p.state)`),'granted','trusted panel clipboard writes remain allowed without a microphone lease');
     granted=true;
     assert.equal(await win.webContents.executeJavaScript(`navigator.mediaDevices.getUserMedia({video:true}).then(s=>{s.getTracks().forEach(t=>t.stop());return 'allowed'},()=> 'denied')`),'denied');
     await win.webContents.executeJavaScript(capture.outputFiles[0].text);

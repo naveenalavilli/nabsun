@@ -16,7 +16,7 @@ export function browserRibbonActions(win: AppWindow) {
       win.tabs.zoom(tab.id, action === 'zoom-in' ? 'in' : action === 'zoom-out' ? 'out' : 'reset');
       return { message: `Page zoom ${Math.round(contents.getZoomFactor() * 100)}%` };
     }
-    if (action === 'copy-link') { await clipboard.writeText(contents.getURL()); return { message: 'Page link copied.' }; }
+    if (action === 'copy-link') { await clipboard.writeText(tab.failedUrl ?? contents.getURL()); return { message: 'Page link copied.' }; }
     busy = true;
     try {
       if (action === 'print') return await new Promise<RibbonResult>((resolve, reject) => {

@@ -627,15 +627,22 @@ export class TabManager extends EventEmitter {
     const update = () => this.emitUpdate();
     let popupGestureAt = 0;
     let mouseGestureConsumed = false;
+    let touchGestureAt = 0;
     wc.on('before-mouse-event', (_event, input) => {
-      if (input.type === 'mouseDown') { mouseGestureConsumed = false; popupGestureAt = Date.now(); }
+      if (input.type === 'mouseDown' && !(mouseGestureConsumed && Date.now() - touchGestureAt < 1000)) { mouseGestureConsumed = false; popupGestureAt = Date.now(); }
       else if (input.type === 'mouseUp' && !mouseGestureConsumed) popupGestureAt = Date.now();
+    });
+    // Native touch events do not necessarily synthesize before-mouse-event.
+    // Arm once on touch start; ending/click synthesis must not rearm a consumed tap.
+    wc.on('input-event', (_event, input) => {
+      if (input.type === 'touchStart') { touchGestureAt = Date.now(); popupGestureAt = touchGestureAt; mouseGestureConsumed = false; }
+      if (input.type === 'touchCancel' || input.type === 'touchScrollStarted') { popupGestureAt = 0; touchGestureAt = 0; }
     });
     wc.on('before-input-event', (_event, input) => {
       if (input.type === 'keyDown' && !input.isAutoRepeat && ['Enter', ' '].includes(input.key)) popupGestureAt = Date.now();
     });
     wc.on('did-start-navigation', details => {
-      if (details.isMainFrame && !details.isSameDocument) { popupGestureAt = 0; tab.blockedPopups = 0; update(); }
+      if (details.isMainFrame && !details.isSameDocument) { popupGestureAt = 0; touchGestureAt = 0; tab.blockedPopups = 0; update(); }
     });
 
     // Isolated mode applies zoom without affecting other tabs on the same site.

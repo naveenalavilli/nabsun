@@ -80,9 +80,11 @@ export class SitePermissions {
     const current = () => !wc.isDestroyed() && permissionOrigin(wc.getURL()) === origin && this.epochs.get(wc.id) === epoch;
     if (capabilities.some(cap => this.decision(origin, cap) === 'block')) return false;
     const missing = [...new Set(capabilities)].filter(cap => !this.allowed(origin, cap, wc));
-    const key = origin + '|' + [...missing].sort().join(',');
-    if (this.pending.has(key)) return false;
-    this.pending.add(key);
+    // Only unanswered site prompts are deduplicated. Already-approved camera
+    // and microphone requests must not share an empty key while OS consent waits.
+    const key = missing.length ? origin + '|' + [...missing].sort().join(',') : undefined;
+    if (key && this.pending.has(key)) return false;
+    if (key) this.pending.add(key);
     try {
       if (missing.length) {
         const decision = await this.prompt(origin, missing);
@@ -99,6 +101,6 @@ export class SitePermissions {
       }
       const systemAllowed = await this.mediaAccess(capabilities.filter((cap): cap is MediaDevice => cap === 'camera' || cap === 'microphone'));
       return systemAllowed && current() && capabilities.every(cap => this.allowed(origin, cap, wc));
-    } finally { this.pending.delete(key); }
+    } finally { if (key) this.pending.delete(key); }
   }
 }

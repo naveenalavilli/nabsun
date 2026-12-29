@@ -97,6 +97,7 @@ jobs:
       - run: npm run build
       - run: node --test scripts/verify-branch-release.cjs
       - run: node dist/test/audit-harness.js
+      - run: node --test scripts/verify-whisper-build.cjs
       - name: Build bundled Whisper Base speech engine
         run: npm run fetch:voice
       - name: Verify actual offline speech recognition

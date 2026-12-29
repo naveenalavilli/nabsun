@@ -337,7 +337,7 @@
       let calendarEntries = [];
       let busy = false;
       let revision = 0;
-      const refresh = snapshot => { revision++; calendarEntries = snapshot.entries; render(grid.contains(document.activeElement)); };
+      const refresh = snapshot => { revision++; calendarEntries = snapshot.entries; status.textContent = snapshot.warnings?.join(' ') || 'Connected to the assistant · ' + snapshot.timeZone; render(grid.contains(document.activeElement)); };
       const change = async operation => {
         if (busy) return false;
         busy = true; submit.disabled = true;
@@ -345,7 +345,7 @@
           const before = revision;
           const snapshot = await operation();
           if (revision === before) refresh(snapshot);
-          status.textContent = 'Saved on this device. Connected to the assistant.';
+          status.textContent = snapshot.warnings?.join(' ') || 'Saved on this device. Connected to the assistant.';
           return true;
         } catch (error) {
           status.textContent = error instanceof Error ? error.message : 'Could not save your calendar changes.';
@@ -372,6 +372,7 @@
           const [hours, minutes] = entry.time.split(':').map(Number);
           details.textContent += ' · ' + timeLabel.format(new Date(2000, 0, 1, hours, minutes));
         }
+        if (entry.timingIssue) details.textContent += ' · ' + entry.timingIssue;
         if (entry.dismissed) details.textContent += ' · Alert dismissed';
         else if (entry.snoozedUntil) details.textContent += ' · Snoozed until ' + new Date(entry.snoozedUntil).toLocaleString();
         const actions = document.createElement('div');
@@ -491,7 +492,7 @@
         const snapshot = await api.list();
         if (revision === before) refresh(snapshot);
         submit.disabled = false;
-        status.textContent = 'Connected to the assistant · ' + snapshot.timeZone;
+        status.textContent = snapshot.warnings?.join(' ') || 'Connected to the assistant · ' + snapshot.timeZone;
       } catch { status.textContent = 'Could not load Calendar. Reopen it to retry. Your existing entries are kept.'; }
 
     }

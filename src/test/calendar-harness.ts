@@ -46,7 +46,13 @@ async function main() {
   let calendar = new CalendarStore(() => now);
   assert.throws(() => calendar.importLegacy('{invalid'));
   assert.equal(calendar.migrated, false, 'failed migration keeps legacy data eligible for retry');
-  calendar.importLegacy(null);
+  calendar.importLegacy(JSON.stringify([null, {id:'old-bad',title:'Bad',date:'bad',time:'',kind:'reminder'},
+    {id:'old-good',title:'Migrated good',date:'2027-01-10',time:'',kind:'reminder'}]));
+  assert.equal(calendar.snapshot().entries.length,1);
+  assert.equal(calendar.snapshot().entries[0].id,'old-good');
+  assert.equal(calendar.snapshot().warnings?.length,1);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(tmp,'calendar.json'),'utf8')).rejectedEntries.length,2);
+  calendar.remove('old-good');
   const dateOnly = calendar.save({ title: 'Date only', date: '2027-01-11', time: '', kind: 'reminder' });
   const timed = calendar.save({ title: '<img src=x onerror=alert(1)>', date: '2027-01-11', time: '09:00', kind: 'appointment' });
   assert.equal(calendar.snapshot().due.length, 0);
@@ -74,7 +80,18 @@ async function main() {
   assert.throws(() => calendar.save({ ...dateOnly, title: ' ' }));
   const oldZone = process.env.TZ;
   try {
+    process.env.TZ = 'America/Phoenix';
+    const shifted = calendar.save({title:'Timezone change', date:'2027-03-14', time:'02:30',kind:'reminder'});
+    const healthy = calendar.save({title:'Other due reminder',date:'2027-01-12',time:'',kind:'reminder'});
     process.env.TZ = 'America/Chicago';
+    assert(calendar.snapshot().due.some(entry=>entry.id===healthy.id), 'invalid local time must not stop healthy reminders');
+    assert(calendar.snapshot().entries.find(entry=>entry.id===shifted.id)?.timingIssue);
+    assert(calendar.snapshot().warnings?.some(warning=>warning.includes('Timezone change')&&warning.includes('2027-03-14')));
+    assert.doesNotThrow(()=>calendar.tick());
+    assert(!calendar.snapshot().due.some(entry=>entry.id===shifted.id));
+    calendar.save({...shifted,time:'03:30'});
+    assert(!calendar.snapshot().entries.find(entry=>entry.id===shifted.id)?.timingIssue);
+    calendar.remove(shifted.id);calendar.remove(healthy.id);
     assert.throws(() => calendarDate('2027-03-14', '02:30'), /does not exist/);
     assert.equal(calendarDate('2027-03-14', '') - calendarDate('2027-03-13', ''), 23 * 60 * 60_000);
   } finally { if (oldZone === undefined) delete process.env.TZ; else process.env.TZ = oldZone; }
@@ -89,6 +106,16 @@ async function main() {
   const abort = new AbortController(); abort.abort();
   await assert.rejects(tools[1].handler({ title: 'Stopped', date: '2027-01-11', time: '', kind: 'reminder' }, { signal: abort.signal } as ToolContext), /Stopped/);
   assert(!calendar.snapshot().entries.some(entry => entry.title === 'Stopped'));
+  for (let i=0;i<50;i++) calendar.save({title:'Old '+i,date:'2020-01-01',time:'',kind:'appointment'});
+  calendar.save({title:'Future plan',date:'2028-01-01',time:'',kind:'appointment'});
+  const listed=JSON.parse(await tools[0].handler({}, {} as ToolContext) as string);
+  assert(listed.entries.some((entry:{title:string})=>entry.title==='Future plan'));
+  assert(!listed.entries.some((entry:{title:string})=>entry.title.startsWith('Old ')));
+  const historyPage=JSON.parse(await tools[0].handler({include_past:true,limit:2}, {} as ToolContext) as string);
+  assert.equal(historyPage.entries.length,2);assert.equal(historyPage.nextOffset,2);
+  const nextPage=JSON.parse(await tools[0].handler({include_past:true,limit:2,offset:historyPage.nextOffset}, {} as ToolContext) as string);
+  assert.notEqual(nextPage.entries[0].id,historyPage.entries[0].id);
+  console.log('PASS timezone changes, per-entry migration recovery and bounded upcoming/history calendar queries');
   const mainFrame = { url: 'nabsun://desk/?view=calendar' };
   const sender = { isDestroyed: () => false, mainFrame };
   const trustedEvent = { sender, senderFrame: mainFrame };
@@ -176,7 +203,7 @@ async function main() {
   let approvalCount = 0;
   for (const allow of [false, true]) {
     const provider = new CalendarProvider();
-    approvals.setEmitter(request => { approvalCount++; approvals.resolve(request.id, allow ? 'allow' : 'deny'); });
+    approvals.setEmitter(request => { approvalCount++; win.tabs.create('about:blank'); approvals.resolve(request.id, allow ? 'allow' : 'deny'); });
     const agent = new Agent({ providers: new Map([['anthropic', provider]]), settings, history, sessions, approvals, questions,
       tabs: win.tabs, userDataPath: tmp, getTools: () => calendarTools(calendar), emit: () => {} });
     const chat = sessions.create();
