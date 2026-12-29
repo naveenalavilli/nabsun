@@ -9,7 +9,7 @@ history. **Published** dates use America/Chicago. A tag, a draft release or a
 package-version change is not treated as proof of publication. Earlier versions
 are marked accordingly, and their behavior may differ from the current product.
 
-## Unreleased
+## 2.1.0-rc.3 - Release candidate (2026-12-29)
 
 - Restore trusted assistant clipboard writes without granting clipboard reads or website access.
 - Ignore Whisper non-speech markers and quiet/impulsive noise. Start the recording deadline after microphone readiness and show an explicit error if it expires.
