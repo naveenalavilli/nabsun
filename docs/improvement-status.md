@@ -38,31 +38,22 @@ a private-mode guarantee, or a passing macOS/Linux test.
 
 ## Chat dictation
 
-The microphone button uses the installed Windows desktop speech recognizer,
-without a new account, an audio upload, or an additional model download.
-Each recording asks for explicit consent and lasts at most one minute. Recognized
-phrases appear in the current draft; users review the words and press Send.
-The microphone button, Escape, changing chats, hiding the chat, minimizing or
-closing its window stop dictation. Late recognizer output cannot change another
-chat's draft. Windows microphone access and a working default input device are
-required. Languages are limited to installed Windows speech recognizers; restart
-Nabsun after installing another speech language.
+Current source / 2.1.0-rc.4: the microphone button starts English dictation using
+bundled Whisper Base Q5_1 and whisper.cpp on Windows, macOS, and Linux. It does
+not use a system speech recognizer or cloud transcription. There is no repeated
+app confirmation; system microphone permission still applies.
 
-macOS and Linux currently show system dictation guidance instead of starting an
-in-app recorder. On Mac, enable Dictation in System Settings > Keyboard and use
-the microphone key or the configured shortcut while the message box is focused.
-On Windows without a desktop recognizer, the fallback is Windows+H. These OS
-features have their own language support and privacy settings.
+A live waveform shows microphone input. Stop transcribes up to one minute into
+the current draft, then closes quietly. Sending remains a separate user action.
+Escape, changing chats, hiding the assistant, or closing capture discards the audio.
+Audio stays in memory. Meeting-participant audio capture and the Chrome/Edge
+extension are deferred.
 
-Evidence: voice-manager consent, ownership, cancellation, Unicode and missing-language
-fixtures pass; the real Windows recognizer discovery found en-US. A generated
-English speech WAV was transcribed as “Hello this is a test message for the browser”
-by the real installed engine. The assistant UI fixture verifies multilingual draft
-insertion, no automatic send, Stop and late-output rejection. Live microphone
-quality and macOS/Linux user dictation remain manual checks.
-
-Implementation references: Microsoft's [desktop recognition API](https://learn.microsoft.com/en-us/dotnet/api/system.speech.recognition.speechrecognitionengine.recognize?view=netframework-4.8)
-and Apple's [Dictation instructions](https://support.apple.com/en-gb/guide/mac-help/mh40584/26/mac/26).
+Regression coverage includes actual bundled Whisper inference and quiet-noise
+suppression, native capture with a synthetic microphone, live waveform levels,
+English selection, direct startup, Stop, draft-only insertion, cancellation,
+permission-delay timing, and stale-result rejection. Live microphone quality,
+physical touchscreen input, and a live Zoom call remain manual checks.
 
 ## Regression review: 2026-11-10
 

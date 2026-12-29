@@ -20,7 +20,7 @@ and [Security](SECURITY.md) for the threat model.
 | Page bridge | Structured page tools in an isolated JavaScript world |
 | MCP bridge | Authenticated loopback access for external agents |
 | Parser and Office workers | Bounded document parsing and Office package transformations |
-| Native children | Local inference, hosted CLIs, approved integrations, and Windows dictation |
+| Native children | Local inference, hosted CLIs, approved integrations, and offline Whisper dictation |
 
 ```mermaid
 flowchart TB
@@ -77,8 +77,16 @@ starting origin. It uses a restricted browser tool list under a fixed time
 and step budget, with explicit approval required for actions that can change
 the page.
 
-The New Tab shortcuts open bundled offline desk and games pages. The desk
-stores to-dos, notes, and calendar entries locally in the browser profile.
+The top-left New Tab shortcuts open bundled offline desk and games pages. To-dos
+and notes use page storage. `CalendarStore` migrates Calendar entries into a shared
+local JSON store used by the desk, assistant tools, and reminder view. Timed entries
+become due 15 minutes before their local time; date-only entries use 09:00. A
+15-second scheduler checks while the app runs, and overdue alerts appear on launch.
+Snooze stores a new deadline 10 minutes ahead; dismissal persists across restarts.
+Individual malformed rows are retained in `rejectedEntries`. A durable acknowledged
+count lets the Calendar page dismiss the recovery notice without deleting those
+rows, while later malformed rows trigger a new notice. Local-time repair guidance
+is limited to undismissed entries.
 
 ## Page tools
 
@@ -336,9 +344,15 @@ path. The default local sink uses a daily hash chain and durable checkpoint,
 redacts values to fingerprints and blocks further actions after recording failure.
 Its viewer/export is available only to trusted application UI.
 
-Dictation is temporarily hidden and is not initialized by the chat renderer.
-The retained Windows recognizer implementation and its isolated tests remain
-for future reliability work; no cloud transcription is used.
+The assistant microphone starts a main-process-owned recording lease without an
+app confirmation dialog. System microphone permission remains required. An
+AudioWorklet captures bounded 16 kHz PCM in memory and supplies live amplitude
+levels for the waveform. The mic becomes a Stop control; finishing sends PCM to
+the bundled whisper.cpp child over stdin. Whisper Base Q5_1 runs locally in English.
+The draft receives the result without automatic submission or a completion banner.
+Capture readiness starts the recording deadline independently of permission delay.
+Cancellation, chat ownership, and generation checks reject late results. No system
+speech service, meeting-tab capture, audio file, or remote transcription is used.
 
 New profiles show a versioned, unchecked usage acknowledgement before onboarding.
 Acceptance is saved durably before the guide opens; save failure leaves it

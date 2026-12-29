@@ -9,13 +9,15 @@ history. **Published** dates use America/Chicago. A tag, a draft release or a
 package-version change is not treated as proof of publication. Earlier versions
 are marked accordingly, and their behavior may differ from the current product.
 
-## Unreleased
+## 2.1.0-rc.4 - Release candidate (2026-12-29)
 
-- Stop requesting alert repairs for dismissed calendar entries. Add a persistent Dismiss recovery notice action that keeps malformed data available for recovery and shows a new notice if more malformed entries appear.
+- Stop requesting alert repairs for dismissed Calendar entries. **Dismiss recovery notice** clears the malformed-entry warning across restarts without deleting preserved data; newly malformed entries produce a fresh notice.
+- Show timed Calendar alerts 15 minutes before the event, including when that falls on the previous day. Date-only alerts stay at 9 a.m.; Snooze still delays by 10 minutes.
+- Start English dictation directly from the microphone button. Show a live audio waveform and a Stop icon to transcribe into the draft, then close quietly without a completion message. Remove the repeated app confirmation and language selector; system microphone permission still applies.
+- Move Games, Calendar, and the other offline utilities to the top-left of New Tab.
+- Update the user guide, privacy description, architecture, and dictation status documentation to match the current behavior.
 
-- Show timed calendar alerts 15 minutes before the event. Date-only alerts stay at 9 a.m.; Snooze still delays by 10 minutes.
-
-- Start English dictation directly from the microphone button, with a live audio-level waveform and a Stop icon to transcribe into the draft. Remove the repeated app confirmation and language selector.
+Meeting-participant audio capture and the Chrome/Edge extension are deferred and are not included. This remains an unsigned preview; physical touchscreen and live-call validation remain manual checks.
 
 ## 2.1.0-rc.3 - Release candidate (2026-12-29)
 

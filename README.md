@@ -217,12 +217,15 @@ the ChatGPT, Claude, or GitHub Copilot account connection or a supported API.
 For on-device image analysis, add a compatible vision GGUF and its matching
 image projector under Advanced settings for Local AI. Changes apply to the next
 Local AI task after active tasks finish.
-The standard Local AI assistant model remains text-only. Use the microphone beside
-the message box to record up to 60 seconds, then click it again to transcribe with
-bundled Whisper Base (multilingual Q5_1). Review the draft and press Send yourself.
+The standard Local AI assistant model remains text-only. Click the microphone beside
+the message box to start English dictation directly. A live waveform shows microphone
+activity; click the **Stop** icon to transcribe up to 60 seconds with bundled Whisper
+Base (multilingual Q5_1, currently configured for English). The recording panel closes
+quietly when the words reach your draft. Press **Send** when ready.
 Escape or closing dictation cancels and discards audio. Recognition runs on this
 computer without system dictation, an API key, or a network connection. Audio is
-held in memory, never saved as a recording. Accuracy varies by language and noise.
+held in memory, never saved as a recording. System microphone permission still
+applies. Dictation captures the default microphone, not meeting-tab or system audio.
 
 Source builds: `npm run fetch:voice` builds the pinned whisper.cpp engine using
 CMake and a C++ compiler, and downloads checksum-verified Base weights (57 MiB).
@@ -285,16 +288,23 @@ putting the task name or result on the lock screen.
 Use **Run now (read-only)** to test a check without changing its next run. A
 preview can read the loaded page and report its findings without editing it.
 
-New Tab has shortcuts to a to-do list with optional deadlines, a scratchpad, a
-calendar for local entries and to-do deadlines, a Pomodoro timer, and two offline
+The top-left of New Tab has shortcuts to a to-do list with optional deadlines, a
+scratchpad, a calendar for local entries and to-do deadlines, a Pomodoro timer, and two offline
 games. The to-do list, notes, and calendar entries are stored in your browser
 profile. The assistant can list, add, edit, and remove built-in Calendar entries;
 calendar changes follow your action approval settings. Ask, for example, “Remind
-me to register on January 11 at 9 a.m.” Due entries appear at the browser’s top
-right with **Snooze 10 min** and **Dismiss**, even with the Calendar tab closed.
+me to register on January 11 at 9 a.m.” Timed entries alert 15 minutes before their
+scheduled time at the browser’s top right with **Snooze 10 min** and **Dismiss**, even with the Calendar tab closed.
 Responses persist across restarts. Times use the browser’s local time zone;
 date-only entries alert at 9 a.m. Nabsun must be open for an alert to appear;
 missed reminders appear on the next launch. Existing entries migrate automatically.
+If a saved local time no longer exists after a time-zone change, Calendar identifies
+undismissed entries that need editing while other reminders continue. Dismissed entries
+have no alert-repair warning. Malformed entries are preserved separately for recovery;
+use **Dismiss recovery notice** to hide that notice, even when Calendar is empty.
+Dismissal survives restarts without deleting recovery data. Newly malformed entries
+show a new notice.
+
 This is the local Nabsun calendar, without external calendar account syncing.
 
 Use **Ctrl/Cmd + Plus**, **Minus**, or **0** to zoom a webpage or reset

@@ -108,9 +108,11 @@ request; do not include more personal information than necessary.
 ## Offline voice input
 
 Assistant dictation uses bundled Whisper Base and whisper.cpp on your computer.
-It asks before recording, stops after at most 60 seconds, and keeps audio in
-memory rather than saving recording files. Escape, leaving the chat, or closing
-dictation cancels capture. Audio is not uploaded to a speech service or your AI
+Clicking the microphone starts recording directly, subject to system microphone
+permission. Capture stops after at most 60 seconds and keeps audio in memory
+rather than saving recording files. A waveform and Stop control indicate capture.
+Escape, leaving the chat, or closing dictation cancels capture. Audio is not uploaded to a speech service or your AI
 provider. The transcript is added to the draft; if you press Send, the text is
 handled by your selected assistant provider like any other message. Website
-microphone permissions are separate from assistant dictation.
+microphone permissions are separate from assistant dictation. Only the default
+microphone is captured; meeting-tab audio and system audio are not captured.
