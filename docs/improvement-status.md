@@ -1,4 +1,34 @@
-# 1.0 improvement-plan verification record
+# Implementation and verification record
+
+## Current release evidence: 2.1.0-rc.4
+
+[Release candidate 2.1.0-rc.4](https://github.com/naveenalavilli/nabsun/releases/tag/v2.1.0-rc.4)
+was published from `1c1fe6587b6a1f1ab0f853fba533178df336f8eb`.
+The [release workflow](https://github.com/naveenalavilli/nabsun/actions/runs/52582542123)
+passed Windows, macOS, and Linux verification and packaging, including actual
+Whisper inference, required local-model checks, and workflow recovery tests.
+The full local suite also passed all 111 scripted browser benchmarks. Optional
+native CLI and embedded-model tests without local payloads were skipped locally;
+the corresponding platform gates ran in CI. Uploaded Windows setup, both Mac ZIPs,
+Linux `.deb`/AppImage, and their checksum list were verified after publication.
+
+The candidate includes Calendar recovery-notice dismissal, 15-minute timed alerts,
+direct English dictation with waveform/Stop controls, and top-left offline utilities.
+See [release notes](../RELEASE_NOTES.md) for the complete behavior changes.
+The installers are unsigned previews. Physical touchscreen input, live-call behavior,
+physical-device location, and live microphone quality still need manual validation.
+Meeting-participant capture and the Chrome/Edge extension are deferred.
+
+Documentation corrections after rc.4 update the contributor prerequisites, supported
+platforms, and automatic-update boundaries. They are included in
+[PR #59](https://github.com/naveenalavilli/nabsun/pull/59); they do not change the
+published rc.4 tag, installers, or application behavior.
+
+## Historical 1.0 planning ledger
+
+The table and original decisions below preserve the earlier review's acceptance
+criteria and status. Pending items there are not a current release checklist;
+use the dated evidence sections and release workflow for subsequent validation.
 
 Source: `review-docs/improvementPlan.md` in the parent workspace. No work item is
 complete until every acceptance check and the cross-platform gates have evidence.
