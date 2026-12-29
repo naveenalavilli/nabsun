@@ -9,18 +9,19 @@ history. **Published** dates use America/Chicago. A tag, a draft release or a
 package-version change is not treated as proof of publication. Earlier versions
 are marked accordingly, and their behavior may differ from the current product.
 
-## 2.1.0 - Upcoming
+## 2.1.0-rc.1 - Release candidate (2026-12-28)
 
 - Fix location permissions incorrectly reporting Allowed sites as blocked by normalizing the browser engine's serialized origins. Support approximate-location requests, system Location Services shortcuts, and macOS location privacy declarations.
-
 - Add an optional browser tools ribbon (Settings → Appearance): save a visible-page PNG screenshot, zoom in/out/reset, find text, copy the page link, and print.
-- Add editable Camera, Microphone, and Pop-ups permissions in Site controls and Settings → Browsing, including system camera/microphone access status and privacy-settings shortcuts. Temporary device grants last until navigation; private-window choices stay in memory.
+- Add editable Camera, Microphone, Location, and Pop-ups permissions in Site controls and Settings → Browsing, including system camera/microphone access status and privacy-settings shortcuts. Temporary device grants last until navigation; private-window choices stay in memory.
 - Block automatic pop-ups by default, show a blocked count beside the address bar, and support per-site Allow/Block exceptions plus a browser-wide toggle. Allowed pop-ups preserve sign-in opener and POST behavior.
 - Connect the built-in Calendar to the assistant: list, create, edit, and remove appointments and reminders through the normal tool approval flow, including with local models.
 - Show due calendar items at the top right of the browser, with Snooze for 10 minutes and Dismiss. Responses persist across restarts; missed reminders appear when Nabsun opens again.
 - Preserve existing Calendar entries by migrating them from page storage into the shared local store. The Calendar tab can stay closed while reminders run.
 
 Dates and times use the browser's local time zone. Date-only entries alert at 9 a.m. Notifications run while Nabsun is open; this does not connect an external Google, Outlook, or Apple calendar.
+
+Camera/microphone and location regressions use simulated devices and synthetic coordinates. A live Zoom call and physical-device location lookup have not been manually verified for this candidate.
 
 ## 2.0.0 - Stable release
 
