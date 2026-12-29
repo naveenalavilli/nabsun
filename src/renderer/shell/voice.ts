@@ -117,13 +117,16 @@ export class VoiceInput {
       const separator = this.prompt.value && !/\s$/.test(this.prompt.value) ? ' ' : '';
       this.prompt.value += separator + event.text;
       this.prompt.dispatchEvent(new Event('input', { bubbles: true }));
-      this.status.textContent = 'Words added to your draft. Review them before sending.';
+      this.status.textContent = '';
     } else if (event.type === 'error') {
       this.failed = true; this.status.textContent = event.text ?? 'Dictation failed. Your draft is safe.';
     } else if (event.type === 'ended') {
       this.capture?.cancel(); this.capture = undefined; this.recording = false;
       this.requestId = null; this.render(false);
-      if (!this.failed) this.status.textContent = 'Dictation finished. Review your draft before sending.';
+      if (!this.failed) {
+        this.status.textContent = ''; this.panel.hidden = true;
+        this.button.setAttribute('aria-expanded', 'false');
+      }
     }
   }
 }
