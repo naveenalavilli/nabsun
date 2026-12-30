@@ -9,10 +9,19 @@ history. **Published** dates use America/Chicago. A tag, a draft release or a
 package-version change is not treated as proof of publication. Earlier versions
 are marked accordingly, and their behavior may differ from the current product.
 
-## Unreleased
+## 2.1.0 - Stable release (pending publication)
+
+- Connect the assistant to Nabsun's built-in Calendar to list, create, edit, and remove entries through the approval flow. Show alerts at the top right 15 minutes before timed events, with persistent 10-minute Snooze and Dismiss. Date-only reminders alert at 9 a.m.; overdue alerts appear when Nabsun opens.
+- Keep Calendar and other reminders working when saved entries contain invalid times or malformed data. Preserve recoverable data, allow recovery notices to be dismissed, and avoid repair warnings for dismissed entries.
+- Add an optional browser toolbar for screenshots, zoom, find, copy link, and print. Move offline utilities to the top-left of New Tab.
+- Add per-site camera, microphone, location, and pop-up controls, with system permission guidance. Block automatic pop-ups by default and preserve deliberate sign-in windows, including native touch gestures.
+- Add on-device English dictation with bundled Whisper Base. Click the microphone to see a live waveform, then Stop to transcribe into the draft. Capture lasts up to one minute; audio stays in memory. Successful completion closes quietly, and sending remains manual.
+- Improve silence filtering, delayed microphone consent, trusted assistant clipboard writes, calendar approval/query handling, concurrent device permissions, and copying links from failed pages. Harden portable speech-engine builds.
 
 - Rename the Settings option to **Show browser toolbar** for clearer wording.
 - Collapse the chat’s **What happened** panel by default. Expand it by clicking or using the keyboard to view completed actions and unfinished-action guidance.
+
+Calendar uses the computer's local time zone and alerts while Nabsun is open. External calendar services, meeting-participant audio capture, and the Chrome/Edge extension are not included. Physical touchscreen behavior, live-call compatibility, microphone quality, and physical-device location remain manual validation items; automated device checks use synthetic inputs.
 
 ## 2.1.0-rc.4 - Release candidate (2026-12-29)
 
