@@ -1174,7 +1174,7 @@ export class SettingsView {
       status,
     ]);
     root.append(appearanceSelector(s, next => { this.settings = next; this.onChanged(next); }),
-      checkbox('Show browser tools ribbon', s.browserRibbonVisible,
+      checkbox('Show browser toolbar', s.browserRibbonVisible,
         'Screenshot, page zoom, Find, Copy link, and Print below the address bar.',
         value => void this.patch({ browserRibbonVisible: value })), pages);
     return root;

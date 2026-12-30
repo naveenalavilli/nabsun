@@ -11,6 +11,7 @@ are marked accordingly, and their behavior may differ from the current product.
 
 ## Unreleased
 
+- Rename the Settings option to **Show browser toolbar** for clearer wording.
 - Collapse the chat’s **What happened** panel by default. Expand it by clicking or using the keyboard to view completed actions and unfinished-action guidance.
 
 ## 2.1.0-rc.4 - Release candidate (2026-12-29)
