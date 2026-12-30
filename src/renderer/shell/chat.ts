@@ -1,4 +1,5 @@
 import { isImeKey } from './keyboard';
+import { VoiceInput } from './voice';
 import { t, translateUI } from './i18n';
 import type {
   AgentEvent,
@@ -45,6 +46,7 @@ export class ChatView {
   private attachPage = $<HTMLInputElement>('#attach-page');
 
   private sessionId: string | null = null;
+  private voice?: VoiceInput;
   private localFolders?:LocalFoldersView;
   private fileCount = 0;
   private folderCount = 0;
@@ -68,6 +70,7 @@ export class ChatView {
 
   constructor(private readonly onSessionChanged: () => void, enabled = true, private readonly onFirstSession?: () => void) {
     if (!enabled) return;
+    if (window.nabsun.voice) this.voice = new VoiceInput(this.prompt, () => this.sessionId);
     this.wireComposer();
     this.wireFiles();
     const imageInfo = $<HTMLButtonElement>('#attachment-image-info');
@@ -111,6 +114,7 @@ export class ChatView {
   }
 
   private setSession(session: ChatSession, restored = false) {
+    this.voice?.stop();
     this.flushText();
     this.live = null;
     this.nextWarmupAt = 0;
@@ -277,6 +281,7 @@ export class ChatView {
     const text = this.prompt.value.trim();
     if (!text || !this.sessionId) return;
     if (this.agreementRequired) { window.nabsun.window.openWorkspace('onboarding'); return; }
+    this.voice?.stop();
     window.nabsun.agent.send(this.sessionId, text, { attachPage: this.attachPage.checked });
     this.prompt.value = '';
     this.nextWarmupAt = 0;
@@ -703,7 +708,7 @@ export class ChatView {
 
     const tool = document.createElement('div');
     tool.className = 'muted';
-    tool.textContent = req.source==='local-files'?'Local files in this chat':req.toolName+(req.source&&req.source!=='browser'?' ('+req.source+')':'');
+    tool.textContent = req.source === 'calendar' ? 'Nabsun Calendar' : req.source==='local-files'?'Local files in this chat':req.toolName+(req.source&&req.source!=='browser'?' ('+req.source+')':'');
 
     const detail = document.createElement('pre');
     detail.textContent = req.detail;
@@ -886,6 +891,8 @@ export class ChatView {
       ['local_excel_create', 'Created an Excel workbook'],
       ['local_word_edit', 'Edited a Word document'],
       ['local_excel_edit', 'Edited an Excel workbook'],
+      ['calendar_save', 'Saved a calendar entry'],
+      ['calendar_remove', 'Removed a calendar entry'],
       ['memory_write', 'Saved a note'],
       ['memory_delete', 'Deleted a saved note'],
     ]);
@@ -893,9 +900,9 @@ export class ChatView {
       .filter(card => labels.has(card.dataset.action ?? '') ||
         card.dataset.risk === 'write' || card.dataset.risk === 'dangerous');
     if (!actions.length) return;
-    const summary = document.createElement('section');
+    const summary = document.createElement('details');
     summary.className = 'task-result';
-    const title = document.createElement('strong');
+    const title = document.createElement('summary');
     title.textContent = 'What happened';
     summary.append(title);
     const completed = actions.filter(card => card.dataset.outcome === 'completed');
@@ -1118,6 +1125,9 @@ export function humanizeTool(name: string): string {
     read_text: 'Reading the page',
     snapshot: 'Looking at the page',
     navigate: 'Opening a page',
+    calendar_list: 'Reading your calendar',
+    calendar_save: 'Saving a calendar entry',
+    calendar_remove: 'Removing a calendar entry',
     tab_open: 'Opening a tab',
     click: 'Clicking',
     type: 'Typing',

@@ -1,3 +1,5 @@
+import { CalendarStore } from '../main/calendar';
+import { registerCalendarIpc } from '../main/calendarIpc';
 /**
  * Exercises the browser as a *browser*: real navigation over HTTP, history,
  * error pages, zoom, tab cycling, reopening a closed tab, session restore and
@@ -203,6 +205,9 @@ app.whenReady().then(async () => {
     onFindResult: () => {},
   });
   tabs.setBounds({ x: 0, y: 0, width: 1200, height: 800 });
+  const calendar = new CalendarStore();
+  calendar.importLegacy(null);
+  registerCalendarIpc(calendar, () => tabs.all.flatMap(tab => tab.liveWc ? [tab.liveWc] : []));
 
   try {
     const visitedAt = Date.now() - 60_000;
@@ -574,6 +579,9 @@ app.whenReady().then(async () => {
       await until(() => privateTab.wc.getURL() === privateUrl && !privateTab.wc.isLoading());
       await privateSession.cookies.set({ url: origin, name: 'private', value: 'yes' });
       await privateTab.wc.executeJavaScript("window.open('/page2', '_blank'); true");
+      check('private automatic popups are blocked by default',privateTabs.all.length===1 && privateTab.blockedPopups===1);
+      privateTab.wc.emit('before-input-event',{}, {type:'keyDown',key:'Enter'});
+      await privateTab.wc.executeJavaScript("window.open('/page2', '_blank'); true");
       check('popups stay in private tabs and share only the private session',
         await until(() => privateTabs.all.length === 2 && privateTabs.active?.url.endsWith('/page2') === true) &&
         privateTabs.active?.wc.session === privateSession &&
@@ -625,6 +633,7 @@ app.whenReady().then(async () => {
       await draftChrome.executeJavaScript(`document.querySelector('#address').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
       check('Escape restores the latest committed address',
         await draftChrome.executeJavaScript(`document.querySelector('#address').value === ${JSON.stringify(origin + '/page2')}`));
+      draftTab.wc.emit('before-input-event',{}, {type:'keyDown',key:'Enter'});
       await draftTab.wc.executeJavaScript(`(() => {
         const blob = new Blob(['<title>Private blob</title>'], { type: 'text/html' });
         window.open(URL.createObjectURL(blob), '_blank');
@@ -1327,6 +1336,12 @@ app.whenReady().then(async () => {
           await cspTab.wc.loadURL('nabsun://home');
           await cspTab.wc.executeJavaScript(`document.querySelector('a[href="nabsun://desk?view=calendar"]').click(); true`);
           await until(() => cspTab.wc.getURL().includes('view=calendar') && !cspTab.wc.isLoading(), 10_000);
+          const waitCalendar = () => cspTab.wc.executeJavaScript(`new Promise((resolve, reject) => {
+            const deadline = Date.now() + 10000;
+            const check = () => { if (!document.querySelector('#calendar-submit').disabled) resolve(true);
+              else if (Date.now() > deadline) reject(Error('Calendar did not load')); else setTimeout(check, 20); }; check();
+          })`);
+          await waitCalendar();
           check('offline calendar shows today’s to-do deadlines and can change months', await cspTab.wc.executeJavaScript(`(() => {
             const month = document.querySelector('#month').textContent;
             const dueToday = document.querySelector('[aria-current="date"][data-due]')?.textContent === '${today}';
@@ -1336,30 +1351,37 @@ app.whenReady().then(async () => {
             document.querySelector('#today').click();
             return dueToday && task === 'Review today' && moved && document.querySelector('#month').textContent === month;
           })()`));
-          await cspTab.wc.executeJavaScript(`(() => {
+          await cspTab.wc.executeJavaScript(`(async () => {
+            const wait = () => new Promise(resolve => { const check = () => document.querySelector('#calendar-submit').disabled ? setTimeout(check, 20) : resolve(); check(); });
             const form = document.querySelector('#calendar-form');
             const title = document.querySelector('#calendar-title');
             title.value = 'Dentist appointment';
             document.querySelector('#calendar-time').value = '09:30';
             form.requestSubmit();
+            await wait();
             title.value = 'Pick up groceries';
             document.querySelector('#calendar-kind').value = 'reminder';
             form.requestSubmit();
+            await wait();
           })()`);
           await cspTab.wc.loadURL('nabsun://desk?view=calendar');
+          await waitCalendar();
           check('calendar saves appointments and reminders alongside deadlines offline', await cspTab.wc.executeJavaScript(`(() => {
             const entries = document.querySelector('#calendar-entries');
             return entries.childElementCount === 2 && entries.textContent.includes('Dentist appointment')
               && entries.textContent.includes('Pick up groceries') && entries.textContent.includes('Reminder')
               && document.querySelector('#calendar-tasks li')?.textContent === 'Review today';
           })()`));
-          check('calendar entries can be edited and removed', await cspTab.wc.executeJavaScript(`(() => {
+          check('calendar entries can be edited and removed', await cspTab.wc.executeJavaScript(`(async () => {
+            const wait = () => new Promise(resolve => { const check = () => document.querySelector('#calendar-submit').disabled ? setTimeout(check, 20) : resolve(); check(); });
             document.querySelector('[aria-label="Edit Dentist appointment"]').click();
             const time = document.querySelector('#calendar-time');
             const retainedTime = time.value === '09:30';
             document.querySelector('#calendar-title').value = 'Dentist follow-up';
             document.querySelector('#calendar-form').requestSubmit();
+            await wait();
             document.querySelector('[aria-label="Remove Pick up groceries"]').click();
+            await wait();
             const entries = document.querySelector('#calendar-entries');
             return retainedTime && entries.childElementCount === 1 && entries.textContent.includes('Dentist follow-up');
           })()`));

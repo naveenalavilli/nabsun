@@ -22,7 +22,7 @@ export function applyTrackerBlocking(ses: Session, getSettings: () => Settings):
     callback({ cancel: shouldBlockRequest(details.url, settings) && !privacyPaused(site, settings) });
   });
 }
-import type {SitePermissions,SiteCapability} from './sitePermissions';
+import {permissionOrigin,type SitePermissions,type SiteCapability} from './sitePermissions';
 
 /**
  * Site capability policy.
@@ -85,7 +85,7 @@ export function applyPermissionPolicy(ses: Session,sites?:SitePermissions, repor
   ses.setPermissionRequestHandler((wc, permission, callback, details) => {
     const allowed = permissionAllowed(permission);
     if(!allowed&&sites){
-      const capability:SiteCapability[] = permission==='media'?((details as {mediaTypes?:string[]}).mediaTypes??[]).flatMap(type=>type==='video'?['camera' as const]:type==='audio'?['microphone' as const]:[]):permission==='geolocation'?['location']:permission==='notifications'?['notifications']:permission==='clipboard-read'?['clipboard-read']:[];
+      const capability:SiteCapability[] = permission==='media'?((details as {mediaTypes?:string[]}).mediaTypes??[]).flatMap(type=>type==='video'?['camera' as const]:type==='audio'?['microphone' as const]:[]):(permission==='geolocation'||permission==='geolocation-approximate')?['location']:permission==='notifications'?['notifications']:permission==='clipboard-read'?['clipboard-read']:[];
       if(capability.length){void sites.request(wc,details?.requestingUrl??wc?.getURL()??'',capability).then(callback,()=>callback(false));return}
     }
     if (!allowed && report) reportDenial(permission, details?.requestingUrl ?? wc?.getURL());
@@ -98,14 +98,16 @@ export function applyPermissionPolicy(ses: Session,sites?:SitePermissions, repor
   ses.setPermissionCheckHandler((_wc, permission,requestingOrigin,details) => {
     if(permissionAllowed(permission))return true;
     if(!sites)return false;
-    const origin=requestingOrigin;
-    try{if(!_wc||new URL(_wc.getURL()).origin!==origin)return false}catch{return false}
+    // Chromium may report a serialized origin with a trailing slash. Compare
+    // canonical origins so remembered Allow choices also pass passive checks.
+    const origin=permissionOrigin(requestingOrigin);
+    if(!origin||!_wc||permissionOrigin(_wc.getURL())!==origin)return false;
     if(permission==='media'){
       const media=(details as {mediaType?:string}).mediaType;
-      return media==='video'?sites.allowed(origin,'camera'):media==='audio'?sites.allowed(origin,'microphone'):false;
+      return media==='video'?sites.allowed(origin,'camera',_wc):media==='audio'?sites.allowed(origin,'microphone',_wc):false;
     }
-    const capability=permission==='geolocation'?'location':permission==='notifications'?'notifications':permission==='clipboard-read'?'clipboard-read':null;
-    return capability?sites.allowed(origin,capability):false;
+    const capability=(permission==='geolocation'||permission==='geolocation-approximate')?'location':permission==='notifications'?'notifications':permission==='clipboard-read'?'clipboard-read':null;
+    return capability?sites.allowed(origin,capability,_wc):false;
   });
 
   // Device pickers (WebUSB, WebHID, Web Serial, Bluetooth) never resolve to a

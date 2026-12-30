@@ -1,3 +1,5 @@
+export const VOICE_RATE = 16000;
+export const VOICE_MAX_SAMPLES = VOICE_RATE * 60;
 export interface VoiceLanguage {
   code: string;
   name: string;
@@ -10,6 +12,6 @@ export interface VoiceAvailability {
 export interface VoiceEvent {
   requestId: string;
   sessionId: string;
-  type: 'listening' | 'text' | 'error' | 'ended';
+  type: 'listening' | 'transcribing' | 'text' | 'error' | 'ended';
   text?: string;
 }

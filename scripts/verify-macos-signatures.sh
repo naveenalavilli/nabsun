@@ -22,6 +22,9 @@ engine_dir="$app_path/Contents/Resources/vendor/llama"
 while IFS= read -r -d '' binary; do
   if file -b "$binary" | grep -q 'Mach-O'; then verify_identity "$binary"; fi
 done < <(find "$engine_dir" -type f -print0)
+speech_engine="$app_path/Contents/Resources/vendor/whisper/whisper-cli"
+[[ -f "$speech_engine" ]] || { echo 'Bundled speech engine missing' >&2; exit 1; }
+verify_identity "$speech_engine"
 xcrun stapler validate "$app_path"
 spctl --assess --type execute --verbose=4 "$app_path"
 echo 'Verified Developer ID, team, hardened runtime and notarization ticket.'

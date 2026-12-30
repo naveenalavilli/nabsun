@@ -12,7 +12,7 @@ function on<T>(channel: string, cb: (payload: T) => void): () => void {
 }
 
 const api: ShellApi = {
-  voice:{availability:()=>ipcRenderer.invoke(CH.voiceAvailability),start:(sessionId,requestId,language)=>ipcRenderer.invoke(CH.voiceStart,sessionId,requestId,language),stop:requestId=>ipcRenderer.send(CH.voiceStop,requestId),onEvent:callback=>on(CH.voiceEvent,callback)},
+  voice:{availability:()=>ipcRenderer.invoke(CH.voiceAvailability),start:(sessionId,requestId,language)=>ipcRenderer.invoke(CH.voiceStart,sessionId,requestId,language),recordingStarted:requestId=>ipcRenderer.invoke(CH.voiceRecordingStarted,requestId),transcribe:(requestId,pcm)=>ipcRenderer.invoke(CH.voiceTranscribe,requestId,pcm),stop:requestId=>ipcRenderer.send(CH.voiceStop,requestId),onEvent:callback=>on(CH.voiceEvent,callback)},
   activity:{list:day=>ipcRenderer.invoke(CH.activityList,day),export:day=>ipcRenderer.invoke(CH.activityExport,day)},
   platform: process.platform,
   updates: {
@@ -71,6 +71,7 @@ const api: ShellApi = {
   },
 
   window: {
+    ribbonAction: action => ipcRenderer.invoke(CH.ribbonAction, action),
     googleSignInHelp: () => ipcRenderer.invoke(CH.googleSignInHelp),
     minimize: () => ipcRenderer.send(CH.winMinimize),
     showMenu: () => ipcRenderer.send(CH.winMenu),
@@ -131,7 +132,9 @@ const api: ShellApi = {
     exportReport:(scope,id,format)=>ipcRenderer.invoke(CH.batchExport,scope,id,format),
   },
 
-  sitePermissions:{list:()=>ipcRenderer.invoke(CH.sitePermissionsList),revoke:origin=>ipcRenderer.invoke(CH.sitePermissionsRevoke,origin)},
+  sitePermissions:{list:()=>ipcRenderer.invoke(CH.sitePermissionsList),revoke:origin=>ipcRenderer.invoke(CH.sitePermissionsRevoke,origin),
+    set:(origin,capability,value)=>ipcRenderer.invoke(CH.sitePermissionsSet,origin,capability,value),
+    mediaStatus:()=>ipcRenderer.invoke(CH.mediaStatus),openMediaSettings:device=>ipcRenderer.invoke(CH.mediaSettings,device)},
   localFolders:{
     choose:sessionId=>ipcRenderer.invoke(CH.localFolderChoose,sessionId),
     list:sessionId=>ipcRenderer.invoke(CH.localFolderList,sessionId),

@@ -9,6 +9,52 @@ history. **Published** dates use America/Chicago. A tag, a draft release or a
 package-version change is not treated as proof of publication. Earlier versions
 are marked accordingly, and their behavior may differ from the current product.
 
+## Unreleased
+
+- Rename the Settings option to **Show browser toolbar** for clearer wording.
+- Collapse the chat’s **What happened** panel by default. Expand it by clicking or using the keyboard to view completed actions and unfinished-action guidance.
+
+## 2.1.0-rc.4 - Release candidate (2026-12-29)
+
+- Stop requesting alert repairs for dismissed Calendar entries. **Dismiss recovery notice** clears the malformed-entry warning across restarts without deleting preserved data; newly malformed entries produce a fresh notice.
+- Show timed Calendar alerts 15 minutes before the event, including when that falls on the previous day. Date-only alerts stay at 9 a.m.; Snooze still delays by 10 minutes.
+- Start English dictation directly from the microphone button. Show a live audio waveform and a Stop icon to transcribe into the draft, then close quietly without a completion message. Remove the repeated app confirmation and language selector; system microphone permission still applies.
+- Move Games, Calendar, and the other offline utilities to the top-left of New Tab.
+- Update the user guide, privacy description, architecture, and dictation status documentation to match the current behavior.
+
+Meeting-participant audio capture and the Chrome/Edge extension are deferred and are not included. This remains an unsigned preview; physical touchscreen and live-call validation remain manual checks.
+
+## 2.1.0-rc.3 - Release candidate (2026-12-29)
+
+- Restore trusted assistant clipboard writes without granting clipboard reads or website access.
+- Ignore Whisper non-speech markers and quiet/impulsive noise. Start the recording deadline after microphone readiness and show an explicit error if it expires.
+- Keep Calendar usable when individual saved entries have invalid local times or malformed legacy data. Preserve rejected data, show repair guidance, and continue other reminders.
+- Keep calendar approvals independent of tab changes; paginate and filter assistant calendar queries, with upcoming plans shown first by default.
+- Recognize native touch input for pop-ups while retaining the one-window-per-gesture limit. Automated touch coverage passes; physical touchscreen confirmation is still outstanding.
+- Copy the original address from error pages and let already-approved camera/microphone requests reach OS consent independently.
+- Build Whisper without BMI2/SSE4.2 assumptions and use native Windows tar when building from Git Bash.
+
+## 2.1.0-rc.2 - Release candidate (2026-12-29)
+
+- Includes all calendar, ribbon, site-permission, and pop-up updates from 2.1.0-rc.1.
+- Restore the existing assistant microphone button using bundled Whisper Base multilingual Q5_1 and whisper.cpp. Dictation runs entirely on-device on macOS, Windows, and Linux, with no system speech service or API subscription.
+- Record up to 60 seconds, click the microphone to transcribe, review the draft, then send. Escape, closing dictation, changing chats, or hiding the assistant cancels capture. Audio stays in memory and is never saved as a recording or uploaded.
+- Bundle about 57 MiB of verified speech weights, native speech engine, and MIT notices. Release gates require the speech payload and actual offline transcription. Camera/microphone capture regression uses a simulated microphone; live microphone quality still needs manual checking.
+
+## 2.1.0-rc.1 - Release candidate (2026-12-28)
+
+- Fix location permissions incorrectly reporting Allowed sites as blocked by normalizing the browser engine's serialized origins. Support approximate-location requests, system Location Services shortcuts, and macOS location privacy declarations.
+- Add an optional browser tools ribbon (Settings → Appearance): save a visible-page PNG screenshot, zoom in/out/reset, find text, copy the page link, and print.
+- Add editable Camera, Microphone, Location, and Pop-ups permissions in Site controls and Settings → Browsing, including system camera/microphone access status and privacy-settings shortcuts. Temporary device grants last until navigation; private-window choices stay in memory.
+- Block automatic pop-ups by default, show a blocked count beside the address bar, and support per-site Allow/Block exceptions plus a browser-wide toggle. Allowed pop-ups preserve sign-in opener and POST behavior.
+- Connect the built-in Calendar to the assistant: list, create, edit, and remove appointments and reminders through the normal tool approval flow, including with local models.
+- Show due calendar items at the top right of the browser, with Snooze for 10 minutes and Dismiss. Responses persist across restarts; missed reminders appear when Nabsun opens again.
+- Preserve existing Calendar entries by migrating them from page storage into the shared local store. The Calendar tab can stay closed while reminders run.
+
+Dates and times use the browser's local time zone. Date-only entries alert at 9 a.m. Notifications run while Nabsun is open; this does not connect an external Google, Outlook, or Apple calendar.
+
+Camera/microphone and location regressions use simulated devices and synthetic coordinates. A live Zoom call and physical-device location lookup have not been manually verified for this candidate.
+
 ## 2.0.0 - Stable release
 
 Published December 26, 2026. [GitHub release](https://github.com/naveenalavilli/nabsun/releases/tag/v2.0.0)

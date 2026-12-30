@@ -97,15 +97,25 @@ jobs:
       - run: npm run build
       - run: node --test scripts/verify-branch-release.cjs
       - run: node dist/test/audit-harness.js
-      - run: node dist/test/voice-harness.js
+      - run: node --test scripts/verify-whisper-build.cjs
+      - name: Build bundled Whisper Base speech engine
+        run: npm run fetch:voice
+      - name: Verify actual offline speech recognition
+        env:
+          NABSUN_REQUIRE_VOICE: '1'
+        run: node dist/test/voice-harness.js
       - run: node dist/test/local-files-harness.js
       - run: npm run verify:office
       - name: Dictation panel cancellation
         run: |
           if ($IsLinux) {
             xvfb-run -a node scripts/electron-run.mjs scripts/verify-voice-ui.cjs --no-sandbox
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            xvfb-run -a node scripts/electron-run.mjs scripts/verify-voice-capture.cjs --no-sandbox
           } else {
             node scripts/electron-run.mjs scripts/verify-voice-ui.cjs
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            node scripts/electron-run.mjs scripts/verify-voice-capture.cjs
           }
       - run: node dist/test/integration-trust-harness.js
       - name: Install window manager for Ubuntu input tests

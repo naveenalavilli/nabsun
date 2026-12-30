@@ -48,8 +48,12 @@ notices.
 Nabsun checks GitHub for a newer release at startup and periodically (currently
 every 24 hours). This request exposes ordinary connection information to GitHub;
 the update checker does not include chat text or local file content. Update
-downloads open in your default browser and installation is manual. Development
-setup downloads the engine/model and dependencies from their respective sources.
+downloads are automatic only for eligible packaged stable Windows/macOS builds
+with the embedded official update feed; they contact GitHub and its download
+hosts and install on restart or quit. Prereleases, development builds, portable
+Windows builds, Linux, and unsupported update configurations use manual downloads.
+Development setup downloads the engines, model weights, and dependencies from
+their respective sources.
 Choosing the in-app Local AI download contacts Hugging Face and its approved
 content-delivery hosts. Nabsun verifies the pinned file before making it available.
 
@@ -104,3 +108,15 @@ information; [Google's privacy policy](https://policies.google.com/privacy) appl
 to its processing. Links to GitHub, LinkedIn and other services take you to their
 respective policies. Requests you send to the maintainer are used to address the
 request; do not include more personal information than necessary.
+
+## Offline voice input
+
+Assistant dictation uses bundled Whisper Base and whisper.cpp on your computer.
+Clicking the microphone starts recording directly, subject to system microphone
+permission. Capture stops after at most 60 seconds and keeps audio in memory
+rather than saving recording files. A waveform and Stop control indicate capture.
+Escape, leaving the chat, or closing dictation cancels capture. Audio is not uploaded to a speech service or your AI
+provider. The transcript is added to the draft; if you press Send, the text is
+handled by your selected assistant provider like any other message. Website
+microphone permissions are separate from assistant dictation. Only the default
+microphone is captured; meeting-tab audio and system audio are not captured.

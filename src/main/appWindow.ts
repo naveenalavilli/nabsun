@@ -1,4 +1,6 @@
+import type { SitePermissions } from './sitePermissions';
 import path from 'node:path';
+import { CALENDAR, type CalendarSnapshot } from '../shared/calendar';
 import { app, autoUpdater, BaseWindow, WebContentsView, screen, type Menu } from 'electron';
 import type { Settings, WindowState } from '../shared/types';
 import { CH } from '../shared/ipc';
@@ -42,6 +44,9 @@ class AssistantWindow extends BaseWindow {
 
 export class AppWindow {
   browserMenu?: Menu;
+  readonly reminders: WebContentsView;
+  private reminderHeight = 200;
+  private calendarSnapshot: CalendarSnapshot = { entries: [], due: [], timeZone: '' };
   readonly window: BaseWindow;
   readonly shell: WebContentsView;
   readonly overlay: WebContentsView;
@@ -64,6 +69,7 @@ export class AppWindow {
     if (settingsTab && this.workspaceName === null) this.showWorkspace('settings');
     else if (!settingsTab && this.workspaceName === 'settings') this.showWorkspace(null);
     else this.pushState();
+    this.layoutReminders();
   };
   private pendingSettingsTabId?: string;
   private settingsReturnTabId?: string;
@@ -73,6 +79,7 @@ export class AppWindow {
   private sidebarWidth: number;
   private findOpen = false;
   private bookmarksBarVisible = true;
+  private ribbonVisible = false;
   /**
    * A credential captured from a sign-in form, held in memory only until the
    * user answers the save prompt. Never written to disk before they agree.
@@ -84,12 +91,14 @@ export class AppWindow {
   constructor(
     private readonly settings: SettingsStore,
     private readonly history: HistoryStore,
+    sitePermissions?: SitePermissions,
   ) {
     const config = settings.get();
     this.sidebarOpen = config.sidebarOpen;
     this.assistantDetached = config.assistantDetached;
     this.sidebarWidth = config.sidebarWidth;
     this.bookmarksBarVisible = config.bookmarksBarVisible;
+    this.ribbonVisible = config.browserRibbonVisible;
 
     const display = screen.getPrimaryDisplay().workAreaSize;
     this.window = new BaseWindow({
@@ -124,6 +133,15 @@ export class AppWindow {
       },
     });
     this.window.contentView.addChildView(this.shell);
+    this.reminders = new WebContentsView({ webPreferences: {
+      preload: path.join(__dirname, '..', 'preload', 'reminders.js'), sandbox: true,
+      contextIsolation: true, nodeIntegration: false,
+    } });
+    this.reminders.setBackgroundColor('#00000000');
+    lockUiNavigation(this.reminders.webContents);
+    this.reminders.webContents.on('did-finish-load', () => this.setCalendarReminders(this.calendarSnapshot));
+    void this.reminders.webContents.loadFile(path.join(__dirname, '..', 'renderer', 'reminders', 'index.html'));
+
     lockUiNavigation(this.shell.webContents);
     void this.shell.webContents.loadFile(path.join(__dirname, '..', 'renderer', 'shell', 'index.html'));
 
@@ -195,6 +213,7 @@ export class AppWindow {
       partition: 'persist:nabsun',
       history: this.history,
       privacySettings: () => settings.get(),
+      sitePermissions,
       getRegularMenu: () => this.browserMenu,
       homepage: config.homepage,
       defaultPageZoom: config.defaultPageZoom,
@@ -224,7 +243,7 @@ export class AppWindow {
       this.tabs.destroyAll();
       this.hideExtensionPopup();
       // BaseWindow does not own the lifetime of its WebContentsViews.
-      for (const view of [this.shell, this.overlay]) {
+      for (const view of [this.shell, this.overlay, this.reminders]) {
         const contents = view.webContents;
         if (contents && !contents.isDestroyed()) contents.close();
       }
@@ -240,6 +259,7 @@ export class AppWindow {
   private chromeHeight(): number {
     return (
       TOP_CHROME_H +
+      (this.ribbonVisible ? 44 : 0) +
       (this.bookmarksBarVisible ? BOOKMARK_BAR_H : 0) +
       (this.findOpen ? FIND_BAR_H : 0) +
       ((this.pendingLogin || this.noticeVisible) ? INFO_BAR_H : 0)
@@ -276,6 +296,7 @@ export class AppWindow {
     this.shell.setBounds({ x: 0, y: 0, width, height });
     this.overlay.setBounds({ x: 0, y: 0, width, height });
     this.tabs.setBounds(this.contentRect());
+    this.layoutReminders();
     if (!this.assistantDetached) {
       this.assistant.view.setVisible(this.sidebarOpen && !this.workspaceOpen);
       const sidebarWidth = this.clampSidebar(this.sidebarWidth);
@@ -285,6 +306,42 @@ export class AppWindow {
       this.assistant.view.setBounds({ x: 0, y: 0, width: assistantWidth, height: assistantHeight });
     }
     this.pushState();
+  }
+
+  setCalendarReminders(snapshot: CalendarSnapshot) {
+    if (this.disposed || this.reminders.webContents.isDestroyed()) return;
+    this.calendarSnapshot = snapshot;
+    this.reminders.webContents.send(CALENDAR.changed, snapshot);
+    this.reminders.webContents.send('calendar:appearance', this.settings.get().theme);
+    this.layoutReminders();
+  }
+
+  setReminderHeight(height: number) {
+    const next = Math.max(80, Math.min(510, Math.ceil(height)));
+    if (this.reminderHeight === next) return;
+    this.reminderHeight = next;
+    this.layoutReminders();
+  }
+
+  private layoutReminders() {
+    if (this.disposed || this.window.isDestroyed() || !this.reminders) return;
+    const parent = this.window.contentView;
+    if (!this.calendarSnapshot.due.length) {
+      if (parent.children.includes(this.reminders)) {
+        const hadFocus = this.reminders.webContents.isFocused();
+        parent.removeChildView(this.reminders);
+        if (hadFocus) (this.workspaceOpen ? this.shell.webContents : this.tabs.active?.liveWc ?? this.shell.webContents).focus();
+      }
+      return;
+    }
+    const [width, height] = this.window.getContentSize();
+    const cardWidth = Math.min(380, width);
+    const y = Math.min(this.chromeHeight() + 4, Math.max(0, height - 80));
+    this.reminders.setBounds({ x: Math.max(0, width - cardWidth - 4), y,
+      width: cardWidth, height: Math.max(1, Math.min(height - y, this.reminderHeight)) });
+    parent.addChildView(this.reminders);
+    // Address suggestions and command palette keep priority while open.
+    if (this.overlayVisible) parent.addChildView(this.overlay);
   }
 
   /** From here on the assistant window closes for real instead of hiding. */
@@ -347,6 +404,9 @@ export class AppWindow {
       };
     }
     return this.lastWindowState = {
+      ribbonVisible: this.ribbonVisible,
+      pageZoom: Math.round((this.tabs.active?.liveWc?.getZoomFactor() ?? 1) * 100),
+      pageActionsAvailable: !!this.tabs.active?.liveWc && !this.workspaceOpen && this.tabs.active.view.getVisible(),
       maximized: this.window.isMaximized(),
       tabs: this.tabs.states,
       activeTabId: this.tabs.activeTabId,
@@ -669,7 +729,12 @@ export class AppWindow {
 
   applySettings(next: Settings) {
     if (this.disposed || this.window.isDestroyed()) return;
+    this.reminders.webContents.send('calendar:appearance', next.theme);
     this.tabs.setDefaultPageZoom(next.defaultPageZoom);
+    if (this.ribbonVisible !== next.browserRibbonVisible) {
+      this.ribbonVisible = next.browserRibbonVisible;
+      this.layout();
+    }
     if (next.assistantDetached !== this.assistantDetached) this.setAssistantDetached(next.assistantDetached, false);
     if (!this.assistant.isDestroyed()) {
       const zoom = Number.isFinite(next.assistantZoom) ? Math.max(0.75, Math.min(2, next.assistantZoom)) : 1;

@@ -186,14 +186,19 @@ browser navigation or trusted plugin code.
 
 Release checks contact GitHub's public API at startup and every 24 hours, with
 short-lived caching for repeated checks. No account, browsing history, or local
-settings are sent. GitHub receives the request's IP address. Notifications link
-to Nabsun's official release page; the app does not download or execute updates.
+settings are sent. GitHub receives the request's IP address. Eligible packaged
+stable Windows/macOS builds with the embedded official update feed can download
+an update, validate its expected release metadata through electron-updater, and
+install it on restart or quit. Prereleases, source builds, portable Windows builds,
+Linux, and builds without a valid update feed use the manual download path.
+Prerelease and downgrade updates are disabled in the automatic updater.
 
 The local activity journal is not a central enterprise audit service, and the
 shared policy hook does not implement enterprise policy administration. There
-is no complete OS integration sandbox, separate password-vault unlock, or
-automatic updater. Windows packages
-are unsigned; macOS builds use ad-hoc signing without notarization.
+is no complete OS integration sandbox or separate password-vault unlock.
+The 2.1.0 release candidates are unsigned previews; Mac previews use ad-hoc
+signing without notarization. Production signing gates and preview publication
+are separate paths; see the [CI guide](.github/README-CICD.md).
 Tracker blocking is a small built-in list rather than a full filtering engine.
 
 See [Architecture](ARCHITECTURE.md) for implementation boundaries and remaining gaps.

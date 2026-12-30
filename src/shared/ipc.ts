@@ -1,3 +1,4 @@
+import type { RibbonAction, RibbonResult } from './browserRibbon';
 import type {DatasetSummary,Workflow,RecordedTask,Batch,BatchReport} from './workflows';
 import type { UpdateStatus } from './updates';
 import type { LocalModelId, LocalModelStatus } from './localModel';
@@ -40,6 +41,10 @@ import type {
 
 /** Renderer -> main, request/response. */
 export const CH = {
+  ribbonAction: 'window:ribbon-action',
+  sitePermissionsSet: 'site-permissions:set',
+  mediaStatus: 'site-permissions:media-status',
+  mediaSettings: 'site-permissions:media-settings',
   scheduledTasksList: 'scheduled-tasks:list',
   scheduledTaskSave: 'scheduled-tasks:save',
   scheduledTaskEnable: 'scheduled-tasks:enable',
@@ -133,6 +138,8 @@ export const CH = {
   fileRemove:'files:remove',
   voiceAvailability:'voice:availability',
   voiceStart:'voice:start',
+  voiceRecordingStarted:'voice:recording-started',
+  voiceTranscribe:'voice:transcribe',
   voiceStop:'voice:stop',
   voiceEvent:'voice:event',
   dataOpen:'data:open',
@@ -306,7 +313,11 @@ export interface CredentialSaveResult {
 /** The surface exposed on `window.nabsun` inside the shell renderer. */
 export interface ShellApi {
   activity:{list(day?:string):Promise<{days:string[];records:import('./types').ActivityRecord[]}>;export(day:string):Promise<void>};
-  sitePermissions:{list():Promise<{origin:string;capability:string;allowed:boolean}[]>;revoke(origin?:string):Promise<void>};
+  sitePermissions:{list():Promise<{origin:string;capability:string;allowed:boolean}[]>;revoke(origin?:string):Promise<void>;
+    set(origin:string,capability:string,value:'ask'|'allow'|'block'):Promise<void>;
+    mediaStatus():Promise<{camera:string;microphone:string;canOpenSettings:boolean}>;
+    openMediaSettings(device:'camera'|'microphone'|'location'):Promise<void>;
+  };
   readonly platform: string;
   updates: {
     check(manual?: boolean): Promise<UpdateStatus>;
@@ -364,6 +375,7 @@ export interface ShellApi {
   };
 
   window: {
+    ribbonAction(action: RibbonAction): Promise<RibbonResult>;
     showMenu(): void;
     googleSignInHelp(): Promise<void>;
     showSiteControls(x: number, y: number): void;
@@ -440,7 +452,9 @@ export interface ShellApi {
   };
   voice:{
     availability():Promise<VoiceAvailability>;
-    start(sessionId:string,requestId:string,language:string):Promise<void>;
+    start(sessionId:string,requestId:string,language:string):Promise<boolean>;
+    recordingStarted(requestId:string):Promise<boolean>;
+    transcribe(requestId:string,pcm:Int16Array):Promise<void>;
     stop(requestId:string):void;
     onEvent(callback:(event:VoiceEvent)=>void):()=>void;
   };

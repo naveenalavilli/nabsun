@@ -195,7 +195,8 @@
           <button id="calendar-submit" type="submit">Add to day</button>
           <button id="calendar-cancel" type="button" hidden>Cancel</button>
         </form>
-        <p class="calendar-hint">Reminders appear here in Calendar.</p>
+        <button id="calendar-dismiss-recovery" type="button" hidden title="Hide this notice; preserved entries are kept for recovery">Dismiss recovery notice</button>
+        <p class="calendar-hint">Connected to the assistant. Alerts appear at the top right 15 minutes before the scheduled time while Nabsun is open, or next time you open it. Date-only entries alert at 9 a.m. local time. Snooze delays an alert by 10 minutes.</p>
       </section>
       <section id="timer" aria-labelledby="title" hidden>
         <div class="timer-modes" role="group" aria-label="Timer mode">
@@ -314,8 +315,7 @@
       }
     }
 
-    function startCalendar() {
-      const entryKey = 'nabsun.calendar';
+    async function startCalendar() {
       const grid = document.getElementById('calendar-grid');
       const agenda = document.getElementById('calendar-tasks');
       const entries = document.getElementById('calendar-entries');
@@ -325,6 +325,7 @@
       const timeInput = document.getElementById('calendar-time');
       const submit = document.getElementById('calendar-submit');
       const cancel = document.getElementById('calendar-cancel');
+      const dismissRecovery = document.getElementById('calendar-dismiss-recovery');
       const monthLabel = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' });
       const dayLabel = new Intl.DateTimeFormat(undefined, { dateStyle: 'full' });
       const timeLabel = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
@@ -334,29 +335,26 @@
       let selected = new Date();
       let editingId = null;
 
-      function savedEntries() {
-        const raw = localStorage.getItem(entryKey);
+      const api = window.nabsunCalendar;
+      let calendarEntries = [];
+      let busy = false;
+      let revision = 0;
+      const refresh = snapshot => { revision++; calendarEntries = snapshot.entries; dismissRecovery.hidden = !snapshot.recoveryNotice; status.textContent = snapshot.warnings?.join(' ') || 'Connected to the assistant · ' + snapshot.timeZone; render(grid.contains(document.activeElement)); };
+      dismissRecovery.addEventListener('click', () => { void change(() => api.dismissRecoveryNotice()); });
+      const change = async operation => {
+        if (busy) return false;
+        busy = true; submit.disabled = true; dismissRecovery.disabled = true;
         try {
-          const saved = JSON.parse(raw);
-          return Array.isArray(saved) ? saved.filter(entry => entry && typeof entry.id === 'string' &&
-            typeof entry.title === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(entry.date) &&
-            (entry.kind === 'appointment' || entry.kind === 'reminder') &&
-            (entry.time === '' || /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(entry.time))) : [];
-        } catch {
-          return [];
-        }
-      }
-
-      function saveEntries(update) {
-        try {
-          localStorage.setItem(entryKey, JSON.stringify(update(savedEntries())));
-          status.textContent = 'Saved on this device.';
+          const before = revision;
+          const snapshot = await operation();
+          if (revision === before) refresh(snapshot);
+          status.textContent = snapshot.warnings?.join(' ') || 'Saved on this device. Connected to the assistant.';
           return true;
-        } catch {
-          status.textContent = 'Could not save your calendar changes.';
+        } catch (error) {
+          status.textContent = error instanceof Error ? error.message : 'Could not save your calendar changes.';
           return false;
-        }
-      }
+        } finally { busy = false; submit.disabled = false; dismissRecovery.disabled = false; }
+      };
 
       function stopEditing() {
         form.reset();
@@ -377,6 +375,9 @@
           const [hours, minutes] = entry.time.split(':').map(Number);
           details.textContent += ' · ' + timeLabel.format(new Date(2000, 0, 1, hours, minutes));
         }
+        if (entry.timingIssue) details.textContent += ' · ' + entry.timingIssue;
+        if (entry.dismissed) details.textContent += ' · Alert dismissed';
+        else if (entry.snoozedUntil) details.textContent += ' · Snoozed until ' + new Date(entry.snoozedUntil).toLocaleString();
         const actions = document.createElement('div');
         actions.className = 'calendar-entry-actions';
         const edit = document.createElement('button');
@@ -394,8 +395,8 @@
         const remove = document.createElement('button');
         remove.textContent = 'Remove';
         remove.setAttribute('aria-label', 'Remove ' + entry.title);
-        remove.addEventListener('click', () => {
-          if (!saveEntries(items => items.filter(item => item.id !== entry.id))) return;
+        remove.addEventListener('click', async () => {
+          if (!await change(() => api.remove(entry.id))) return;
           if (editingId === entry.id) stopEditing();
           render();
           titleInput.focus();
@@ -410,7 +411,7 @@
         let calendarItems = [];
         try {
           items = savedTasks();
-          calendarItems = savedEntries();
+          calendarItems = calendarEntries;
         } catch {
           status.textContent = 'Could not load your saved plans.';
         }
@@ -470,27 +471,33 @@
       document.getElementById('next-month').addEventListener('click', () => moveMonth(1));
       document.getElementById('today').addEventListener('click', () => { stopEditing(); selected = new Date(); render(); });
       cancel.addEventListener('click', () => { stopEditing(); titleInput.focus(); });
-      form.addEventListener('submit', event => {
+      form.addEventListener('submit', async event => {
         event.preventDefault();
         const title = titleInput.value.trim();
         if (!title) { titleInput.focus(); return; }
         const entry = {
-          id: editingId ?? crypto.randomUUID(), date: dateKey(selected), title,
+          ...(editingId ? { id: editingId } : {}), date: dateKey(selected), title,
           kind: kindInput.value, time: timeInput.value,
         };
-        // Read again at save time so edits preserve plans added from other tabs.
-        if (!saveEntries(items => {
-          if (editingId === null) return [...items, entry];
-          return items.map(item => item.id === editingId ? entry : item);
-        })) return;
+        if (!await change(() => api.save(entry))) return;
         stopEditing();
         render();
         titleInput.focus();
       });
       window.addEventListener('storage', event => {
-        if (event.key === taskKey || event.key === entryKey || event.key === null) render(grid.contains(document.activeElement));
+        if (event.key === taskKey || event.key === null) render(grid.contains(document.activeElement));
       });
-      render();
+      submit.disabled = true;
+      if (!api) { render(); return; } // Migration reads legacy storage without a privileged preload.
+      api.onChanged(refresh);
+      try {
+        const before = revision;
+        const snapshot = await api.list();
+        if (revision === before) refresh(snapshot);
+        submit.disabled = false;
+        status.textContent = snapshot.warnings?.join(' ') || 'Connected to the assistant · ' + snapshot.timeZone;
+      } catch { status.textContent = 'Could not load Calendar. Reopen it to retry. Your existing entries are kept.'; }
+
     }
 
     function startTimer() {

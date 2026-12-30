@@ -1,4 +1,34 @@
-# 1.0 improvement-plan verification record
+# Implementation and verification record
+
+## Current release evidence: 2.1.0-rc.4
+
+[Release candidate 2.1.0-rc.4](https://github.com/naveenalavilli/nabsun/releases/tag/v2.1.0-rc.4)
+was published from `1c1fe6587b6a1f1ab0f853fba533178df336f8eb`.
+The [release workflow](https://github.com/naveenalavilli/nabsun/actions/runs/52582542123)
+passed Windows, macOS, and Linux verification and packaging, including actual
+Whisper inference, required local-model checks, and workflow recovery tests.
+The full local suite also passed all 111 scripted browser benchmarks. Optional
+native CLI and embedded-model tests without local payloads were skipped locally;
+the corresponding platform gates ran in CI. Uploaded Windows setup, both Mac ZIPs,
+Linux `.deb`/AppImage, and their checksum list were verified after publication.
+
+The candidate includes Calendar recovery-notice dismissal, 15-minute timed alerts,
+direct English dictation with waveform/Stop controls, and top-left offline utilities.
+See [release notes](../RELEASE_NOTES.md) for the complete behavior changes.
+The installers are unsigned previews. Physical touchscreen input, live-call behavior,
+physical-device location, and live microphone quality still need manual validation.
+Meeting-participant capture and the Chrome/Edge extension are deferred.
+
+Documentation corrections after rc.4 update the contributor prerequisites, supported
+platforms, and automatic-update boundaries. They are included in
+[PR #59](https://github.com/naveenalavilli/nabsun/pull/59); they do not change the
+published rc.4 tag, installers, or application behavior.
+
+## Historical 1.0 planning ledger
+
+The table and original decisions below preserve the earlier review's acceptance
+criteria and status. Pending items there are not a current release checklist;
+use the dated evidence sections and release workflow for subsequent validation.
 
 Source: `review-docs/improvementPlan.md` in the parent workspace. No work item is
 complete until every acceptance check and the cross-platform gates have evidence.
@@ -38,31 +68,22 @@ a private-mode guarantee, or a passing macOS/Linux test.
 
 ## Chat dictation
 
-The microphone button uses the installed Windows desktop speech recognizer,
-without a new account, an audio upload, or an additional model download.
-Each recording asks for explicit consent and lasts at most one minute. Recognized
-phrases appear in the current draft; users review the words and press Send.
-The microphone button, Escape, changing chats, hiding the chat, minimizing or
-closing its window stop dictation. Late recognizer output cannot change another
-chat's draft. Windows microphone access and a working default input device are
-required. Languages are limited to installed Windows speech recognizers; restart
-Nabsun after installing another speech language.
+Current source / 2.1.0-rc.4: the microphone button starts English dictation using
+bundled Whisper Base Q5_1 and whisper.cpp on Windows, macOS, and Linux. It does
+not use a system speech recognizer or cloud transcription. There is no repeated
+app confirmation; system microphone permission still applies.
 
-macOS and Linux currently show system dictation guidance instead of starting an
-in-app recorder. On Mac, enable Dictation in System Settings > Keyboard and use
-the microphone key or the configured shortcut while the message box is focused.
-On Windows without a desktop recognizer, the fallback is Windows+H. These OS
-features have their own language support and privacy settings.
+A live waveform shows microphone input. Stop transcribes up to one minute into
+the current draft, then closes quietly. Sending remains a separate user action.
+Escape, changing chats, hiding the assistant, or closing capture discards the audio.
+Audio stays in memory. Meeting-participant audio capture and the Chrome/Edge
+extension are deferred.
 
-Evidence: voice-manager consent, ownership, cancellation, Unicode and missing-language
-fixtures pass; the real Windows recognizer discovery found en-US. A generated
-English speech WAV was transcribed as “Hello this is a test message for the browser”
-by the real installed engine. The assistant UI fixture verifies multilingual draft
-insertion, no automatic send, Stop and late-output rejection. Live microphone
-quality and macOS/Linux user dictation remain manual checks.
-
-Implementation references: Microsoft's [desktop recognition API](https://learn.microsoft.com/en-us/dotnet/api/system.speech.recognition.speechrecognitionengine.recognize?view=netframework-4.8)
-and Apple's [Dictation instructions](https://support.apple.com/en-gb/guide/mac-help/mh40584/26/mac/26).
+Regression coverage includes actual bundled Whisper inference and quiet-noise
+suppression, native capture with a synthetic microphone, live waveform levels,
+English selection, direct startup, Stop, draft-only insertion, cancellation,
+permission-delay timing, and stale-result rejection. Live microphone quality,
+physical touchscreen input, and a live Zoom call remain manual checks.
 
 ## Regression review: 2026-11-10
 

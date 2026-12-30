@@ -352,6 +352,7 @@ async function main() {
     process.exitCode = 1;
     return;
   }
+  execFileSync(process.execPath, [path.join(root, 'scripts/fetch-whisper.mjs')], { stdio: 'inherit' });
   console.log(engineOnly ? '\nReady. The native engine and notices are ready for packaging.'
     : '\nReady. The local model is used by default; no network needed from here.');
 }

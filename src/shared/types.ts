@@ -7,6 +7,7 @@
 /* ------------------------------------------------------------------ tabs -- */
 
 export interface TabState {
+  blockedPopups?: number;
   detached?: boolean;
   id: string;
   url: string;
@@ -26,6 +27,9 @@ export interface TabState {
 }
 
 export interface WindowState {
+  ribbonVisible?: boolean;
+  pageZoom?: number;
+  pageActionsAvailable?: boolean;
   maximized?: boolean;
   tabs: TabState[];
   activeTabId: string | null;
@@ -356,6 +360,8 @@ export interface Settings {
   blockFingerprinting: boolean;
   hideCookieNotices: boolean;
   bookmarksBarVisible: boolean;
+  browserRibbonVisible: boolean;
+  blockPopups: boolean;
   /** Offer to save passwords typed into sign-in forms. */
   savePasswords: boolean;
   /**

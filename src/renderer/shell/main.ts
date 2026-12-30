@@ -1,3 +1,4 @@
+import { renderRibbon, startRibbon } from './ribbon';
 import { isImeKey } from './keyboard';
 import { applyInterfaceLanguage, t, translateUI } from './i18n';
 import { APPROVAL_MODES, approvalMode, needsSetupPrompt, needsUsageAgreement } from '../../shared/assistantSettings';
@@ -211,6 +212,10 @@ function renderToolbar(next: WindowState) {
     }
   }
 
+  const blocked = active?.blockedPopups ?? 0;
+  $('#popup-badge').hidden = !blocked;
+  $('#popup-badge').textContent = String(blocked);
+  $('#site-controls').title = blocked ? `Site controls: ${blocked} pop-up(s) blocked` : 'Site controls';
   bookmarkBtn.setAttribute('aria-label', bookmarkedUrls.has(url) ? 'Remove bookmark' : 'Bookmark this page');
   bookmarkBtn.classList.toggle('on', bookmarkedUrls.has(url));
 }
@@ -317,17 +322,18 @@ function wireFind() {
   });
 }
 
-function openFind() {
+function openFind(notifyMain = true) {
   findbar.hidden = false;
+  if (notifyMain) window.nabsun.find.start(findInput.value);
   findInput.focus();
   findInput.select();
 }
 
-function closeFind() {
+function closeFind(notifyMain = true) {
   findbar.hidden = true;
   findInput.value = '';
   $('#find-count').textContent = '';
-  window.nabsun.find.stop();
+  if (notifyMain) window.nabsun.find.stop();
 }
 
 /* --------------------------------------------------------------- sidebar -- */
@@ -1065,7 +1071,10 @@ function wireShortcuts() {
   });
 }
 
+if (!assistantWindow) startRibbon(openFind);
+
 window.nabsun.onWindowState((next) => {
+  if (!assistantWindow) renderRibbon(next);
   document.documentElement.classList.toggle('window-maximized', !!next.maximized);
   const maximize = $('#win-max');
   maximize.title = next.maximized ? 'Restore down' : 'Maximize';
@@ -1082,8 +1091,8 @@ window.nabsun.onWindowState((next) => {
   $('#sidebar-toggle').classList.toggle('on', next.sidebarOpen);
   $('#sidebar-toggle').setAttribute('aria-pressed', String(next.sidebarOpen));
   $('#sidebar-toggle').title = t(next.sidebarOpen ? 'Hide assistant (Ctrl+Shift+A)' : 'Show assistant (Ctrl+Shift+A)');
-  if (next.findOpen && findbar.hidden) openFind();
-  if (!next.findOpen && !findbar.hidden) closeFind();
+  if (next.findOpen && findbar.hidden) openFind(false);
+  if (!next.findOpen && !findbar.hidden) closeFind(false);
   renderTabs(next);
   renderToolbar(next);
 });

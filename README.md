@@ -217,8 +217,20 @@ the ChatGPT, Claude, or GitHub Copilot account connection or a supported API.
 For on-device image analysis, add a compatible vision GGUF and its matching
 image projector under Advanced settings for Local AI. Changes apply to the next
 Local AI task after active tasks finish.
-The standard Local AI download remains text-only. Dictation is temporarily hidden while its reliability is
-improved; its microphone control cannot start the service from chat.
+The standard Local AI assistant model remains text-only. Click the microphone beside
+the message box to start English dictation directly. A live waveform shows microphone
+activity; click the **Stop** icon to transcribe up to 60 seconds with bundled Whisper
+Base (multilingual Q5_1, currently configured for English). The recording panel closes
+quietly when the words reach your draft. Press **Send** when ready.
+Escape or closing dictation cancels and discards audio. Recognition runs on this
+computer without system dictation, an API key, or a network connection. Audio is
+held in memory, never saved as a recording. System microphone permission still
+applies. Dictation captures the default microphone, not meeting-tab or system audio.
+
+Source builds: `npm run fetch:voice` builds the pinned whisper.cpp engine using
+CMake and a C++ compiler, and downloads checksum-verified Base weights (57 MiB).
+Release payload checks require the engine, model, and license notices. End users
+need no compiler or model download.
 
 ### Work with files on your computer
 
@@ -250,6 +262,9 @@ copy is correct.
 Files are limited to 20 MB for reading/copying and 2 MB for text changes.
 See the [local files guide](https://nabsun.com/local-files) for examples.
 
+After a task, **What happened** starts collapsed. Select its heading to expand
+the completed actions and any unfinished-action guidance; select it again to collapse.
+
 ## Saved workspaces and offline tools
 
 New Tab shows recent saved workspaces. Open one to restore its tabs and the
@@ -276,10 +291,26 @@ putting the task name or result on the lock screen.
 Use **Run now (read-only)** to test a check without changing its next run. A
 preview can read the loaded page and report its findings without editing it.
 
-New Tab has shortcuts to a to-do list with optional deadlines, a scratchpad, a
-calendar for local entries and to-do deadlines, a Pomodoro timer, and two offline
+The top-left of New Tab has shortcuts to a to-do list with optional deadlines, a
+scratchpad, a calendar for local entries and to-do deadlines, a Pomodoro timer, and two offline
 games. The to-do list, notes, and calendar entries are stored in your browser
-profile. Use **Ctrl/Cmd + Plus**, **Minus**, or **0** to zoom a webpage or reset
+profile. The assistant can list, add, edit, and remove built-in Calendar entries;
+calendar changes follow your action approval settings. Ask, for example, “Remind
+me to register on January 11 at 9 a.m.” Timed entries alert 15 minutes before their
+scheduled time at the browser’s top right with **Snooze 10 min** and **Dismiss**, even with the Calendar tab closed.
+Responses persist across restarts. Times use the browser’s local time zone;
+date-only entries alert at 9 a.m. Nabsun must be open for an alert to appear;
+missed reminders appear on the next launch. Existing entries migrate automatically.
+If a saved local time no longer exists after a time-zone change, Calendar identifies
+undismissed entries that need editing while other reminders continue. Dismissed entries
+have no alert-repair warning. Malformed entries are preserved separately for recovery;
+use **Dismiss recovery notice** to hide that notice, even when Calendar is empty.
+Dismissal survives restarts without deleting recovery data. Newly malformed entries
+show a new notice.
+
+This is the local Nabsun calendar, without external calendar account syncing.
+
+Use **Ctrl/Cmd + Plus**, **Minus**, or **0** to zoom a webpage or reset
 its zoom. On Windows, you can also use **Ctrl + scroll**. Pinch with two
 fingers on a supported trackpad or touchscreen to magnify a webpage.
 
@@ -388,7 +419,8 @@ independent security certification or reliable completion on every website.
 
 ## Develop
 
-Use Node.js 22 (the CI version) and npm. From the repository root:
+Use Node.js 22 (the CI version), npm, CMake, and a C++ compiler. See
+[contributor prerequisites](CONTRIBUTING.md#local-setup). From the repository root:
 
 ```bash
 npm ci
@@ -397,7 +429,8 @@ npm start
 ```
 
 Run `npm run setup` if Electron did not download during installation.
-`fetch:model` downloads and verifies the engine, model weights, and licenses.
+`fetch:model` downloads and verifies the engine, model weights, and licenses. It
+also runs `fetch:voice` to build Whisper and fetch its pinned speech weights.
 On Linux x64, use Ubuntu 24.04 for the bundled engine. Other Linux architectures require a compatible `llama-server` configured in Advanced settings.
 
 ```bash
@@ -413,10 +446,11 @@ After the setup above, build on the target operating system:
 ```bash
 npm run dist:win   # Windows x64 installer and portable executable
 npm run dist:mac   # DMG and ZIP for the current Mac architecture
+npm run dist:linux -- --x64 --publish never  # Ubuntu 24.04 x64 packages
 ```
 
-Output goes to `release/`. Packaging verifies the included engine and licenses,
-and rejects accidentally bundled GGUF weights so installers stay compact. Source
+Output goes to `release/`. Packaging verifies the included engines, speech weights,
+and licenses, and rejects accidentally bundled assistant-model GGUF weights. Source
 verification still tests the pinned model. macOS packaging requires a Mac; public signed distribution also requires
 a Developer ID certificate and notarization.
 
@@ -486,3 +520,36 @@ and macOS notarization before publishing a production build. [Security](SECURITY
 [Architecture](ARCHITECTURE.md) · [MIT license](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.md)
 
 Nabsun is patent pending. Created by [Naveen Alavilli](https://github.com/naveenalavilli).
+
+### Browser tools and website permissions (2.1.0)
+
+Enable **Settings → Appearance → Show browser tools ribbon** for Screenshot,
+Zoom out/in/reset, Find, Copy link, and Print. Screenshot saves the visible
+webpage as a PNG through a save dialog. Zoom changes text and images together;
+reset returns to your default page zoom. Hide the ribbon with its × button.
+
+Use **Site controls** beside the address bar to choose Ask, Allow, or Block for
+camera and microphone, or to change a site's pop-up policy. Permission changes
+reload matching tabs and can end active calls. Settings → Browsing also lets you
+manage a website by its full address and open system camera/microphone privacy
+settings. System permission is required in addition to website permission.
+Temporary grants expire on navigation; private-window choices are discarded
+when that window closes.
+
+Automatic pop-ups are blocked by default. A count on Site controls indicates
+blocked windows. Allow pop-ups for a trusted site and retry its action, or change
+the browser-wide blocker in Settings → Browsing. Explicit site Block choices
+still apply when the browser-wide blocker is off. Allowed sign-in windows keep
+their opener and form submission behavior.
+
+For location sharing, choose **Site controls → Location → Allow on this site**
+or **Block on this site**. You can also select Location under Settings → Browsing
+& data → Website permissions. Applying a choice reloads matching tabs. Reset
+permissions to ask again when a site requests location. Some sites check permission
+before requesting it; explicitly choosing Allow lets those sites retry.
+
+If location remains unavailable after allowing the website, use **Open system
+location settings** and enable Location Services for Nabsun. A site permission
+does not override an operating-system denial. Location availability also depends
+on the platform's location provider; network-based providers can require deployment
+configuration. Location regressions use synthetic coordinates, not your actual location.

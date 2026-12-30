@@ -631,3 +631,19 @@ OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
 TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 ```
+
+## Offline speech recognition
+
+Nabsun bundles OpenAI Whisper Base multilingual Q5_1 weights, converted by
+ggerganov/whisper.cpp at revision `5359861c739e955e79d9a303bcbc70fb988958b1`,
+and whisper.cpp v1.9.6. Both are MIT-licensed; commercial redistribution is
+permitted with the copyright and license notices.
+
+- Whisper: https://github.com/openai/whisper (Copyright 2022 OpenAI).
+- whisper.cpp: https://github.com/ggml-org/whisper.cpp (Copyright 2023–2026 the ggml authors).
+- Weight source: https://huggingface.co/ggerganov/whisper.cpp
+
+Full notices ship in `vendor/whisper/LICENSE-Whisper.txt` and
+`vendor/whisper/LICENSE-whisper.cpp.txt`. The CLI incorporates miniaudio and
+stb_vorbis; their original source files with license notices accompany the
+payload in `vendor/whisper/miniaudio.h` and `vendor/whisper/stb_vorbis.c`.
