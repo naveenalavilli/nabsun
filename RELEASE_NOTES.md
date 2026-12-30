@@ -9,6 +9,10 @@ history. **Published** dates use America/Chicago. A tag, a draft release or a
 package-version change is not treated as proof of publication. Earlier versions
 are marked accordingly, and their behavior may differ from the current product.
 
+## Unreleased
+
+- Collapse the chat’s **What happened** panel by default. Expand it by clicking or using the keyboard to view completed actions and unfinished-action guidance.
+
 ## 2.1.0-rc.4 - Release candidate (2026-12-29)
 
 - Stop requesting alert repairs for dismissed Calendar entries. **Dismiss recovery notice** clears the malformed-entry warning across restarts without deleting preserved data; newly malformed entries produce a fresh notice.

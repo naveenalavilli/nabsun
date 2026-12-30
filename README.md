@@ -262,6 +262,9 @@ copy is correct.
 Files are limited to 20 MB for reading/copying and 2 MB for text changes.
 See the [local files guide](https://nabsun.com/local-files) for examples.
 
+After a task, **What happened** starts collapsed. Select its heading to expand
+the completed actions and any unfinished-action guidance; select it again to collapse.
+
 ## Saved workspaces and offline tools
 
 New Tab shows recent saved workspaces. Open one to restore its tabs and the

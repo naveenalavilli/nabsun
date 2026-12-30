@@ -900,9 +900,9 @@ export class ChatView {
       .filter(card => labels.has(card.dataset.action ?? '') ||
         card.dataset.risk === 'write' || card.dataset.risk === 'dangerous');
     if (!actions.length) return;
-    const summary = document.createElement('section');
+    const summary = document.createElement('details');
     summary.className = 'task-result';
-    const title = document.createElement('strong');
+    const title = document.createElement('summary');
     title.textContent = 'What happened';
     summary.append(title);
     const completed = actions.filter(card => card.dataset.outcome === 'completed');

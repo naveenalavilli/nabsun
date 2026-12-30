@@ -869,7 +869,20 @@ async function main() {
         summary.includes('Used update page from team-docs') && summary.includes('Used export notes from my-plugin') &&
         summary.includes('custom_fixture_write') && !summary.includes('Clicked a page control');
     })()`), true);
-    console.log('PASS a resumed workspace chat shows completed actions and flags an unfinished action for review');
+    assert.equal(await win.assistant.webContents.executeJavaScript(`(() => {
+      const panel = document.querySelector('.task-result');
+      return panel.tagName === 'DETAILS' && !panel.open && !!panel.querySelector('summary');
+    })()`), true, 'action history is collapsed by default');
+    await win.assistant.webContents.executeJavaScript(`document.querySelector('.task-result > summary').click()`);
+    assert.equal(await win.assistant.webContents.executeJavaScript('document.querySelector(".task-result").open'), true, 'click expands action history');
+    win.assistant.focus();
+    win.assistant.webContents.focus();
+    await win.assistant.webContents.executeJavaScript(`document.querySelector('.task-result > summary').focus()`);
+    await until(() => win.assistant.webContents.executeJavaScript(`document.hasFocus() && document.activeElement.matches('.task-result > summary')`));
+    win.assistant.webContents.sendInputEvent({type:'keyDown',keyCode:'Space'});
+    win.assistant.webContents.sendInputEvent({type:'keyUp',keyCode:'Space'});
+    await until(() => win.assistant.webContents.executeJavaScript('!document.querySelector(".task-result").open'));
+    console.log('PASS action history defaults collapsed, expands on click, collapses by keyboard, and retains completed/unfinished details');
     win.showAssistantCommand({ command: 'continue-workspace-chat', arg: previousChat.id });
     await until(() => win.assistant.webContents.executeJavaScript('document.querySelectorAll("[data-starter]").length === 4'));
     sessions.remove(actionChat.id);
