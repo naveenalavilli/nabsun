@@ -9,7 +9,7 @@ history. **Published** dates use America/Chicago. A tag, a draft release or a
 package-version change is not treated as proof of publication. Earlier versions
 are marked accordingly, and their behavior may differ from the current product.
 
-## Unreleased
+## 2.2.0-rc.2 - Release candidate (pending publication)
 
 - Choose Русский (Russian) during setup or in Settings → Language. The assistant can also reply in Russian independently of the interface.
 - Expanded translations in all supported languages for browser menus, toolbar controls, appearance, default-browser settings, bookmarks, passwords and update status.
