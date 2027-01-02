@@ -231,11 +231,10 @@ async function main() {
       const root = document.querySelector('#settings-body');
       const view = new SettingsUi.SettingsView(() => {});
       view.credentials = [{ id: 'local', kind: 'local', label: 'Built-in assistant', hasCredentials: true }];
-      view.settings = { provider: 'local', models: { local:'Qwen3-1.7B-Q4_K_M' }, localModel: { serverPath: '', modelPath: '', contextSize: 8192, threads: 0 } };
+      view.settings = { provider: 'local', models: { local:'granite-4.1-3b-Q4_K_M' }, localModel: { serverPath: '', modelPath: '', contextSize: 8192, threads: 0 } };
       const panel = view.modelSection(view.settings);
       root.replaceChildren(panel);
       const summary = panel.querySelector('.assistant-selection-summary');
-      if (summary.textContent.includes('Qwen')) throw Error('Settings displayed a stale model while checking the selection');
       const advanced = panel.querySelector('.settings-advanced');
       if (!advanced || advanced.open || advanced.querySelectorAll('input').length !== 5 ||
           !advanced.querySelector('input[placeholder="Optional mmproj GGUF path"]')) throw Error('Advanced local controls must include the optional vision projector and stay collapsed');
@@ -248,7 +247,7 @@ async function main() {
       update('downloading', 10);
       const progress = panel.querySelector('progress');
       const cancel = panel.querySelector('.local-model-settings button');
-      if (!panel.querySelector('.local-model-picker').textContent.includes('Cancel the download to switch models.')) throw Error('The download lock is unexplained');
+      if (panel.querySelector('.local-model-picker')) throw Error('Unexpected model switcher');
       for (let percent = 11; percent < 100; percent++) update('downloading', percent);
       if (progress.value !== 99 || panel.querySelector('progress') !== progress ||
           panel.querySelector('.local-model-settings button') !== cancel || document.activeElement !== input ||
@@ -264,9 +263,9 @@ async function main() {
       discard.click();
       await new Promise(resolve => setTimeout(resolve, 0));
       if (!discard.hidden) throw Error('The discard control is still present after cleanup');
-      update('ready', 100, { source: 'managed', modelId: 'granite', displayName: 'IBM Granite 4.1 3B' });
+      update('ready', 100, { source: 'managed', displayName: 'IBM Granite 4.1 3B' });
       if (!panel.querySelector('.local-model-settings button').textContent.includes('Remove')) throw Error('Downloaded model cannot be removed');
-      if (!summary.textContent.includes('IBM Granite 4.1 3B') || summary.textContent.includes('Qwen')) throw Error('Settings kept the previous model name');
+      if (!summary.textContent.includes('IBM Granite 4.1 3B')) throw Error('Settings did not show Granite');
       const remove = panel.querySelector('.local-model-settings button');
       let removals = 0;
       window.nabsun.localModel.remove = async () => { removals++; };
@@ -277,38 +276,23 @@ async function main() {
       remove.click();
       if (removals || !remove.textContent.includes('Confirm')) throw Error('An old removal confirmation survived after focus left');
       remove.dispatchEvent(new FocusEvent('blur'));
-      update('ready', 100, { source:'bundled', hasManagedDownload:true, selectionLocked:true, displayName:'Qwen3 1.7B' });
+      update('ready', 100, { source:'bundled', hasManagedDownload:true, selectionLocked:true, displayName:'IBM Granite 4.1 3B' });
       if (!panel.querySelector('.local-model-settings button')?.textContent.includes('Remove')) throw Error('A bundled model hid removal for the downloaded copy');
       update('failed', 0, { source:'custom', selectionLocked:true, displayName:'Custom model' });
       if (panel.querySelector('.local-model-settings button') || !panel.textContent.includes('Custom model file missing') ||
           panel.textContent.includes('Ready to download')) throw Error('Missing custom file exposed an invalid model action');
-      update('available', 0, { modelId:'qwen' });
+      update('available', 0);
       window.nabsun.localModel.download = async () => { throw Error('Fixture'); };
       const download = panel.querySelector('.local-model-settings button');
       download.click(); await new Promise(resolve => setTimeout(resolve, 0));
       if (download.disabled || !panel.textContent.includes('Could not start the Local AI download')) throw Error('A rejected download was silent or unretryable');
-      const picker = panel.querySelector('.local-model-picker select');
-      window.nabsun.localModel.select = async () => { throw Error('Wait for the current Local AI task to finish.'); };
-      picker.value = 'granite';
-      picker.dispatchEvent(new Event('change'));
-      await new Promise(resolve => setTimeout(resolve, 0));
-      update('available', 0, { modelId:'qwen' });
-      const choiceError = panel.querySelector('.local-model-choice-error');
-      if (!choiceError.textContent.includes('Wait for the current Local AI task')) throw Error('A status event dismissed the picker error');
-      window.nabsun.localModel.select = async id => ({ state:'available', modelId:id, downloadedBytes:0, totalBytes:100 });
-      picker.focus();
-      picker.value = 'granite';
-      picker.dispatchEvent(new Event('change'));
-      await new Promise(resolve => setTimeout(resolve, 0));
-      if (document.activeElement !== picker || picker.value !== 'granite' || choiceError.textContent) throw Error('Changing the model lost keyboard focus or kept an old error');
-
       const current = structuredClone(view.settings);
       window.nabsun.settings.set = async patch => {
         await new Promise(resolve => setTimeout(resolve, 0));
         Object.assign(current, patch);
         return structuredClone(current);
       };
-      window.nabsun.localModel.status = async () => ({ state:'available', modelId:'granite', downloadedBytes:0, totalBytes:100 });
+      window.nabsun.localModel.status = async () => ({ state:'available', downloadedBytes:0, totalBytes:100 });
       const [context, threads] = advanced.querySelectorAll('input[type=number]');
       for (const [field, value] of [[context, '4096'], [threads, '4'], [input, 'custom.gguf']]) {
         field.value = value;
@@ -320,26 +304,17 @@ async function main() {
 
       SettingsUi.applyInterfaceLanguage('es');
       SettingsUi.translateUI(root);
-      update('available', 0, { modelId:'qwen', hasPartialDownload:true });
-      window.nabsun.localModel.select = async () => { throw Error('Wait for the current Local AI task to finish.'); };
-      picker.value = 'granite';
-      picker.dispatchEvent(new Event('change'));
-      await new Promise(resolve => setTimeout(resolve, 0));
-      update('ready', 100, { source:'managed', selectionLocked:true, hasPartialDownload:true, modelId:'qwen' });
-      const modelHint = panel.querySelector('.local-model-picker .hint');
-      if ([discard.textContent, remove.textContent, modelHint.textContent, choiceError.textContent].some(copy => !copy) ||
-          remove.textContent === 'Remove downloaded model' || discard.textContent === 'Discard partial download' ||
-          modelHint.textContent === 'Switch models without removing this download. Downloaded models stay available until you remove them.' || choiceError.textContent === 'Wait for the current Local AI task to finish.')
+      update('ready', 100, { source:'managed', hasPartialDownload:true });
+      if (!discard.textContent || !remove.textContent || remove.textContent === 'Remove downloaded model' || discard.textContent === 'Discard partial download')
         throw Error('Local AI controls did not translate to Spanish');
       SettingsUi.applyInterfaceLanguage('en');
       SettingsUi.translateUI(root);
-      if (discard.textContent !== 'Discard partial download' || remove.textContent !== 'Remove downloaded model' ||
-          modelHint.textContent !== 'Switch models without removing this download. Downloaded models stay available until you remove them.' || choiceError.textContent !== 'Wait for the current Local AI task to finish.')
+      if (discard.textContent !== 'Discard partial download' || remove.textContent !== 'Remove downloaded model')
         throw Error('Local AI controls kept the previous language');
     })()`);
     console.log('PASS advanced local settings remain available behind a closed disclosure');
     console.log('PASS local download updates preserve controls, focus, and an unsaved draft across progress and status changes');
-    console.log('PASS Local AI settings recover from refused downloads and missing custom paths, and retain model-picker focus');
+    console.log('PASS Local AI settings recover from refused downloads and missing custom paths');
     console.log('PASS Local AI advanced edits preserve earlier saves and model controls retranslate in place');
   } finally { win.destroy(); }
 }

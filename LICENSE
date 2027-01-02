@@ -1,21 +1,94 @@
-MIT License
+Nabsun Community License 1.0
 
-Copyright (c) 2026 Naveen Kumar Alavilli
+Copyright (c) 2026-2027 Naveen Kumar Alavilli
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+1. Scope
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+This license covers the Nabsun desktop browser source code, executables,
+documentation and other original materials distributed with this license
+(together, the "Software"). "You" means the person or legal entity exercising
+rights under this license. "Licensor" means the copyright holder named above.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+This license applies only to versions provided under it. Earlier copies
+distributed under the MIT License remain available under their original terms.
+Third-party software, models and other materials retain their own licenses.
+See THIRD-PARTY-NOTICES.md and the notices accompanying those materials.
+
+2. Free use and private development
+
+Subject to these terms, the Licensor grants you a worldwide, royalty-free,
+nonexclusive, nontransferable license to do the following without a fee.
+
+- Download, install, run and back up the Software for personal, educational,
+  research or internal business purposes. You may use it at work, including
+  in a for-profit business.
+- Read, build, test and audit the source code, including for security research.
+- Modify the Software privately and use those modifications for the purposes
+  above. You do not have to publish your private changes.
+- Share copies internally with employees and contractors who use them solely
+  on your behalf and are bound by these restrictions. You are responsible
+  for their compliance.
+- Report issues, share findings, and submit proposed changes to the official
+  Nabsun project. You may share the patches and code excerpts reasonably
+  needed for those activities.
+
+You may link to the official downloads. You may also use the public repository
+features allowed by the hosting platform's terms, including viewing, forking
+and submitting pull requests. This license grants no additional right to
+distribute a fork outside those permissions.
+
+3. Activities requiring written permission
+
+Except as expressly permitted above or required by applicable law, you must
+obtain the Licensor's prior written permission to do any of the following
+with the Software or a modified version.
+
+- Publish, redistribute, sublicense, sell, rent or otherwise supply copies
+  to others, in source or executable form, whether free or for a fee.
+- Rebrand or white-label the Software, or market it as your own product.
+- Incorporate the Software or its code into a competing product or service.
+- Offer the Software or its browser functionality to third parties as a
+  hosted commercial service, including paid remote browser or automation
+  access.
+
+These restrictions do not prevent you from using Nabsun as a tool to do
+ordinary work for clients. This license makes no claim to your browsing
+data or the work you create using Nabsun. It does not restrict independently
+written software that does not incorporate Nabsun code.
+
+4. Notices and branding
+
+Keep copyright, license and attribution notices intact in all copies. Identify
+your changes in modified copies. No trademark rights are granted. You may
+refer to Nabsun truthfully to identify the Software, without implying
+endorsement by the Licensor.
+
+5. Contributions
+
+You retain ownership of your contributions. By intentionally submitting a
+contribution for inclusion in Nabsun, you confirm you have the right to
+submit it and grant the Licensor a worldwide, perpetual, irrevocable,
+nonexclusive, royalty-free right to use, copy, modify, distribute and
+sublicense it as part of Nabsun under this license or separate commercial
+terms. A separate written contribution agreement controls if one applies.
+
+6. Duration and termination
+
+This license continues while you comply with its terms. If you breach these
+terms, your rights under this license terminate and you must stop using the
+Software and delete the copies you control, except copies you are legally
+required to retain or independently entitled to keep. Sections 4, 5, 6 and 7
+survive termination. Rights that applicable law does not allow the Licensor
+to restrict remain unaffected.
+
+7. Warranty and liability
+
+To the extent permitted by applicable law, the Software is provided "as is"
+without warranty of any kind, express or implied, including warranties of
+merchantability, fitness for a particular purpose and noninfringement.
+To the extent permitted by applicable law, the Licensor and contributors
+are not liable for claims, damages or other liability arising from the
+Software or its use, whether in contract, tort or otherwise.
+
+All rights not expressly granted are reserved. For permission or commercial
+licensing inquiries, contact code@naveenalavilli.dev.

@@ -27,7 +27,7 @@ export const SOUL_FILENAME = 'soul.md';
 
 /** Roughly 2k tokens. Beyond this the file is costing more than it earns. */
 const MAX_CHARS = 8_000;
-/** A 1.7B model on an 8k context cannot afford the full budget. */
+/** Reserve room for page content and tools in small context windows. */
 const MAX_CHARS_LEAN = 1_500;
 
 export function soulPath(userDataPath: string): string {

@@ -1,3 +1,4 @@
+import { LOCAL_MODEL } from '../shared/localModel';
 import { app, safeStorage } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -89,7 +90,7 @@ export const DEFAULT_SETTINGS: Settings = {
   // first-run download. Existing bundled/custom models remain compatible.
   provider: 'local',
   models: {
-    local: 'Qwen3-1.7B-Q4_K_M',
+    local: path.basename(LOCAL_MODEL.file, '.gguf'),
     anthropic: 'claude-opus-5',
     openai: 'gpt-5.1',
     ollama: 'llama3.1',
@@ -199,7 +200,7 @@ export class SettingsStore {
       askDownloadLocation: s.askDownloadLocation === true,
       browserRibbonVisible: s.browserRibbonVisible === true,
       blockPopups: s.blockPopups !== false,
-      models: { ...DEFAULT_SETTINGS.models, ...s.models },
+      models: { ...DEFAULT_SETTINGS.models, ...s.models, local: DEFAULT_SETTINGS.models.local },
       baseUrls: { ...DEFAULT_SETTINGS.baseUrls, ...s.baseUrls },
       cliPaths: { ...DEFAULT_SETTINGS.cliPaths, ...s.cliPaths },
       localModel: {

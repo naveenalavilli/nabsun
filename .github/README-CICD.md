@@ -14,12 +14,12 @@
 | `release-status` | Detects a new version on `main` and blocks production release unless Mac signing is enabled |
 | `package-macos` | Ad-hoc Apple silicon and Intel ZIPs for pull requests, existing-version pushes, and previews |
 | `package-macos-signed` | Protected Developer ID-signed and Apple-notarized DMG installer plus ZIP archive for new production versions or an explicit candidate run |
-| `package-linux` | Ubuntu 24.04 x64 `.deb` and AppImage for production releases and explicit branch previews. Runs Qwen and Granite inference, a cold Granite page prompt, and package checks. |
+| `package-linux` | Ubuntu 24.04 x64 `.deb` and AppImage for production releases and explicit branch previews. Runs Granite inference, a cold Granite page prompt, and package checks. |
 | `package` | Windows setup/portable builds and combined artifacts; selects the correct verified Mac package for the release type |
 
 The native connection checks run official installers but do not initiate OAuth
 or sign out. They do not prove account consent or a live cloud model response.
-Local inference uses the pinned Qwen and Granite models in the source workspace.
+Local inference uses the pinned Granite model in the source workspace.
 Missing test resources fail the CI step.
 
 Model weights are cached and verified after restoration. Native engines use
@@ -72,6 +72,11 @@ publishes releases or changes normal unsigned packaging. See
 
 ### macOS signing
 
+Production and normal candidates use stock Electron. For a test candidate
+with native browser passkeys, select both `mac_signed_candidate` and
+`mac_browser_passkeys`. The [passkey build guide](../docs/macos-browser-passkeys.md#signed-test-candidates-in-github-actions)
+covers the separately approved profile, pinned runtimes and live checks.
+
 Manual runs of `verify.yml` with `mac_signed_candidate=true` build Developer
 ID-signed, Apple-notarized DMG and ZIP installers for Apple silicon and Intel
 when `MAC_SIGNING_ENABLED=true`. This mode
@@ -113,9 +118,13 @@ threads. There are no bypass actors; direct pushes, force pushes, and deletion
 are blocked. The protected `releases/v-0-x` branch preserves 0.1.13 and refuses
 updates/deletion. It is not a release-preparation branch.
 
+For downloadable test builds without publication, manually run `verify.yml`
+on a `release/*` branch with all options off. This includes Linux packages
+alongside Windows and ad-hoc macOS builds. Artifacts expire after seven days.
+
 To publish a branch preview without merging, use a prerelease package version
 (such as `1.0.1-rc.1`), add its entry to `RELEASE_NOTES.md`, and manually run
-`verify.yml` on that branch with `branch_prerelease=true`. The normal checks and
+`verify.yml` on `pre-release` with `branch_prerelease=true`. The normal checks and
 Windows/macOS package jobs must pass first. The explicit branch path refuses
 main/master, stable version numbers and existing tags. It publishes the exact
 verified commit as a prerelease with installers and checksums, never as latest

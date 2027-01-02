@@ -98,3 +98,95 @@ test('a new main version requires Mac signing before the release job can publish
   assert.match(publish.with.files,/x64\.dmg/);
   assert.doesNotMatch(publish.with.body,/xattr|Nothing here is code-signed/);
 });
+
+test('browser passkeys require the paired runtime and approved Developer ID profile', () => {
+  const { validateProfile } = require('./macos-passkeys.cjs');
+  assert.equal(macSigningConfig(settings).electronDist, undefined);
+  for (const name of ['NABSUN_PASSKEY_PROFILE', 'NABSUN_PASSKEY_ELECTRON_ZIP']) {
+    assert.throws(() => macSigningConfig({ ...settings, [name]: 'fixture.zip' }), /require both/);
+  }
+  const team = settings.APPLE_TEAM_ID;
+  const profile = {
+    TeamIdentifier: [team], ProvisionsAllDevices: true, ExpirationDate: new Date(Date.now() + 86400000),
+    Entitlements: {
+      'com.apple.developer.team-identifier': team,
+      'com.apple.application-identifier': team + '.com.nabsun.app',
+      'com.apple.developer.web-browser.public-key-credential': true,
+      'unrelated': true,
+    },
+  };
+  const grants = validateProfile(profile, team);
+  assert.equal(grants.unrelated, undefined);
+  for (const change of [{ ExpirationDate: new Date(0) }, { TeamIdentifier: ['OTHER'] }, { ProvisionsAllDevices: false }]) {
+    assert.throws(() => validateProfile({ ...profile, ...change }, team));
+  }
+  for (const key of Object.keys(grants)) {
+    assert.throws(() => validateProfile({ ...profile, Entitlements: { ...profile.Entitlements, [key]: false } }, team));
+  }
+});
+
+test('only the main browser receives the managed passkey entitlement', async () => {
+  const { signingOptions } = require('./macos-passkeys.cjs');
+  const { validateConfiguration } = require('app-builder-lib/out/util/config/config');
+  const { DebugLogger } = require('builder-util');
+  const fs = require('node:fs'), path = require('node:path'), plist = require('plist');
+  const key = 'com.apple.developer.web-browser.public-key-credential';
+  const options = signingOptions('/fixture/dist.zip', '/fixture/app.provisionprofile', { [key]: true });
+  try {
+    await validateConfiguration(options, new DebugLogger(false));
+    const read = file => plist.parse(fs.readFileSync(file, 'utf8'));
+    assert.equal(read(options.mac.entitlements)[key], true);
+    assert.equal(read(options.mac.entitlements)['com.apple.security.cs.allow-jit'], true);
+    assert.equal(read(options.mac.entitlementsInherit)[key], undefined);
+  } finally {
+    fs.unlinkSync(options.mac.entitlements);
+    fs.rmdirSync(path.dirname(options.mac.entitlements));
+  }
+});
+
+test('native browser passkeys are restricted to explicit signed candidate builds', () => {
+  const fs = require('node:fs'), path = require('node:path'), yaml = require('js-yaml');
+  const workflow = yaml.load(fs.readFileSync(path.join(__dirname, '../.github/workflows/verify.yml'), 'utf8'));
+  assert.equal(workflow.on.workflow_dispatch.inputs.mac_browser_passkeys.default, false);
+  const steps = workflow.jobs['package-macos-signed'].steps;
+  const prepare = steps.find(step => step.name === 'Prepare approved browser passkey candidate');
+  assert.equal(prepare.if, "github.event_name == 'workflow_dispatch' && inputs.mac_signed_candidate && inputs.mac_browser_passkeys");
+  assert.match(prepare.env.PROFILE_BASE64, /secrets.MAC_PASSKEY_PROFILE_BASE64/);
+  assert.match(prepare.env.RUNTIME_MANIFEST, /vars.*MANIFEST.*matrix.arch/);
+  assert.match(prepare.run, /macos-passkeys.cjs check/);
+  assert(steps.indexOf(prepare) < steps.findIndex(step => step.env?.CSC_LINK));
+  assert(steps.some(step => step.run?.includes('smoke-macos-passkeys.cjs')));
+  assert(steps.some(step => step.if === 'always()' && step.run.includes('nabsun-passkeys.provisionprofile')));
+  for (const step of steps.filter(step => step.uses?.startsWith('actions/upload-artifact'))) {
+    assert.doesNotMatch(step.with.path, /provisionprofile|nabsun-electron/);
+  }
+});
+
+test('runtime pin verification rejects a modified archive before reading signing material', () => {
+  const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
+  const { createHash } = require('node:crypto');
+  const { passkeyConfig } = require('./macos-passkeys.cjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'passkey-test-'));
+  try {
+    const zip = path.join(dir, 'dist.zip');
+    const version = require('electron/package.json').version;
+    const patch = fs.readFileSync(path.join(__dirname, '../build/electron-' + version + '-macos-passkeys.patch'));
+    fs.writeFileSync(zip, 'modified');
+    fs.writeFileSync(zip + '.passkeys.json', JSON.stringify({
+      version, arch: 'arm64', patch: createHash('sha256').update(patch).digest('hex'),
+      archive: createHash('sha256').update('approved').digest('hex'),
+    }));
+    assert.throws(() => passkeyConfig({
+      NABSUN_PASSKEY_ELECTRON_ZIP: zip, NABSUN_PASSKEY_PROFILE: 'missing.provisionprofile',
+    }, settings.APPLE_TEAM_ID), /Rebuild the macOS passkey runtime/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('native compilation uses bounded concurrency even without an explicit job count', () => {
+  const { buildJobs } = require('./macos-passkeys.cjs');
+  assert.equal(buildJobs(), '3');
+  assert.equal(buildJobs('1'), '1');
+  for (const value of ['0', '-1', '100', '1.5', 'auto', '']) assert.throws(() => buildJobs(value));
+});

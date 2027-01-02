@@ -60,3 +60,9 @@ local storage, network connections and optional cloud services. Report a suspici
 release privately to code@naveenalavilli.dev or through GitHub's private security
 reporting option if available. Include the release URL and SHA256 digest, without
 sharing credentials or private files.
+
+## Browser passkeys on macOS
+
+The [native passkey candidate guide](docs/macos-browser-passkeys.md) covers
+Apple approval, the patched runtime, signing and live tests. Existing release
+builds do not enable this experimental capability.

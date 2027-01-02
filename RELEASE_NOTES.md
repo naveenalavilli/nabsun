@@ -9,7 +9,16 @@ history. **Published** dates use America/Chicago. A tag, a draft release or a
 package-version change is not treated as proof of publication. Earlier versions
 are marked accordingly, and their behavior may differ from the current product.
 
-## 2.1.0 - Stable release (pending publication)
+## 2.2.0-rc.1 - Release candidate (pending publication)
+
+- The desktop browser now uses the [Nabsun Community License 1.0](LICENSE). Personal, educational and internal business use remain free. Redistribution, rebranding, resale, competing products using Nabsun code and commercial hosting require written permission. Previously distributed MIT versions retain their original terms.
+- Open **Import from another browser** from the welcome screen or Settings. Choose bookmarks, history and open tabs from Chrome, Edge, Firefox, Brave or Vivaldi. The guide also accepts bookmark HTML files and password CSV files.
+- Import summaries keep browser and password results together. Password imports identify duplicates, conflicting passwords and invalid rows separately and preserve existing passwords.
+- Download IBM Granite 4.1 3B (2.1 GB) directly during setup or in **Assistant choice**. It is the only built-in Local AI model. Advanced settings still accept custom model files.
+- If you previously used the built-in Qwen model, select Granite in **Assistant choice** and download it. There is no automatic migration.
+- This candidate uses standard Electron. Native macOS browser passkey support is still pending, so Google passkey sign-in may stall.
+
+## 2.1.0 - Stable release (2026-12-30)
 
 - Connect the assistant to Nabsun's built-in Calendar to list, create, edit, and remove entries through the approval flow. Show alerts at the top right 15 minutes before timed events, with persistent 10-minute Snooze and Dismiss. Date-only reminders alert at 9 a.m.; overdue alerts appear when Nabsun opens.
 - Keep Calendar and other reminders working when saved entries contain invalid times or malformed data. Preserve recoverable data, allow recovery notices to be dismissed, and avoid repair warnings for dismissed entries.

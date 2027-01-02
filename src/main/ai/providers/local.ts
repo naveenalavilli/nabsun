@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import OpenAI from 'openai';
 import type { ProviderId } from '../../../shared/types';
-import { LOCAL_MODEL, LOCAL_MODELS } from '../../../shared/localModel';
+import { LOCAL_MODEL } from '../../../shared/localModel';
 import type { Provider, StreamEvent, StreamRequest } from '../provider';
 import { streamChatCompletions } from './openai';
 import { stopWaiting } from '../interruption';
@@ -100,7 +100,7 @@ export function bundledPaths(resourcesPath: string | null, appRoot: string): Loc
  *
  * This is the default backend, and the reason is cost rather than capability.
  * Routing every trivial navigation step through a frontier model bills tokens
- * for "click the search box". The selectable local models can handle routine
+ * for "click the search box". The built-in model can handle routine
  * tasks without sending the inference request to a third-party service.
  *
  * `llama-server` is spawned rather than linked: it speaks the OpenAI Chat
@@ -269,7 +269,7 @@ export class LocalProvider implements Provider {
         maxRetries: 0,
       });
       const server = this.server;
-      const stalled = new Error('Local AI stopped responding. Try a shorter request or choose a smaller model in Assistant choice.');
+      const stalled = new Error('Local AI stopped responding. Try a shorter request or switch assistants in Assistant choice.');
       const controller = new AbortController();
       const signal = AbortSignal.any([req.signal, controller.signal]);
       const timer = setTimeout(() => controller.abort(stalled), this.replyIdleMs);
@@ -428,7 +428,7 @@ export class LocalProvider implements Provider {
 
     const port = await freePort();
     signal?.throwIfAborted();
-    const granite = path.basename(modelPath).toLowerCase() === LOCAL_MODELS.granite.file.toLowerCase();
+    const granite = path.basename(modelPath).toLowerCase() === LOCAL_MODEL.file.toLowerCase();
     const args = [
       '--model', modelPath,
       // The engine reports prompt processing between batches. Keep Granite's

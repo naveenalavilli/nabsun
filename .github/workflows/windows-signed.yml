@@ -35,8 +35,8 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: vendor/models/*.gguf
-          key: test-models-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/shared/localModel.json', 'src/shared/graniteModel.json') }}
-      - run: ./scripts/ci-run.ps1 fetch:model -ScriptArguments '--all-models'
+          key: test-models-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/shared/localModel.json') }}
+      - run: ./scripts/ci-run.ps1 fetch:model
       - run: npm run typecheck
       - run: node --test scripts/verify-windows-signing.cjs scripts/verify-signpath.cjs
       - run: npm run verify

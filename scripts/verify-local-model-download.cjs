@@ -7,7 +7,6 @@ const { Readable } = require('node:stream');
 const { app, session } = require('electron');
 const { build } = require('esbuild');
 const modelPin = require('../src/shared/localModel.json');
-const granitePin = require('../src/shared/graniteModel.json');
 
 async function main() {
   const packaging = fs.readFileSync(path.join(__dirname, '../electron-builder.yml'), 'utf8');
@@ -57,22 +56,11 @@ async function main() {
     file: modelPin.file, bytes: modelPin.bytes,
     sha256: modelPin.sha256, revision: modelPin.revision,
   }));
-  const choicePath = path.join(manager.directory, 'selected-model.json');
-  fs.writeFileSync(choicePath, JSON.stringify('granite'));
   const restored = new LocalModelDownload(root, session.defaultSession, () => null);
   assert.equal(restored.status().state, 'ready');
   assert.equal(restored.status().source, 'managed');
   assert.equal(restored.providerModelPath(), restored.modelPath);
-  assert.equal(restored.status().modelId, 'qwen');
-  assert.equal(JSON.parse(fs.readFileSync(choicePath, 'utf8')), 'qwen', 'an installed fallback survives later restarts');
-  const qwenPath = restored.modelPath;
-  await restored.select('granite', release);
-  assert.equal(restored.providerModelPath(), qwenPath, 'the working model remains usable before the replacement download');
-  assert.equal(restored.status().fallbackModelName, modelPin.name);
-  assert.equal(fs.existsSync(qwenPath), true);
-  assert.equal(releases, 1);
-  await restored.select('qwen');
-  releases = 0;
+  assert.equal(restored.status().displayName, 'IBM Granite 4.1 3B');
 
   const configured = new LocalModelDownload(root, session.defaultSession, () => existing);
   existing = { path: path.join(root, 'missing.gguf'), source: 'custom' };
@@ -93,46 +81,28 @@ async function main() {
   assert.equal(unverified.status().downloadedBytes, 0, 'an incomplete unreceipted final file cannot be resumed');
   assert.equal(unverified.status().hasPartialDownload, true, 'the unusable file is still discardable');
 
-  const selectionsRoot = path.join(root, 'selection');
-  const choices = new LocalModelDownload(selectionsRoot, session.defaultSession, () => null);
-  await assert.rejects(() => choices.select('https://example.com/model'), /available Local AI model/);
-  const granite = await choices.select('granite');
-  assert.equal(granite.totalBytes, granitePin.bytes);
-  assert.equal(granite.displayName, granitePin.name);
-  assert.equal(choices.providerModelPath().endsWith(`${granitePin.file}.not-installed`), true);
-  await assert.rejects(() => choices.download('qwen'), /selected Local AI model/);
-  assert.equal(new LocalModelDownload(selectionsRoot, session.defaultSession, () => null).status().modelId, 'granite');
+  const graniteRoot = path.join(root, 'granite');
+  const choices = new LocalModelDownload(graniteRoot, session.defaultSession, () => null);
+  const granite = choices.status();
+  assert.equal(granite.totalBytes, modelPin.bytes);
+  assert.equal(granite.displayName, modelPin.name);
+  assert.equal(choices.providerModelPath().endsWith(`${modelPin.file}.not-installed`), true);
   const granitePartial = choices.partialPath;
   fs.writeFileSync(granitePartial, 'partially downloaded Granite');
-  const pendingChoice = path.join(choices.directory, 'selected-model.json.tmp');
-  fs.mkdirSync(pendingChoice);
-  const statusUpdates = [];
-  choices.on('status', next => statusUpdates.push(next));
-  await assert.rejects(() => choices.select('qwen'), /Could not save your model choice/);
-  assert.equal(fs.existsSync(granitePartial), true);
-  assert.equal(statusUpdates.at(-1).modelId, 'granite');
-  assert.equal(statusUpdates.at(-1).selectionLocked, false);
-  fs.rmdirSync(pendingChoice);
-  await choices.select('qwen');
-  assert.equal(fs.existsSync(granitePartial), true);
   assert.equal(choices.status().hasPartialDownload, true);
-  assert.equal(choices.status().downloadedBytes, 0);
-  await choices.select('granite');
   assert.ok(choices.status().downloadedBytes > 0);
   fs.writeFileSync(choices.modelPath, '');
-  fs.truncateSync(choices.modelPath, granitePin.bytes);
+  fs.truncateSync(choices.modelPath, modelPin.bytes);
   fs.writeFileSync(`${choices.modelPath}.verified.json`, JSON.stringify({
-    file: granitePin.file, bytes: granitePin.bytes, sha256: granitePin.sha256, revision: granitePin.revision,
+    file: modelPin.file, bytes: modelPin.bytes, sha256: modelPin.sha256, revision: modelPin.revision,
   }));
   const bundledFile = path.join(root, 'included-granite.gguf');
   fs.writeFileSync(bundledFile, 'included Granite');
-  const installed = new LocalModelDownload(selectionsRoot, session.defaultSession,
-    id => id === 'granite' ? { path: bundledFile, source: 'bundled' } : null);
+  const installed = new LocalModelDownload(graniteRoot, session.defaultSession,
+    () => ({ path: bundledFile, source: 'bundled' }));
   assert.equal(installed.status().source, 'bundled');
   assert.equal(installed.status().hasManagedDownload, true);
-  await installed.select('qwen');
   assert.equal(installed.providerModelPath(), bundledFile);
-  await installed.select('granite');
   const oldPartial = path.join(installed.directory, `${modelPin.file}.partial`);
   fs.writeFileSync(oldPartial, 'left behind by an older release');
   let allowRemoval;
@@ -142,14 +112,13 @@ async function main() {
   });
   assert.equal(installed.readyModelPath(), '');
   assert.equal(fs.existsSync(installed.modelPath), true, 'weights remain until the engine has released them');
-  await assert.rejects(() => installed.select('qwen'), /current download/);
+  await assert.rejects(() => installed.download(), /Local AI model/);
   allowRemoval();
   await removal;
   assert.equal(installed.status().source, 'bundled');
   assert.equal(installed.status().selectionLocked, false);
   assert.equal(fs.existsSync(bundledFile), true, 'removing downloaded weights leaves the included model alone');
-  assert.equal((await installed.select('qwen')).state, 'available');
-  assert.equal(fs.existsSync(path.join(installed.directory, granitePin.file)), false);
+  assert.equal(fs.existsSync(path.join(installed.directory, modelPin.file)), false);
   assert.equal(fs.existsSync(oldPartial), false);
 
   let downloadedUrl;
@@ -158,15 +127,10 @@ async function main() {
       downloadedUrl = url;
       return Object.assign(Readable.from([]), { statusCode: 403, headers: {} });
     });
-  const previousPartial = selecting.partialPath;
-  fs.writeFileSync(previousPartial, 'previous model');
-  await selecting.select('granite');
-  assert.equal(fs.existsSync(previousPartial), true);
-  const transfer = selecting.download('granite');
-  await assert.rejects(() => selecting.select('qwen'), /current download/);
-  assert.equal((await transfer).modelId, 'granite');
-  assert.equal(fs.existsSync(previousPartial), false);
-  assert.equal(downloadedUrl, `https://huggingface.co/${granitePin.repo}/resolve/${granitePin.revision}/${granitePin.file}`);
+  const transfer = selecting.download();
+  assert.equal(selecting.download(), transfer);
+  assert.equal((await transfer).state, 'failed');
+  assert.equal(downloadedUrl, `https://huggingface.co/${modelPin.repo}/resolve/${modelPin.revision}/${modelPin.file}`);
 
   const withCustom = new LocalModelDownload(path.join(root, 'custom-during-transfer'), session.defaultSession, () => existing,
     2_000, async () => Object.assign(new Readable({ read() {} }), { statusCode: 200, headers: {} }));
@@ -185,9 +149,9 @@ async function main() {
     entryPoints: [path.join(__dirname, '../src/main/localModelDownload.ts')],
     bundle: true, write: false, platform: 'node', format: 'cjs', external: ['electron'],
     plugins: [{ name: 'fixture-model-pin', setup(builder) {
-      builder.onLoad({ filter: /[\\/](localModel|graniteModel)\.json$/ }, args => ({
+      builder.onLoad({ filter: /[\\/]localModel\.json$/ }, () => ({
         loader: 'json',
-        contents: JSON.stringify({ ...(args.path.endsWith('graniteModel.json') ? granitePin : modelPin), bytes: weights.length, sha256: createHash('sha256').update(weights).digest('hex') }),
+        contents: JSON.stringify({ ...modelPin, bytes: weights.length, sha256: createHash('sha256').update(weights).digest('hex') }),
       }));
     } }],
   });
@@ -203,26 +167,18 @@ async function main() {
         : Readable.from([replacementMode === 'corrupt' ? Buffer.alloc(weights.length) : weights]);
       return Object.assign(body, {statusCode:200, headers:{}});
     });
-  assert.equal((await replacement.download()).state, 'ready');
-  const workingPath = replacement.providerModelPath();
-  await replacement.select('granite');
   for (const mode of ['disk-full', 'corrupt', 'stalled']) {
     replacementMode = mode;
     const pending = replacement.download();
-    assert.equal(replacement.providerModelPath(), workingPath, 'old model remains available during replacement');
+    assert.ok(replacement.providerModelPath().endsWith('.not-installed'));
     if (mode === 'stalled') replacement.cancel();
     assert.notEqual((await pending).state, 'ready');
-    assert.deepEqual(fs.readFileSync(workingPath), weights, 'failed or cancelled replacement preserves working bytes');
-    assert.equal(replacement.providerModelPath(), workingPath);
-    assert.equal(new SmallDownload(replacementRoot, session.defaultSession, () => null).providerModelPath(), workingPath);
+    assert.ok(new SmallDownload(replacementRoot, session.defaultSession, () => null).providerModelPath().endsWith('.not-installed'));
   }
   replacementMode = 'success';
   assert.equal((await replacement.download()).state, 'ready');
-  assert.notEqual(replacement.providerModelPath(), workingPath, 'verified replacement becomes active');
-  assert.deepEqual(fs.readFileSync(workingPath), weights, 'previous download remains available for switching back');
-  await replacement.select('qwen');
-  assert.equal(replacement.providerModelPath(), workingPath);
-  console.log('PASS replacement downloads preserve a usable model through disk errors, invalid bytes, cancellation, restart and successful switching');
+  assert.deepEqual(fs.readFileSync(replacement.providerModelPath()), weights);
+  console.log('PASS only verified Granite downloads become available after retry');
   let networkCalls = 0;
   const interrupted = new SmallDownload(path.join(root, 'interrupted-commit'), session.defaultSession, () => null,
     2_000, async () => { networkCalls++; throw Error('Full local bytes should be reused'); });
@@ -242,27 +198,16 @@ async function main() {
   } finally { fs.promises.rename = rename; }
   assert.equal(receiptWrittenFirst, true);
   assert.ok(interrupted.providerModelPath().endsWith('.not-installed'));
-  const lockedLeftover = path.join(interrupted.directory, `${granitePin.file}.partial`);
-  fs.writeFileSync(lockedLeftover, 'leftover');
-  const rm = fs.promises.rm;
-  fs.promises.rm = async (filename, options) => {
-    if (filename === lockedLeftover) throw Object.assign(new Error('File held by another process'), { code: 'EPERM' });
-    return rm(filename, options);
-  };
-  try {
-    assert.equal((await interrupted.download()).state, 'ready', 'a locked leftover for another model does not block the chosen download');
-  } finally { fs.promises.rm = rm; }
-  assert.equal(fs.existsSync(lockedLeftover), true);
+  assert.equal((await interrupted.download()).state, 'ready');
   assert.equal(networkCalls, 0);
-  const orphan = path.join(interrupted.directory, granitePin.file);
-  fs.writeFileSync(orphan, 'orphaned other model');
+  fs.writeFileSync(interrupted.partialPath, 'leftover');
   const discarding = interrupted.discardPartial();
   assert.equal(interrupted.providerModelPath(), interrupted.modelPath, 'discard never hides the verified model');
   await assert.rejects(() => interrupted.remove(), /Wait for the current model change/);
   await discarding;
-  assert.equal(fs.existsSync(orphan), false);
+  assert.equal(fs.existsSync(interrupted.partialPath), false);
   assert.equal(interrupted.status().state, 'ready');
-  console.log('PASS selection preserves partials, custom paths keep transfers visible, and interrupted commits recover without a new transfer');
+  console.log('PASS custom paths keep transfers visible, and interrupted commits recover without a new transfer');
 
   const requests = [];
   const stalledRoot = path.join(root, 'stalled-transfer');

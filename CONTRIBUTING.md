@@ -3,6 +3,15 @@
 Start with the [README](README.md) for installation and the
 [architecture guide](ARCHITECTURE.md) for code structure.
 
+## Contribution terms
+
+Read the [Nabsun Community License 1.0](LICENSE) before submitting code.
+You may fork the project on GitHub and send pull requests. You keep ownership
+of your contributions. Under section 5, you grant the maintainer permission
+to include and sublicense them in Nabsun under community or commercial terms.
+Submit only work you have the right to contribute and preserve third-party
+notices. For licensing questions, email code@naveenalavilli.dev.
+
 ## Local setup
 
 Use Node.js 22 (the CI version), npm, CMake, and a C++ compiler. Whisper
@@ -46,8 +55,10 @@ npm run verify
 
 The suite covers browser behavior, page tools, agent approvals, MCP, CLI
 connections, regressions, and local inference. Run
-`npm run fetch:model -- --all-models` before strict local verification.
-`NABSUN_REQUIRE_LOCAL=1` requires both pinned models and the engine.
+`npm run fetch:model` before strict local verification.
+`NABSUN_REQUIRE_LOCAL=1 npm run verify:local` requires the pinned Granite
+weights and the inference engine. Run `node dist/test/local-latency.js 8000`
+after building to measure a cold start with a longer page prompt.
 `NABSUN_REQUIRE_VOICE=1 npm run verify:voice` requires actual bundled Whisper
 inference in addition to voice UI, capture, and permission tests.
 Ordinary checks require no cloud account and do not spend provider quota.

@@ -1033,21 +1033,81 @@ async function main() {
       bookmark_bar: { type: 'folder', name: 'Favorites', children: [{ type: 'url', name: 'Imported profile', url: importedUrl }] },
     } }));
     ipcMain.removeHandler(CH.browserImportProfiles);
-    ipcMain.handle(CH.browserImportProfiles, () => []);
+    const profiles = [{ id: 'test', browser: 'Chrome', name: 'Personal' }];
+    ipcMain.handle(CH.browserImportProfiles, () => profiles);
     const pickProfile = dialog.showOpenDialog;
+    const importLogins = passwords.importLogins;
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [importedProfile] });
     try {
-      await settingsUI().executeJavaScript(`document.querySelector('#browser-import').open = true`);
-      await until(() => settingsUI().executeJavaScript('!document.querySelector("#browser-import button").disabled'));
-      await settingsUI().executeJavaScript(`(() => {
-        document.querySelectorAll('#browser-import input')[1].click();
-        document.querySelector('#browser-import button').click();
-      })()`);
+      const clickImport = (id: string) => settingsUI().executeJavaScript(`document.getElementById('${id}').click()`);
+      const openImport = async () => {
+        await clickImport('open-browser-import');
+        await until(() => settingsUI().executeJavaScript(`document.querySelector('#browser-import[open] fieldset')?.hidden === false`));
+      };
+      await settingsUI().executeJavaScript(`document.querySelector('[aria-controls="settings-overview"]').click()`);
+      await openImport();
+      assert.ok(await settingsUI().executeJavaScript(`document.querySelector('#import-sources input').checked &&
+        !document.querySelector('#import-start').disabled && !document.querySelector('#import-more').open`));
+      const artifacts = path.resolve(__dirname, '../../../.review-artifacts');
+      fs.mkdirSync(artifacts, { recursive: true });
+      fs.writeFileSync(path.join(artifacts, 'import-guide.png'), (await settingsUI().capturePage()).toPNG());
+      await clickImport('import-close');
+      profiles.push({ id: 'other', browser: 'Edge', name: 'Work' });
+      await openImport();
+      assert.ok(await settingsUI().executeJavaScript(`document.querySelector('#import-start').disabled`));
+      await settingsUI().executeJavaScript(`document.querySelectorAll('#import-sources input')[1].click()`);
+      assert.ok(await settingsUI().executeJavaScript(`!document.querySelector('#import-start').disabled`));
+      await clickImport('import-close');
+      profiles.length = 0;
+      await openImport();
+      assert.ok(await settingsUI().executeJavaScript(`document.querySelector('#import-options').hidden && document.querySelector('#import-more').open`));
+      await clickImport('import-folder');
+      await settingsUI().executeJavaScript(`document.querySelector('#import-choices input[value=history]').click()`);
+      await clickImport('import-start');
       await until(() => history.isBookmarked(importedUrl));
-      await until(() => settingsUI().executeJavaScript(`document.querySelector('#browser-import [role="status"]').textContent.includes('Bookmarks imported: 1')`));
+      await until(() => settingsUI().executeJavaScript(`document.querySelector('#import-counts').textContent.includes('Bookmarks imported: 1')`));
       history.removeBookmark(history.bookmarks().find(bookmark => bookmark.url === importedUrl)!.id);
       console.log('PASS Settings imports from the chosen browser profile through the native folder picker');
+      const html = path.join(tmp, 'favorites.html');
+      fs.writeFileSync(html, '<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><p><DT><A HREF="https://favorite.example/">Favorite</A></DL>');
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [html] });
+      await clickImport('import-back');
+      await clickImport('import-html');
+      await clickImport('import-bookmarks-html');
+      await until(() => history.isBookmarked('https://favorite.example/'));
+      history.removeBookmark(history.bookmarks().find(bookmark => bookmark.url === 'https://favorite.example/')!.id);
+      const csv = path.join(tmp, 'test-passwords.csv');
+      fs.writeFileSync(csv, 'url,username,password\nhttps://example.org,user,fixture\ninvalid,user,ignored');
+      passwords.importLogins = entries => ({ added: entries.length, duplicates: 0, conflicts: 0 });
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [csv] });
+      await until(() => settingsUI().executeJavaScript(`!document.querySelector('#import-results').hidden`));
+      await clickImport('import-next');
+      await clickImport('import-passwords-csv');
+      const summary = () => settingsUI().executeJavaScript(`document.querySelector('#import-results').innerText`) as Promise<string>;
+      await until(async () => (await summary()).includes('Passwords added: 1'));
+      const combined = await summary();
+      assert.match(combined, /Bookmarks imported: 1/);
+      assert.match(combined, /Invalid rows skipped: 1/);
+      assert.doesNotMatch(combined, /Saved workspaces|delete/i);
+      await clickImport('import-back');
+      await clickImport('import-passwords');
+      passwords.importLogins = () => ({ added: 0, duplicates: 0, conflicts: 1 });
+      await clickImport('import-passwords-csv');
+      await until(async () => (await summary()).includes('Passwords added: 0'));
+      const skipped = await summary();
+      assert.match(skipped, /Different passwords for the same login skipped: 1/);
+      assert.doesNotMatch(skipped, /Bookmarks imported|delete/i);
+      console.log('PASS Import summaries preserve browser results and protect skipped passwords');
+      dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] });
+      await clickImport('import-back');
+      await clickImport('import-passwords');
+      await clickImport('import-passwords-csv');
+      await until(() => settingsUI().executeJavaScript(`!document.querySelector('#import-passwords-csv').matches(':disabled') &&
+        !document.querySelector('#import-guide').hidden && !document.querySelector('#import-status').textContent`));
+      await clickImport('import-close');
+      console.log('PASS Settings imports HTML favorites, reports CSV results and handles cancellation');
     } finally {
+      passwords.importLogins = importLogins;
       dialog.showOpenDialog = pickProfile;
     }
     await settingsUI().executeJavaScript(`(() => {
@@ -1530,7 +1590,7 @@ async function main() {
       `[...document.querySelectorAll('#transcript button')].filter(button => button.textContent === 'Open Assistant choice').length`,
     ), 2);
     console.log('PASS provider errors explain what to do and link to Assistant choice');
-    const stalledReply = 'Local AI stopped responding. Try a shorter request or choose a smaller model in Assistant choice.';
+    const stalledReply = 'Local AI stopped responding. Try a shorter request or switch assistants in Assistant choice.';
     win.send(CH.agentEvent, { type: 'error', sessionId: permissionSession, message: stalledReply });
     await until(() => startupUI.executeJavaScript(`
       [...document.querySelectorAll('#transcript .error-box')].some(notice =>

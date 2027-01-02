@@ -1,6 +1,6 @@
 # Privacy notice
 
-Updated December 16, 2026. Applies to the Nabsun desktop browser and identifies
+Updated December 31, 2026. Applies to the Nabsun desktop browser and identifies
 the separate website's data handling. Nabsun is maintained by Naveen Alavilli.
 Questions: code@naveenalavilli.dev. Do not send passwords or private files in a
 public issue.
@@ -15,6 +15,19 @@ Private browsing does not make online requests anonymous to websites or services
 
 The optional local model performs inference on your computer once installed. The desktop browser
 has no product analytics. The browser and optional integrations may still connect to the internet.
+
+## Importing from another browser
+
+Opening the import guide checks this computer for supported browser profiles.
+You choose which profile and data to copy. Nabsun processes the import locally
+and saves bookmarks, history and saved workspaces in your Nabsun profile.
+Reading a browser database can create temporary local copies during import.
+The importer does not send these records to an AI service.
+
+Passwords require a separate CSV file that you select. Nabsun uses operating
+system protection for saved passwords. The exported CSV remains readable on
+disk. Check the import results and confirm your original logins are available
+before deleting the CSV.
 
 ## Feedback and crash reports
 

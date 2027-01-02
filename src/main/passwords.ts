@@ -164,23 +164,47 @@ export class PasswordStore {
     return toPublic(next);
   }
 
-  importLogins(entries: LoginInput[]): number {
+  importLogins(entries: LoginInput[]) {
     const logins = this.store.get().logins;
     const key = (value: { origin: string; username: string }) => JSON.stringify([value.origin, value.username]);
-    const seen = new Set(logins.map(key));
-    const imported: StoredLogin[] = [];
-    const now = Date.now();
+    const saved = new Map(logins.map(login => [key(login), login]));
+    const groups = new Map<string, LoginInput[]>();
     for (const entry of entries) {
       const identity = key(entry);
-      if (seen.has(identity)) continue;
-      seen.add(identity);
+      const group = groups.get(identity);
+      if (group) group.push(entry);
+      else groups.set(identity, [entry]);
+    }
+
+    const imported: StoredLogin[] = [];
+    let duplicates = 0;
+    let conflicts = 0;
+    const now = Date.now();
+    for (const [identity, group] of groups) {
+      const existing = saved.get(identity);
+      if (existing) {
+        const password = this.decrypt(existing.secret);
+        if (password === null) throw Error('A saved password could not be read.');
+        for (const row of group) {
+          if (row.password === password) duplicates++;
+          else conflicts++;
+        }
+        continue;
+      }
+      const entry = group[0];
+      // CSV order gives no indication of which password is current.
+      if (group.some(row => row.password !== entry.password)) {
+        conflicts += group.length;
+        continue;
+      }
+      duplicates += group.length - 1;
       imported.push({
         id: randomUUID(), origin: entry.origin, username: entry.username, secret: this.encrypt(entry.password),
         createdAt: now, updatedAt: now, timesUsed: 0, lastUsedAt: null,
       });
     }
     if (imported.length) this.store.commit({ logins: [...logins, ...imported] });
-    return imported.length;
+    return { added: imported.length, duplicates, conflicts };
   }
 
   exportLogins(): LoginInput[] {

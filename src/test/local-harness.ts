@@ -8,7 +8,7 @@
  * starts and returns prose.
  *
  * It runs real inference on CPU. A fresh clone can skip missing weights.
- * Release CI fetches both models and requires them to pass.
+ * Release CI requires a real Granite inference run.
  *
  *   node dist/test/local-harness.js
  */
@@ -29,7 +29,7 @@ import type { Tool } from '../main/ai/tools/types';
 import { tabTools, webTools, memoryTools } from '../main/ai/tools/workspace';
 import type { StreamEvent, StreamRequest } from '../main/ai/provider';
 import type { ToolSpec } from '../shared/types';
-import { LOCAL_MODELS } from '../shared/localModel';
+import { LOCAL_MODEL } from '../shared/localModel';
 
 /** A Tool is a ToolSpec plus its handler; the provider only needs the spec. */
 const toSpec = (t: Tool): ToolSpec => ({
@@ -380,7 +380,7 @@ async function main() {
     } finally { releaseBatch(); }
     const started = Date.now();
     await verifyBrowserTool(provider, models[0]);
-    console.log(`      warm Qwen tool turn took ${((Date.now() - started) / 1000).toFixed(1)}s on CPU`);
+    console.log(`      warm Granite tool turn took ${((Date.now() - started) / 1000).toFixed(1)}s on CPU`);
   } catch (err) {
     check('the local model produced a turn', false, err instanceof Error ? err.message : String(err));
     provider.stop();
@@ -517,17 +517,16 @@ async function main() {
     tools: [], maxTokens: 16, thinking: false, signal: stoppedTurn.signal,
   });
   await previous.next();
-  paths.modelPath = path.join(path.dirname(paths.modelPath), LOCAL_MODELS.granite.file);
   options.contextSize /= 2;
   stoppedTurn.abort();
-  if (provider.installed) {
-    check('changing the model file leaves a restart pending while the previous model is loaded',
-      provider.pendingRestart.includes('model file'));
+  {
+    check('changing the context leaves a restart pending while the model is loaded',
+      provider.pendingRestart.length > 0);
     const releaseNext = provider.holdConfiguration();
     const parallelism = mock.method(os, 'availableParallelism', () => 8);
     try {
-      await verifyBrowserTool(provider, LOCAL_MODELS.granite.name);
-      check('the next idle request applies the new model file and context',
+      await verifyBrowserTool(provider, LOCAL_MODEL.name);
+      check('the next idle request applies the new context',
         provider.pendingRestart.length === 0 && provider.contextTokens === options.contextSize);
       const engine = Reflect.get(provider, 'server') as ChildProcess;
       const batchIndex = engine.spawnargs.indexOf('--threads-batch');
@@ -540,10 +539,6 @@ async function main() {
       parallelism.mock.restore();
       releaseNext();
     }
-  } else if (process.env.NABSUN_REQUIRE_LOCAL === '1') {
-    check('Granite weights are present', false, 'Run npm run fetch:model -- --all-models');
-  } else {
-    skip('Granite calls a browser tool', 'Run npm run fetch:model -- --all-models');
   }
   await previous.return(undefined);
   releasePrevious();

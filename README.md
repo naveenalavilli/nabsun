@@ -7,8 +7,21 @@ information, prepare forms, create a Word document, or update an Excel sheet.
 Choose the access, review the work, and use Stop whenever you need to.
 
 Get the [latest stable release](https://github.com/naveenalavilli/nabsun/releases/latest),
-with Windows x64, Linux x64, and Mac downloads for Apple silicon and Intel. Free and open source under the
-MIT license. Optional online AI services may require an account and charge fees.
+with Windows x64, Linux x64, and Mac downloads for Apple silicon and Intel.
+Nabsun is free for personal, educational and internal business use.
+Optional online AI services may require an account and charge fees.
+
+## License
+
+This source-available version uses the [Nabsun Community License 1.0](LICENSE).
+You may inspect and audit the code, make private modifications and
+[contribute changes](CONTRIBUTING.md). For redistribution, resale, rebranding,
+use of Nabsun code in a competing product or a hosted commercial browser
+service, [request written permission](mailto:code@naveenalavilli.dev).
+
+The license included with your version governs that copy. [Version 2.1.0](https://github.com/naveenalavilli/nabsun/blob/v2.1.0/LICENSE)
+and earlier copies distributed under MIT retain those terms.
+[Third-party components](THIRD-PARTY-NOTICES.md) keep their own licenses.
 
 [Website](https://nabsun.com) · [Downloads](https://github.com/naveenalavilli/nabsun/releases/latest) · [Release notes](RELEASE_NOTES.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
@@ -55,15 +68,14 @@ Open the `.deb` with your package installer or install it with `sudo apt install
 
 ### Local AI and download checks
 
-Nabsun includes the local inference engine. Version 2.0.0 lets you choose
-**Qwen3 1.7B** (1.3 GB) or **IBM Granite 4.1 3B** (2.1 GB) during setup or in
-**Settings → Assistant choice**. To switch, select and download the other model. Your verified model remains usable
-until the replacement is ready, including if its download fails or is cancelled.
-Both downloads are kept so you can switch back without downloading again. To free
-disk space, select a downloaded model and choose **Remove downloaded model**.
-Downloads can be cancelled or resumed and are checked against their pinned SHA-256 before use. An existing Qwen download carries over when you upgrade. Earlier bundled weights and custom model files continue to work. After the model
-is installed, local inference works offline; downloading it, accessing websites,
-and using cloud assistants require internet access.
+Nabsun includes the local inference engine. Download **IBM Granite 4.1 3B**
+(2.1 GB) during setup or in **Settings → Assistant choice**. You can cancel
+and resume the download. Nabsun verifies the file size and SHA-256 before use.
+To free disk space, select **Remove downloaded model**. Advanced settings
+also support custom model files.
+
+Once installed, Local AI works offline. Downloading the model, accessing
+websites and using cloud assistants require internet access.
 
 Local AI works best for short, simple tasks. Responses may take longer on
 computers with less memory or a slower processor. You can start with your
@@ -73,8 +85,7 @@ and choose an assistant later.
 Starting with 2.0.0 RC5, the percentage under **Preparing your reply** shows how much of the request
 the model has processed. Replies can still take several minutes on a CPU. If a reply
 takes too long, select **Stop** and try a shorter question. For a general question,
-turn off **Use this page**. Qwen is the smaller option
-under **Settings → Assistant choice**.
+turn off **Use this page**.
 
 ### Verify a download
 
@@ -91,7 +102,10 @@ On Mac, use `shasum -a 256` followed by the downloaded file's path. On Linux, us
 
 ### Google sign-in
 
-In 2.0.0 RC4 and later, select **Google sign-in help** beside the address bar if Google
+If Google is waiting for a passkey and no prompt appears, select **Try another way**
+on Google's page if available. Signing in elsewhere leaves the Nabsun tab signed out.
+
+Select **Google sign-in help** beside the address bar if Google
 blocks sign-in. Choose **Open in default browser** when available, or use **Copy sign-in link**
 and paste it into Chrome, Firefox, or another browser Google supports. The new sign-in
 stays in that browser. [Google’s supported-browser guidance](https://support.google.com/accounts/answer/7675428)
@@ -136,10 +150,26 @@ or turn on **Ask where to save each file**. Assistant and scheduled-task
 downloads save automatically. If the selected folder is unavailable, they use
 the system Downloads folder.
 
-In **Settings → Browsing & data → Import from another browser**, select a detected
-Chrome, Edge, or Firefox profile or choose its folder. Pick which data to bring
-over. Quit the other browser before importing open tabs. Supported web tabs are
-saved under **Saved workspaces**. Passwords can be imported separately from CSV.
+Choose **Import from another browser** on the welcome screen or in Settings.
+If Nabsun finds more than one Chrome, Edge, Firefox, Brave or Vivaldi profile,
+pick the one you use. Bookmarks (favorites) and history are selected for you.
+Review the choices and click **Import selected items**. Your originals stay in
+your other browser. **Other ways to import** lets you choose a profile folder
+or use a bookmarks file.
+
+Quit the other browser before importing tabs. Find links in **Imported bookmarks**
+and tabs in **Saved workspaces**. You can also import a bookmarks HTML export.
+
+For saved passwords, export a CSV from your browser’s password manager, then
+select **Choose CSV file…** under **Saved passwords** in the import panel.
+The CSV needs `url`, `username` and `password` columns. Nabsun keeps the
+existing password if the same site and username are already saved. If a new
+login has different passwords in the file, Nabsun skips all versions of that
+login. The summary lists exact duplicates, conflicting passwords and invalid
+rows separately, alongside the items you just imported from your browser.
+Check conflicts in the original password manager and save the correct password
+in Nabsun. Keep the CSV private and delete it once you verify the transfer.
+
 In **Settings → Appearance**, set **Default page
 zoom**. Reset an individual page with **Ctrl/Cmd + 0** to return to that setting.
 
@@ -517,7 +547,7 @@ Prompt injection remains a risk. Plugins and MCP servers run with access
 granted by the host. The release workflow verifies Windows publisher signatures
 and macOS notarization before publishing a production build. [Security](SECURITY.md)
 
-[Architecture](ARCHITECTURE.md) · [MIT license](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.md)
+[Architecture](ARCHITECTURE.md) · [Nabsun Community License 1.0](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.md)
 
 Nabsun is patent pending. Created by [Naveen Alavilli](https://github.com/naveenalavilli).
 

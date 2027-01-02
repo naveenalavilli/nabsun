@@ -102,19 +102,14 @@ test('the startup probe catches a missing native macOS dependency', { skip: proc
   await fs.writeFile(path.join(speechDir, 'whisper-cli'), speechEngine, { mode: 0o755 });
   await fs.writeFile(path.join(speechDir, '.manifest.json'), JSON.stringify({target: `${process.platform}-${process.arch}`, version:speechPin.engineVersion,buildRevision:speechPin.buildRevision,sourceSha256:speechPin.sourceSha256,sha256:digest(speechEngine)}));
   for (const name of ['LICENSE-Whisper.txt', 'LICENSE-whisper.cpp.txt', 'miniaudio.h', 'stb_vorbis.c']) await fs.writeFile(path.join(speechDir, name), 'fixture'.repeat(100));
-  const modelPins = [];
-  for (const name of ['localModel.json', 'graniteModel.json']) {
-    const pin = JSON.parse(await fs.readFile(new URL(`../src/shared/${name}`, import.meta.url), 'utf8'));
-    // The gate reads the manifest sizes. Use tiny fixture files.
-    pin.bytes = 128;
-    modelPins.push(pin);
-    await fs.writeFile(path.join(root, 'src/shared', name), JSON.stringify(pin));
-  }
+  const pin = JSON.parse(await fs.readFile(new URL('../src/shared/localModel.json', import.meta.url), 'utf8'));
+  pin.bytes = 128;
+  await fs.writeFile(path.join(root, 'src/shared/localModel.json'), JSON.stringify(pin));
   const files = {
     'vendor/llama/libllama-server-impl.dylib': 1_000_000,
     'vendor/llama/libggml-base.dylib': 100_000,
     'vendor/llama/LICENSE-llama.cpp.txt': 1_000,
-    ...Object.fromEntries(modelPins.map(pin => [`vendor/models/${pin.file}`, pin.bytes])),
+    [`vendor/models/${pin.file}`]: pin.bytes,
     'vendor/models/LICENSE-Apache-2.0.txt': 6_000,
     'vendor/models/MODEL-LICENSE.txt': 1_000,
     'THIRD-PARTY-NOTICES.md': 1_000,
@@ -139,13 +134,13 @@ test('the startup probe catches a missing native macOS dependency', { skip: proc
   assert.match(gate('--engine-only').stderr, /Whisper engine checksum mismatch/);
   await fs.writeFile(path.join(speechDir, 'whisper-cli'), speechEngine);
   assert.equal(gate('--engine-only').status, 0, 'restored speech payload passes');
-  const granite = path.join(root, 'vendor', 'models', modelPins[1].file);
+  const granite = path.join(root, 'vendor', 'models', pin.file);
   await fs.unlink(granite);
   result = gate();
   assert.equal(result.status, 1);
-  assert.ok(result.stderr.includes(modelPins[1].file));
+  assert.ok(result.stderr.includes(pin.file));
   assert.equal(gate('--engine-only').status, 0);
-  await fs.writeFile(granite, Buffer.alloc(modelPins[1].bytes));
+  await fs.writeFile(granite, Buffer.alloc(pin.bytes));
   await fs.unlink(library);
   assert.throws(() => assertEngineStarts(server));
   result = gate();

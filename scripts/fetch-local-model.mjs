@@ -7,7 +7,7 @@
  * same pinned model as an explicit first-run download. Source verification uses
  * this copy to exercise real local inference before packaging.
  *
- *   node scripts/fetch-local-model.mjs [--force] [--all-models | --engine-only]
+ *   node scripts/fetch-local-model.mjs [--force] [--engine-only]
  *
  * Both artefacts are pinned by immutable revision *and* verified by digest,
  * before use and on every run — not only when freshly downloaded. An engine and
@@ -26,7 +26,6 @@ import { buildEngineManifest, verifyEngineManifest, assertEngineStarts, prepareP
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const vendor = path.join(root, 'vendor');
 const modelPin = JSON.parse(await fs.readFile(new URL('../src/shared/localModel.json', import.meta.url), 'utf8'));
-const granitePin = JSON.parse(await fs.readFile(new URL('../src/shared/graniteModel.json', import.meta.url), 'utf8'));
 
 /**
  * The CPU build, deliberately: the target machine is assumed to have no GPU,
@@ -49,16 +48,6 @@ const ENGINE = {
   marker: process.platform === 'win32' ? 'llama-server.exe' : 'llama-server',
 };
 
-/**
- * Qwen3 1.7B, 4-bit, from the llama.cpp org's own GGUF repository.
- *
- * Chosen for three reasons that all had to hold at once: Apache 2.0, so the
- * weights can be redistributed inside an installer; a published Q4_K_M quant at
- * ~1.1 GB, which leaves headroom inside a 2 GB budget; and a chat template with
- * real tool-call support, which is what the browser's tools actually need. See
- * ARCHITECTURE section 5.1 for why a GUI-grounding vision model was not the fit
- * here despite being the obvious-sounding choice.
- */
 const MODEL = {
   ...modelPin,
   dir: path.join(vendor, 'models'),
@@ -249,34 +238,20 @@ async function findFile(dir, name, depth) {
   return null;
 }
 
-/**
- * Writes the attribution notice that ships beside the weights.
- *
- * Redistributing weights carries the licence with them, so where they came
- * from is recorded next to the file rather than in a document someone has to
- * go and find.
- *
- * Write both notices even during engine-only packaging so the distribution
- * lists every model offered by setup.
- */
+// Engine-only installers also include attribution for the optional download.
 async function writeModelNotice() {
-  const entries = [
-    { pin: MODEL, base: 'Qwen/Qwen3-1.7B — Qwen team, Alibaba Cloud' },
-    { pin: granitePin, base: 'ibm-granite/granite-4.1-3b — IBM Granite' },
-  ];
+  const pin = MODEL;
   await fs.writeFile(
     path.join(MODEL.dir, 'MODEL-LICENSE.txt'),
     [
-      ...entries.flatMap(({ pin, base }) => [
-        `Model:      ${pin.repo}`,
-        `File:       ${pin.file}`,
-        `Revision:   ${pin.revision}`,
-        `License:    ${pin.license} (Apache License 2.0)`,
-        `Source:     https://huggingface.co/${pin.repo}`,
-        `Base model: ${base}`,
-        '',
-      ]),
-      'Nabsun offers these weights as optional Local AI downloads.',
+      `Model:      ${pin.repo}`,
+      `File:       ${pin.file}`,
+      `Revision:   ${pin.revision}`,
+      `License:    ${pin.license} (Apache License 2.0)`,
+      `Source:     https://huggingface.co/${pin.repo}`,
+      'Base model: ibm-granite/granite-4.1-3b — IBM Granite',
+      '',
+      'Nabsun offers these weights as an optional Local AI download.',
       'The Apache License 2.0 and this notice must accompany any redistribution.',
     ].join('\n'),
     'utf8',
@@ -313,7 +288,6 @@ async function fetchModel() {
   await fs.mkdir(MODEL.dir, { recursive: true });
   if (!engineOnly) await fetchWeights(MODEL);
   await writeModelNotice();
-  if (!engineOnly && process.argv.includes('--all-models')) await fetchWeights(granitePin);
 }
 
 /**

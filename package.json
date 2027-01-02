@@ -1,12 +1,12 @@
 {
   "name": "nabsun",
   "productName": "Nabsun",
-  "version": "2.1.0",
+  "version": "2.2.0-rc.1",
   "description": "A browser for AI: Chromium as an execution environment for agents, with optional verified local AI and pluggable backends (Claude, Codex/OpenAI, Ollama).",
   "main": "dist/main/index.js",
   "author": "Naveen Alavilli",
   "homepage": "https://nabsun.com",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "private": true,
   "scripts": {
     "build": "node scripts/build.mjs",
@@ -82,6 +82,7 @@
     "electron": "^44.2.0",
     "electron-builder": "^26.15.3",
     "esbuild": "^0.25.12",
+    "plist": "3.1.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "typescript": "^5.9.3"

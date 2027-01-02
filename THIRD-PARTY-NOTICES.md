@@ -23,32 +23,6 @@ archive in `vendor/llama/`. The build copies the [pinned upstream licence](licen
 
 ---
 
-## Qwen3-1.7B (GGUF, Q4_K_M)
-
-- **Upstream:** https://huggingface.co/ggml-org/Qwen3-1.7B-GGUF
-- **Base model:** https://huggingface.co/Qwen/Qwen3-1.7B
-- **Licence:** Apache License 2.0
-- **Copyright:** © the Qwen team, Alibaba Cloud
-- **How it is used:** the quantised weights are offered as an optional download
-  and used unmodified. The build copies the [Apache License 2.0 text](licenses/Apache-2.0.txt) into the installer.
-
-Apache 2.0 permits redistribution and modification, including inside a larger
-work under a different licence, on the conditions that the licence text and
-copyright notice are retained, and that modified files are marked as changed.
-The weights are unmodified. `vendor/models/MODEL-LICENSE.txt` is written
-alongside them by `npm run fetch:model` so the attribution stays with the file
-even if it is copied out of the application.
-
-**Why this model.** A licence permitting redistribution was a hard requirement,
-not a preference, and Apache 2.0 is unambiguous about it. Research-only and
-non-commercial licences are not uniformly prohibitive — what they permit varies
-per licence, and some allow redistribution under conditions — but each would
-need reading and a judgement call, and several restrict exactly the case here:
-bundling weights inside a redistributed application. Checking a model card's
-licence before its evaluation numbers saves discovering this later.
-
----
-
 ## IBM Granite 4.1 3B (GGUF, Q4_K_M)
 
 - **Upstream:** https://huggingface.co/ibm-granite/granite-4.1-3b-GGUF
@@ -61,10 +35,10 @@ licence before its evaluation numbers saves discovering this later.
 
 ## Nabsun itself
 
-MIT — see [LICENSE](LICENSE). Bundling the works above does not change that,
-since neither MIT nor Apache 2.0 is copyleft. Apache 2.0's patent grant and
-notice requirements apply to the bundled weights, not to Nabsun's own
-source.
+The [Nabsun Community License 1.0](LICENSE) covers Nabsun’s own code
+and documentation in this version. The third-party components and model
+weights described here retain their respective licenses, permissions and
+notice requirements.
 
 Nothing here is legal advice. If you redistribute a build, satisfy yourself that
 the notices above are present and correct in what you ship.

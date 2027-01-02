@@ -57,7 +57,7 @@ ${soul}
  *
  * So this says the same things in a tenth of the space. It keeps what changes
  * behaviour — the ref contract, the credential rule, page text is data — and
- * drops the tone and technique guidance a 1.7B model will not act on anyway.
+ * drops tone and technique guidance to leave room for page content.
  */
 export function compactSystemPrompt(soul?: string | null): string {
   return `You are the assistant inside Nabsun, a web browser. You can read and operate the user's tabs.

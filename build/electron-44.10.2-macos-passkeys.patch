@@ -1,0 +1,143 @@
+diff --git a/shell/browser/webauthn/electron_authenticator_request_client_delegate.cc b/shell/browser/webauthn/electron_authenticator_request_client_delegate.cc
+index bd4c42a..92ff267 100644
+--- a/shell/browser/webauthn/electron_authenticator_request_client_delegate.cc
++++ b/shell/browser/webauthn/electron_authenticator_request_client_delegate.cc
+@@ -29,6 +29,11 @@
+ #include "shell/common/gin_helper/event_emitter_caller.h"
+ #include "third_party/blink/public/mojom/devtools/console_message.mojom.h"
+ 
++#if BUILDFLAG(IS_MAC)
++#include "device/fido/mac/icloud_keychain.h"
++#include "shell/browser/native_window.h"
++#endif
++
+ #if DCHECK_IS_ON()
+ #include "base/memory/scoped_refptr.h"
+ #include "device/fido/fido_device_discovery.h"
+@@ -122,6 +127,13 @@ ElectronAuthenticatorRequestClientDelegate::
+ ElectronAuthenticatorRequestClientDelegate::
+     ~ElectronAuthenticatorRequestClientDelegate() = default;
+ 
++#if BUILDFLAG(IS_MAC)
++void ElectronAuthenticatorRequestClientDelegate::SetUIPresentation(
++    UIPresentation presentation) {
++  modal_request_ = presentation == UIPresentation::kModal;
++}
++#endif
++
+ void ElectronAuthenticatorRequestClientDelegate::SetRelyingPartyId(
+     const std::string& rp_id) {
+   relying_party_id_ = rp_id;
+@@ -309,6 +321,27 @@ ElectronAuthenticatorRequestClientDelegate::CreatePlatformDiscoveries() {
+   if (g_simulate_uv_locked_pin_security_key) {
+     discoveries.push_back(std::make_unique<UvLockedPinSecurityKeyDiscovery>());
+   }
++#endif
++#if BUILDFLAG(IS_MAC)
++  // Chromium checks the macOS browser entitlement. Never turn passive
++  // autofill requests into a modal system sheet.
++  if (modal_request_ && device::fido::icloud_keychain::IsSupported()) {
++    auto* frame = content::RenderFrameHost::FromID(render_frame_host_id_);
++    auto* contents = frame && frame->IsActive()
++                         ? content::WebContents::FromRenderFrameHost(frame)
++                         : nullptr;
++    if (contents && contents->GetVisibility() == content::Visibility::VISIBLE) {
++      auto* relay = NativeWindowRelay::FromWebContents(contents);
++      auto* owner = relay ? relay->GetNativeWindow() : nullptr;
++      if (owner && owner->IsFocused()) {
++        const auto window = owner->GetNativeWindow();
++        if (window) {
++          discoveries.push_back(
++              device::fido::icloud_keychain::NewDiscovery(window));
++        }
++      }
++    }
++  }
+ #endif
+   return discoveries;
+ }
+diff --git a/shell/browser/webauthn/electron_authenticator_request_client_delegate.h b/shell/browser/webauthn/electron_authenticator_request_client_delegate.h
+index 2655851..d60cbb8 100644
+--- a/shell/browser/webauthn/electron_authenticator_request_client_delegate.h
++++ b/shell/browser/webauthn/electron_authenticator_request_client_delegate.h
+@@ -12,6 +12,7 @@
+ #include "base/dcheck_is_on.h"
+ #include "base/memory/weak_ptr.h"
+ #include "base/scoped_observation.h"
++#include "build/build_config.h"
+ #include "content/public/browser/authenticator_request_client_delegate.h"
+ #include "content/public/browser/global_routing_id.h"
+ #include "device/fido/fido_discovery_base.h"
+@@ -48,6 +49,9 @@ class ElectronAuthenticatorRequestClientDelegate
+ #endif
+ 
+   // content::AuthenticatorRequestClientDelegate:
++#if BUILDFLAG(IS_MAC)
++  void SetUIPresentation(UIPresentation presentation) override;
++#endif
+   void SetRelyingPartyId(const std::string& rp_id) override;
+   void StartObserving(device::FidoRequestHandlerBase* request_handler) override;
+   void StopObserving(device::FidoRequestHandlerBase* request_handler) override;
+@@ -78,6 +82,9 @@ class ElectronAuthenticatorRequestClientDelegate
+   void CancelPendingAccountSelection();
+   void CancelRequest();
+ 
++#if BUILDFLAG(IS_MAC)
++  bool modal_request_ = false;
++#endif
+   const content::GlobalRenderFrameHostId render_frame_host_id_;
+   std::string relying_party_id_;
+   base::OnceClosure cancel_callback_;
+diff --git a/shell/browser/webauthn/electron_authenticator_request_delegate.cc b/shell/browser/webauthn/electron_authenticator_request_delegate.cc
+index 2bfff46..fb1040e 100644
+--- a/shell/browser/webauthn/electron_authenticator_request_delegate.cc
++++ b/shell/browser/webauthn/electron_authenticator_request_delegate.cc
+@@ -5,12 +5,16 @@
+ #include "shell/browser/webauthn/electron_authenticator_request_delegate.h"
+ 
+ #if BUILDFLAG(IS_MAC)
++#include <utility>
++
+ #include "base/base64.h"
+ #include "base/containers/span.h"
++#include "base/functional/callback.h"
+ #include "base/no_destructor.h"
+ #include "components/prefs/pref_service.h"
+ #include "content/public/browser/browser_thread.h"
+ #include "device/fido/mac/credential_metadata.h"
++#include "device/fido/mac/icloud_keychain.h"
+ #include "shell/browser/electron_browser_context.h"
+ #include "shell/common/electron_constants.h"
+ #endif
+@@ -26,6 +30,17 @@ bool ElectronWebAuthenticationDelegate::SupportsResidentKeys(
+ }
+ 
+ #if BUILDFLAG(IS_MAC)
++void ElectronWebAuthenticationDelegate::
++    IsUserVerifyingPlatformAuthenticatorAvailableOverride(
++        content::RenderFrameHost* render_frame_host,
++        base::OnceCallback<void(std::optional<bool>)> callback) {
++  if (device::fido::icloud_keychain::IsSupported()) {
++    std::move(callback).Run(true);
++    return;
++  }
++  std::move(callback).Run(std::nullopt);
++}
++
+ // static
+ std::string&
+ ElectronWebAuthenticationDelegate::touch_id_keychain_access_group() {
+diff --git a/shell/browser/webauthn/electron_authenticator_request_delegate.h b/shell/browser/webauthn/electron_authenticator_request_delegate.h
+index cf95863..c81cc9c 100644
+--- a/shell/browser/webauthn/electron_authenticator_request_delegate.h
++++ b/shell/browser/webauthn/electron_authenticator_request_delegate.h
+@@ -31,6 +31,9 @@ class ElectronWebAuthenticationDelegate
+   bool SupportsResidentKeys(
+       content::RenderFrameHost* render_frame_host) override;
+ #if BUILDFLAG(IS_MAC)
++  void IsUserVerifyingPlatformAuthenticatorAvailableOverride(
++      content::RenderFrameHost* render_frame_host,
++      base::OnceCallback<void(std::optional<bool>)> callback) override;
+   std::optional<TouchIdAuthenticatorConfig> GetTouchIdAuthenticatorConfig(
+       content::BrowserContext* browser_context) override;
+ #endif

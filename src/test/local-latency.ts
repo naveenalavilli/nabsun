@@ -10,7 +10,7 @@
  * Reports time-to-first-token and total, because they are different problems:
  * slow generation still shows progress, slow prompt processing shows nothing.
  *
- *   node dist/test/local-latency.js [pageChars] [qwen|granite]
+ *   node dist/test/local-latency.js [pageChars]
  */
 import path from 'node:path';
 import { fitToContext, shapeRequest } from '../main/ai/agent';
@@ -19,7 +19,7 @@ import { browserTools } from '../main/ai/tools/browser';
 import type { Tool } from '../main/ai/tools/types';
 import { tabTools, webTools } from '../main/ai/tools/workspace';
 import { DEFAULT_SETTINGS } from '../main/store';
-import { isLocalModelId, LOCAL_MODELS } from '../shared/localModel';
+import { LOCAL_MODEL } from '../shared/localModel';
 import type { ToolSpec } from '../shared/types';
 
 const toSpec = (t: Tool): ToolSpec => ({
@@ -44,12 +44,10 @@ function syntheticPage(chars: number): string {
 
 async function main() {
   const pageChars = Number(process.argv[2] ?? 6000);
-  const model = process.argv[3] ?? 'qwen';
-  if (!isLocalModelId(model) || !Number.isSafeInteger(pageChars) || pageChars < 0) {
-    throw new Error('Usage: local-latency [pageChars] [qwen|granite]');
+  if (process.argv[3] !== undefined || !Number.isSafeInteger(pageChars) || pageChars < 0) {
+    throw new Error('Usage: local-latency [pageChars]');
   }
   const paths = bundledPaths(null, path.join(__dirname, '..', '..'));
-  paths.modelPath = path.join(path.dirname(paths.modelPath), LOCAL_MODELS[model].file);
   const provider = new LocalProvider(
     () => paths,
     () => ({
@@ -88,7 +86,7 @@ async function main() {
 
   const promptChars =
     system.length + JSON.stringify(tools).length + JSON.stringify(fitted.messages).length;
-  console.log(`model          : ${LOCAL_MODELS[model].name}`);
+  console.log(`model          : ${LOCAL_MODEL.name}`);
   console.log(`context window : ${provider.contextTokens} tokens`);
   console.log(`tools          : ${tools.length}${lean ? ' (lean set)' : ' (full set)'}`);
   console.log(`prompt         : ~${promptChars} chars (~${Math.ceil(promptChars / 3.4)} tokens)`);
@@ -106,7 +104,7 @@ async function main() {
     await provider.prepare(signal);
     console.log(`engine startup       : ${((Date.now() - started) / 1000).toFixed(1)}s`);
     for await (const event of provider.stream({
-      model: LOCAL_MODELS[model].name,
+      model: LOCAL_MODEL.name,
       system,
       messages: fitted.messages,
       tools,
@@ -135,7 +133,7 @@ async function main() {
   console.log(`tool calls           : ${JSON.stringify(calls)}`);
   console.log(`text                 : ${JSON.stringify(text.slice(0, 200))}`);
   if (!firstToken || (!text.trim() && !calls.length)) throw new Error('The local model returned no usable output.');
-  if (model === 'granite' && pageChars >= 4000 && !incrementalProgress) {
+  if (pageChars >= 4000 && !incrementalProgress) {
     throw new Error('Granite did not report progress before answering the page question.');
   }
 }

@@ -19,8 +19,7 @@ import { verifyEngineManifest, assertEngineStarts } from './engine-payload.mjs';
 import whisperPayload from './whisper-payload.cjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const modelPins = ['localModel.json', 'graniteModel.json'].map(name =>
-  JSON.parse(fs.readFileSync(path.join(root, 'src/shared', name), 'utf8')));
+const pin = JSON.parse(fs.readFileSync(path.join(root, 'src/shared/localModel.json'), 'utf8'));
 const allowMissing = process.argv.includes('--allow-missing-model');
 const engineOnly = process.argv.includes('--engine-only');
 const resourcesArg = process.argv.indexOf('--resources');
@@ -29,7 +28,7 @@ if (resourcesArg !== -1 && (!process.argv[resourcesArg + 1] || process.argv[reso
   process.exit(1);
 }
 const resources = resourcesArg === -1 ? null : path.resolve(process.argv[resourcesArg + 1]);
-const fetchCommand = engineOnly || resources ? 'npm run fetch:model -- --engine-only' : 'npm run fetch:model -- --all-models';
+const fetchCommand = engineOnly || resources ? 'npm run fetch:model -- --engine-only' : 'npm run fetch:model';
 // Application notices live inside app.asar; engine and model files are unpacked.
 const asar = resources ? await import('@electron/asar') : null;
 
@@ -61,11 +60,11 @@ const REQUIRED = [
     { file: 'vendor/llama/libllama-server-impl.dylib', why: 'the native server implementation', minBytes: 1_000_000 },
     { file: 'vendor/llama/libggml-base.dylib', why: 'the native ggml runtime', minBytes: 100_000 },
   ] : []),
-  ...(!resources && !engineOnly ? modelPins.map(pin => ({
+  ...(!resources && !engineOnly ? [{
     file: `vendor/models/${pin.file}`,
     why: `the pinned ${pin.name} weights`,
     exactBytes: pin.bytes,
-  })) : []),
+  }] : []),
   {
     file: 'vendor/models/LICENSE-Apache-2.0.txt',
     why: 'the licence the weights are redistributed under (Apache-2.0 §4 requires the text)',

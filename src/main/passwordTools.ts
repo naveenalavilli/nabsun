@@ -21,6 +21,8 @@ export function parsePasswordCsv(text: string): { entries: LoginInput[]; skipped
   }
   const entries: LoginInput[] = [];
   for (const row of rows) {
+    // An unquoted comma can shift or truncate a password. Never save a guess.
+    if (row.length !== fields.length) continue;
     const origin = loginOrigin(row[url] ?? '');
     const user = row[username];
     const secret = row[password];

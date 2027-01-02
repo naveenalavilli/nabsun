@@ -53,7 +53,6 @@ import {applyBrowserNetwork,defaultNetwork} from './browserNetwork';
 import { DEFAULT_SETTINGS, SecretStore, SettingsStore } from './store';
 import { SoulStore, soulPath } from './soul';
 import { LocalModelDownload } from './localModelDownload';
-import { LOCAL_MODELS } from '../shared/localModel';
 import { windowsAppId } from './windowBranding';
 
 // A terminal or launcher can close its output pipes while the browser is open.
@@ -241,10 +240,10 @@ async function boot() {
   const localModelDownload = new LocalModelDownload(
     userDataPath,
     session.fromPartition('persist:nabsun'),
-    id => {
+    () => {
       const custom = settings.get().localModel.modelPath.trim();
       if (custom) return { path: custom, source: 'custom' };
-      const included = path.join(path.dirname(bundled.modelPath), LOCAL_MODELS[id].file);
+      const included = bundled.modelPath;
       if (regularFile(included)) return { path: included, source: 'bundled' };
       return null;
     },

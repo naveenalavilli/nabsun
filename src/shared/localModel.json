@@ -1,9 +1,9 @@
 {
-  "name": "Qwen3 1.7B",
-  "repo": "ggml-org/Qwen3-1.7B-GGUF",
-  "file": "Qwen3-1.7B-Q4_K_M.gguf",
+  "name": "IBM Granite 4.1 3B",
+  "repo": "ibm-granite/granite-4.1-3b-GGUF",
+  "file": "granite-4.1-3b-Q4_K_M.gguf",
   "license": "apache-2.0",
-  "bytes": 1282439264,
-  "sha256": "d2387ca2dbfee2ffabce7120d3770dadca0b293052bc2f0e138fdc940d9bc7b5",
-  "revision": "daeb8e2d528a760970442092f6bf1e55c3b659eb"
+  "bytes": 2099501664,
+  "sha256": "662b0626cd58f443baea23559b469df6576a81d349649c59413b36a9fb32eb29",
+  "revision": "ab4701481089b58a082ef63cc1cee738887293ff"
 }

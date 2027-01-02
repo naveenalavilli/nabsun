@@ -1,6 +1,6 @@
 export const browserImportCategories = ['bookmarks', 'history', 'tabs'] as const;
 export type BrowserImportCategory = typeof browserImportCategories[number];
-export type ImportBrowser = 'Chrome' | 'Edge' | 'Firefox';
+export type ImportBrowser = 'Chrome' | 'Edge' | 'Firefox' | 'Brave' | 'Vivaldi';
 
 export interface BrowserImportProfile {
   id: string;
@@ -15,4 +15,11 @@ export interface BrowserImportResult {
   unavailable: BrowserImportCategory[];
   failed: BrowserImportCategory[];
   tabsLimited: boolean;
+}
+
+export interface PasswordImportResult {
+  added: number;
+  duplicates: number;
+  conflicts: number;
+  invalid: number;
 }

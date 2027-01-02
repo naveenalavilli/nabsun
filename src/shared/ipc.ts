@@ -1,7 +1,7 @@
 import type { RibbonAction, RibbonResult } from './browserRibbon';
 import type {DatasetSummary,Workflow,RecordedTask,Batch,BatchReport} from './workflows';
 import type { UpdateStatus } from './updates';
-import type { LocalModelId, LocalModelStatus } from './localModel';
+import type { LocalModelStatus } from './localModel';
 import type {LocalFolder} from './localFiles';
 import type {VoiceAvailability,VoiceEvent} from './voice';
 import type {
@@ -183,7 +183,6 @@ export const CH = {
   setDefaultBrowser: 'settings:set-default-browser',
   localModelStatus: 'local-model:status',
   localModelDownload: 'local-model:download',
-  localModelSelect: 'local-model:select',
   localModelWarmUp: 'local-model:warm-up',
   localModelCancel: 'local-model:cancel',
   localModelRemove: 'local-model:remove',
@@ -489,9 +488,8 @@ export interface ShellApi {
 
   localModel: {
     status(): Promise<LocalModelStatus>;
-    select(id: LocalModelId): Promise<LocalModelStatus>;
     warmUp(): void;
-    download(id?: LocalModelId): Promise<LocalModelStatus>;
+    download(): Promise<LocalModelStatus>;
     cancel(): void;
     remove(): Promise<LocalModelStatus>;
     discardPartial(): Promise<LocalModelStatus>;
@@ -577,7 +575,7 @@ export interface ShellApi {
 
   passwords: {
     edit(input: { origin: string; username: string; password: string }, id?: string): Promise<SavedLogin>;
-    importCsv(): Promise<{ added: number; skipped: number } | null>;
+    importCsv(): Promise<import('./browserImport').PasswordImportResult | null>;
     exportCsv(): Promise<boolean>;
     generate(): Promise<string>;
     checkBreach(id: string): Promise<boolean | null>;

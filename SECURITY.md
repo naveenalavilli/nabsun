@@ -134,6 +134,12 @@ pass through Nabsun's approval and file-access checks.
   `browser_evaluate` can bypass the protections of structured tools.
 - Saved passwords have no separate master password. A person using your unlocked
   OS account and the app can reveal them.
+- Browser profile imports exclude passwords. A separate CSV import requires
+  secure storage to save new passwords. An exact origin, username and password
+  match counts as a duplicate. A different password never replaces a saved
+  login. If a new origin and username have multiple distinct passwords in the
+  file, all those rows count as conflicts. Verify skipped logins in the
+  original password manager before deleting the readable export.
 - CLI credentials remain in the CLI's own store. Connecting may install or update
   the official native CLI; signing out also affects its use outside Nabsun.
 - `soul.md` is shared only with local providers by default; changing that setting
@@ -196,8 +202,8 @@ Prerelease and downgrade updates are disabled in the automatic updater.
 The local activity journal is not a central enterprise audit service, and the
 shared policy hook does not implement enterprise policy administration. There
 is no complete OS integration sandbox or separate password-vault unlock.
-The 2.1.0 release candidates are unsigned previews; Mac previews use ad-hoc
-signing without notarization. Production signing gates and preview publication
+Standard release previews are unsigned on Windows and use ad-hoc signing
+without notarization on macOS. Production signing gates and preview publication
 are separate paths; see the [CI guide](.github/README-CICD.md).
 Tracker blocking is a small built-in list rather than a full filtering engine.
 

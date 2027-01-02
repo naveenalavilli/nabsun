@@ -8,6 +8,26 @@ import type { ProfileData } from './browserProfileReader';
 
 export type ImportProfile = BrowserImportProfile & { directory: string };
 
+/** Each dialog replaces its sender's selection immediately, before disk I/O. */
+export class ImportProfileRegistry {
+  private readonly sessions = new WeakMap<object, Map<string, ImportProfile>>();
+
+  constructor(private readonly discover = discoverImportProfiles) {}
+
+  async refresh(sender: object): Promise<BrowserImportProfile[]> {
+    const session = new Map<string, ImportProfile>();
+    this.sessions.set(sender, session);
+    const profiles = await this.discover();
+    if (this.sessions.get(sender) !== session) return [];
+    for (const profile of profiles) session.set(profile.id, profile);
+    return profiles.map(({ id, browser, name }) => ({ id, browser, name }));
+  }
+
+  resolve(sender: object, id: string) {
+    return this.sessions.get(sender)?.get(id);
+  }
+}
+
 async function smallFile(file: string): Promise<string> {
   const handle = await fs.open(file, 'r');
   try {
@@ -70,14 +90,20 @@ export async function discoverImportProfiles(): Promise<ImportProfile[]> {
   const roots: [ImportBrowser, string][] = process.platform === 'win32' ? [
     ['Chrome', path.join(local, 'Google', 'Chrome', 'User Data')],
     ['Edge', path.join(local, 'Microsoft', 'Edge', 'User Data')],
+    ['Brave', path.join(local, 'BraveSoftware', 'Brave-Browser', 'User Data')],
+    ['Vivaldi', path.join(local, 'Vivaldi', 'User Data')],
     ['Firefox', path.join(roaming, 'Mozilla', 'Firefox')],
   ] : process.platform === 'darwin' ? [
     ['Chrome', path.join(support, 'Google', 'Chrome')],
     ['Edge', path.join(support, 'Microsoft Edge')],
+    ['Brave', path.join(support, 'BraveSoftware', 'Brave-Browser')],
+    ['Vivaldi', path.join(support, 'Vivaldi')],
     ['Firefox', path.join(support, 'Firefox')],
   ] : [
     ['Chrome', path.join(config, 'google-chrome')],
     ['Edge', path.join(config, 'microsoft-edge')],
+    ['Brave', path.join(config, 'BraveSoftware', 'Brave-Browser')],
+    ['Vivaldi', path.join(config, 'vivaldi')],
     ['Firefox', path.join(home, '.mozilla', 'firefox')],
     ['Firefox', path.join(home, 'snap', 'firefox', 'common', '.mozilla', 'firefox')],
     ['Firefox', path.join(home, '.var', 'app', 'org.mozilla.firefox', '.mozilla', 'firefox')],
@@ -98,7 +124,7 @@ export async function discoverImportProfiles(): Promise<ImportProfile[]> {
 
 export async function readImportProfile(directory: string, categories: BrowserImportCategory[]): Promise<ProfileData> {
   const format = await identifyProfile(directory);
-  if (!format) throw new Error('Choose a Chrome, Edge, or Firefox profile folder.');
+  if (!format) throw new Error('Choose a Chromium or Firefox profile folder.');
   const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'nabsun-import-'));
   const workerPath = path.join(__dirname, '..', 'main', 'browser-profile-worker.js').replace(/app\.asar([\\/])/, 'app.asar.unpacked$1');
   let worker: Worker | undefined;

@@ -75,7 +75,7 @@ test('payload reports describe exact final files and never imply application sig
   assert.equal(fs.readFileSync(path.join(signed, 'SHA256SUMS.txt'), 'utf8').split('\n').filter(Boolean).length, 2);
   await assert.rejects(verifySignPathPayload(signed, signed, '0.0.0'), /separate/);
 });
-test('installer notice includes the actual MIT license and privacy text with UTF-8 BOM', t => {
+test('installer notice includes the current Nabsun license and privacy text with UTF-8 BOM', t => {
   const root = path.resolve(__dirname, '..');
   const notice = installerNotice(root);
   assert.equal(notice.charCodeAt(0), 0xfeff);
@@ -87,7 +87,14 @@ test('installer notice includes the actual MIT license and privacy text with UTF
   assert.equal(fs.readFileSync(path.join(directory, 'build/installer-notice.txt'), 'utf8'), notice);
   const config = yaml.load(fs.readFileSync(path.join(root, 'electron-builder.yml'), 'utf8'));
   assert.equal(config.nsis.license, 'build/installer-notice.txt');
-  assert(config.files.includes('PRIVACY.md') && config.files.includes('CODE_SIGNING.md'));
+  for (const name of ['LICENSE', 'THIRD-PARTY-NOTICES.md', 'PRIVACY.md', 'CODE_SIGNING.md']) {
+    assert(config.files.includes(name), `Missing packaged notice: ${name}`);
+  }
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
+  assert.equal(manifest.license, 'SEE LICENSE IN LICENSE');
+  assert.equal(lock.packages[''].license, manifest.license);
+  assert.match(notice, /Nabsun Community License 1\.0/);
 });
 test('SignPath scope has exact names/metadata and no upstream wildcard signing', () => {
   const { DOMParser } = require('@xmldom/xmldom');

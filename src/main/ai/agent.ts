@@ -73,8 +73,7 @@ export interface AgentDeps {
  * rest — memory, bookmarks, history, extraction, screenshots, evaluate — are
  * still there for a backend with room for them.
  *
- * Fewer tools also helps the model itself: a 1.7B choosing between twenty-three
- * options chooses badly.
+ * A shorter list also helps small models choose the right tool.
  */
 const CORE_TOOLS = new Set([
   'calendar_list', 'calendar_save', 'calendar_remove',

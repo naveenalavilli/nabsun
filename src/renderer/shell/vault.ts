@@ -1,3 +1,4 @@
+import { passwordImportSummary } from './passwordImportSummary';
 import type { Bookmark, PasswordPrompt, SavedLogin } from '../../shared/types';
 import type { UiNotice } from '../../shared/ipc';
 
@@ -301,7 +302,10 @@ export class PasswordsView {
       importCsv.disabled = true;
       try {
         const result = await window.nabsun.passwords.importCsv();
-        if (result) await this.render(`Imported ${result.added} passwords. Skipped ${result.skipped} duplicates or invalid rows.`);
+        if (result) {
+          const { lines, note } = passwordImportSummary(result);
+          await this.render([...lines, note].join(' · '));
+        }
       } catch {
         status.textContent = 'Could not import passwords. Choose a browser password CSV and try again.';
       } finally {

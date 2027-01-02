@@ -25,7 +25,7 @@ import { UpdateChecker } from './updates';
 import { applyPrivateBrowserNetwork, applyPrivatePageZoom, openPrivateWindow, withBrowserNetworkLock } from './privateWindow';
 import { privacyPaused, webOrigin } from './blockedHosts';
 import { exportBookmarkHtml, parseBookmarkExport } from './bookmarkImport';
-import { discoverImportProfiles, readImportProfile, type ImportProfile } from './browserImport';
+import { ImportProfileRegistry, readImportProfile } from './browserImport';
 import { browserImportCategories, type BrowserImportResult } from '../shared/browserImport';
 import { randomUUID } from 'node:crypto';
 import type { SavedPrompt } from '../shared/types';
@@ -70,7 +70,7 @@ import type { PluginManager } from './integrations/plugins';
 import type { PasswordStore } from './passwords';
 import type { SecretStore, SettingsStore } from './store';
 import type { LocalModelDownload } from './localModelDownload';
-import type { LocalModelId, LocalModelStatus } from '../shared/localModel';
+import type { LocalModelStatus } from '../shared/localModel';
 import type { LocalProvider } from './ai/providers/local';
 
 const taskNotifications = new Set<Notification>();
@@ -730,11 +730,7 @@ export function registerIpc(deps: IpcDeps): void {
     if (agent.isUsingProvider('local')) throw Error('Wait for the current Local AI task to finish.');
     return local?.changeModel ? local.changeModel(change) : change(async () => {});
   };
-  ipcMain.handle(CH.localModelSelect, (_event, id: unknown) => {
-    if (id === localModelDownload.status().modelId) return localModelDownload.status();
-    return changeLocalModel(release => localModelDownload.select(id, release));
-  });
-  ipcMain.handle(CH.localModelDownload, (_event, id?: LocalModelId) => localModelDownload.download(id));
+  ipcMain.handle(CH.localModelDownload, () => localModelDownload.download());
   ipcMain.on(CH.localModelCancel, () => localModelDownload.cancel());
   ipcMain.handle(CH.localModelRemove, () => changeLocalModel(release => localModelDownload.remove(release)));
   ipcMain.handle(CH.localModelDiscardPartial, () => localModelDownload.discardPartial());
@@ -925,7 +921,7 @@ export function registerIpc(deps: IpcDeps): void {
       },
       assistant: {
         Provider: config.provider,
-        Model: config.provider === 'local' ? (localModelDownload.status().fallbackModelName ?? localModelDownload.status().displayName)
+        Model: config.provider === 'local' ? localModelDownload.status().displayName
           : config.models[config.provider]?.trim() || 'Assistant default',
         Tools: String(agent.toolSpecs().length),
         Plugins: String(plugins.status().filter(plugin => plugin.loaded).length),
@@ -1150,8 +1146,7 @@ export function registerIpc(deps: IpcDeps): void {
       const contents = Buffer.concat(chunks);
       if (contents.length > maxBytes) throw Error('Choose a password CSV under 5 MB.');
       const { entries, skipped } = parsePasswordCsv(contents.toString('utf8'));
-      const added = passwords.importLogins(entries);
-      return { added, skipped: skipped + entries.length - added };
+      return { ...passwords.importLogins(entries), invalid: skipped };
     } finally {
       await handle.close();
     }
@@ -1258,18 +1253,14 @@ export function registerIpc(deps: IpcDeps): void {
     await fs.promises.writeFile(selected.filePath, exportBookmarkHtml(history.bookmarks()), { encoding: 'utf8', mode: 0o600 });
     return true;
   });
-  const importProfiles = new WeakMap<Electron.WebContents, Map<string, ImportProfile>>();
+  const importProfiles = new ImportProfileRegistry();
   let importingProfile = false;
-  ipcMain.handle(CH.browserImportProfiles, async event => {
-    const profiles = await discoverImportProfiles();
-    importProfiles.set(event.sender, new Map(profiles.map(profile => [profile.id, profile])));
-    return profiles.map(({ id, browser, name }) => ({ id, browser, name }));
-  });
+  ipcMain.handle(CH.browserImportProfiles, event => importProfiles.refresh(event.sender));
   ipcMain.handle(CH.browserImport, async (event, profileId: unknown, choices: unknown): Promise<BrowserImportResult | null> => {
     if (importingProfile) throw new Error('An import is already running.');
     const categories = browserImportCategories.filter(category => Array.isArray(choices) && choices.includes(category));
     if (!categories.length) throw new Error('Choose what you want to import.');
-    const profile = typeof profileId === 'string' ? importProfiles.get(event.sender)?.get(profileId) : undefined;
+    const profile = typeof profileId === 'string' ? importProfiles.resolve(event.sender, profileId) : undefined;
     if (profileId !== null && !profile) throw new Error('Choose a browser profile.');
     importingProfile = true;
     try {

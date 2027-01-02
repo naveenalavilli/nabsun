@@ -16,6 +16,9 @@ verify_identity() {
 }
 codesign --verify --deep --strict --verbose=2 "$app_path"
 verify_identity "$app_path"
+if [[ -n "${NABSUN_PASSKEY_PROFILE:-}" || -n "${NABSUN_PASSKEY_ELECTRON_ZIP:-}" ]]; then
+  node "$(dirname "$0")/macos-passkeys.cjs" verify "$app_path"
+fi
 # Verify native inference code explicitly, including libraries outside Frameworks.
 engine_dir="$app_path/Contents/Resources/vendor/llama"
 [[ -d "$engine_dir" ]] || { echo 'Bundled inference engine missing' >&2; exit 1; }

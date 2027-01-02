@@ -16,7 +16,7 @@ import path from 'node:path';
 import { BaseWindow, BrowserWindow, WebContentsView, app, dialog, ipcMain, protocol, session } from 'electron';
 import { DownloadManager } from '../main/downloads';
 import { exportBookmarkHtml, parseBookmarkExport } from '../main/bookmarkImport';
-import { readImportProfile } from '../main/browserImport';
+import { ImportProfileRegistry, readImportProfile, type ImportProfile } from '../main/browserImport';
 import { chromiumImportFixture, firefoxImportFixture } from './browserImportFixtures';
 import { googleSignInRecoveryUrl } from '../shared/googleSignIn';
 import { SavedWorkspaces } from '../main/savedWorkspaces';
@@ -211,6 +211,27 @@ app.whenReady().then(async () => {
 
   try {
     const visitedAt = Date.now() - 60_000;
+    {
+      const scans: Array<(value: ImportProfile[]) => void> = [];
+      const registry = new ImportProfileRegistry(() => new Promise(resolve => scans.push(resolve)));
+      const sender = {}, other = {};
+      const oldScan = registry.refresh(sender);
+      const latest = registry.refresh(sender);
+      const separate = registry.refresh(other);
+      const profile: ImportProfile = { id: 'new', name: 'Personal', browser: 'Chrome', directory: tmp };
+      scans[1]([profile]);
+      scans[2]([{ ...profile, id: 'other' }]);
+      scans[0]([{ ...profile, id: 'old' }]);
+      const [stale, current] = await Promise.all([oldScan, latest, separate]);
+      check('reopening import ignores late discovery and keeps profile paths private',
+        !stale.length && current[0].id === 'new' && !('directory' in current[0]) &&
+        registry.resolve(sender, 'new') === profile && !registry.resolve(sender, 'old') &&
+        !registry.resolve(sender, 'other') && !!registry.resolve(other, 'other'));
+      const pending = registry.refresh(sender);
+      check('profile IDs expire before the next scan completes', !registry.resolve(sender, 'new'));
+      scans[3]([]);
+      await pending;
+    }
     const chromiumProfile = path.join(tmp, 'chromium-profile');
     const sourceDb = chromiumImportFixture(chromiumProfile, visitedAt);
     try {
@@ -1836,6 +1857,9 @@ app.whenReady().then(async () => {
       (process.platform === 'win32' || (fs.statSync(csvFile).mode & 0o777) === 0o600));
     check('password CSV round-trips escaped Unicode and multiline passwords',
       JSON.stringify(parsePasswordCsv(passwordCsv(csvLogins))) === JSON.stringify({ entries: csvLogins, skipped: 0 }));
+    const malformed = parsePasswordCsv('url,username,password\nhttps://csv.example,user,part,rest\nhttps://csv.example,user');
+    check('incomplete or shifted CSV rows cannot save truncated passwords',
+      malformed.entries.length === 0 && malformed.skipped === 2);
     const generated = generatePassword();
     check('password generator creates a 24-character credential with each character class',
       generated.length === 24 && /[a-z]/.test(generated) && /[A-Z]/.test(generated) && /\d/.test(generated) && /[^\w]/.test(generated));
@@ -1848,8 +1872,15 @@ app.whenReady().then(async () => {
     check('breach checks use a padded hash-prefix request and match the suffix locally',
       sentPrefix === 'https://api.pwnedpasswords.com/range/5BAA6' && exposed);
     if (passwords.encryptionAvailable) {
+      const first = passwords.importLogins([...csvLogins, ...csvLogins]);
+      const changed = { ...csvLogins[0], password: 'different' };
+      const repeated = passwords.importLogins([...csvLogins, changed]);
+      const ambiguous = passwords.importLogins([changed, ...csvLogins].map(row => ({ ...row, username: 'ambiguous' })));
+      check('conflicting CSV rows never select a password by file order',
+        ambiguous.added === 0 && ambiguous.conflicts === 2 && !passwords.isUpdate(changed.origin, 'ambiguous'));
       check('CSV password import is encrypted and skips duplicates',
-        passwords.importLogins(csvLogins) === 1 && passwords.importLogins(csvLogins) === 0 &&
+        first.added === 1 && first.duplicates === 1 && repeated.added === 0 &&
+        repeated.duplicates === 1 && repeated.conflicts === 1 &&
         !fs.readFileSync(path.join(tmp, 'passwords.json'), 'utf8').includes('quote'));
       const imported = passwords.list().find(login => login.origin === csvLogins[0].origin)!;
       const edited = passwords.edit({ ...csvLogins[0], username: 'updated', password: '' }, imported.id);

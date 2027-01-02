@@ -193,22 +193,18 @@ throttled typing update, whichever is later. Sending a prompt starts or joins th
 same load while the agent reads the page. The server is reused across Local AI turns
 and unloads when another assistant is selected and active Local AI tasks finish.
 On Unix, an unresponsive engine is force-stopped after a short shutdown grace period.
-The engine serves the selected Qwen3 1.7B or IBM Granite 4.1 3B
-GGUF over authenticated loopback. The download manager persists a single selection,
-resumes and verifies downloads against the selected model pin, and requires removal
-of an installed managed model before switching. Starting a different model download
-discards the previous unfinished download. Model changes require idle inference
-and wait for the engine to exit before removing weights it is using. Existing Qwen files and receipts
-keep their names. Bundled files match the selected model, and a custom model path
-overrides the selection. Changes to advanced Local AI settings apply the next time
+The engine serves IBM Granite 4.1 3B over authenticated loopback. The download
+manager resumes partial downloads and verifies the exact file size and SHA-256
+before use. Removing a running model waits for the engine to exit. A custom
+model path overrides Granite. Changes to advanced Local AI settings apply the next time
 the engine is used after active chats and repair batches finish. With automatic
 threads on Windows and Linux, Granite can use more threads to process the prompt
 while keeping its default for generating the reply. The embedded engine starts
 with a shorter page outline in small-context chats. Tools can retrieve more of the
 page when needed. The Assistant shows prompt-processing progress from llama.cpp,
 and the stall timer resets only when the engine makes progress. Release verification
-runs both pinned models through the same browser tool request and measures a cold
-Granite reply against a longer page on Linux.
+checks that Granite calls a browser tool and measures a cold reply against a
+longer page on Linux.
 
 Codex and Claude Code delegate their internal loop and expose Nabsun through MCP.
 Prompts travel over stdin. Launcher resolution supports native binaries, npm
@@ -367,6 +363,19 @@ OpenAI-compatible API and Ollama adapters. The local model download is optional
 and verified before use. Its setup and Settings copy describe the performance
 tradeoff without treating a fixed hardware specification as a requirement.
 
+The welcome screen and Settings share the same import dialog. The main process
+discovers profiles and gives the renderer identifiers, browser names and
+profile names. Each scan immediately replaces the calling renderer’s profile
+map. A late result from a previous scan cannot change the current selection.
+The main process resolves the selected identifier or opens a native folder
+picker. A worker reads the requested bookmarks, history and tabs. The main
+process merges bookmarks and history and saves tabs as workspaces. HTML
+bookmarks and CSV passwords use separate native file pickers. The password
+importer groups rows by origin and username, preserves existing logins and
+skips ambiguous new logins. Only counts of additions, duplicates, conflicting
+rows and invalid rows cross IPC. The dialog retains browser results when the
+user continues to passwords. The password manager uses the same summary.
+
 GitHub Copilot uses the Copilot SDK and GitHub device sign-in. Nabsun remembers
 the selected account ID in its profile, while the SDK manages credentials.
 Copilot sessions offer only the current Nabsun tool list. Each invocation
@@ -414,6 +423,7 @@ users share.
 | --- | --- |
 | [`src/main/appWindow.ts`](src/main/appWindow.ts), [`tabs.ts`](src/main/tabs.ts) | View layout and tab lifecycle |
 | [`src/main/ipc.ts`](src/main/ipc.ts), [`uiSecurity.ts`](src/main/uiSecurity.ts) | UI IPC and sender validation |
+| [Import dialog](src/renderer/shell/browserImport.ts), [profile discovery](src/main/browserImport.ts), [profile reader](src/main/browserProfileReader.ts) | Guided browser imports and worker execution |
 | [`src/main/ai/`](src/main/ai/) | Runs, providers, tools, approvals, and chat persistence |
 | [`src/main/bridge/`](src/main/bridge/) | External-agent HTTP bridge |
 | [`src/main/localFiles.ts`](src/main/localFiles.ts), [`ai/tools/localFiles.ts`](src/main/ai/tools/localFiles.ts) | Folder capabilities, guarded disk operations, and local tool schemas |
@@ -438,6 +448,8 @@ file hashes, and library links; packaging also probes native startup.
 
 Use the [contributor guide](CONTRIBUTING.md) for local commands and the
 [CI guide](.github/README-CICD.md) for platform checks and release gates.
+The [macOS passkey candidate](docs/macos-browser-passkeys.md) requires a
+patched runtime and Apple approval. Standard builds do not enable it.
 
 The 2.1.0 release candidates provide Windows x64 setup, Apple silicon and Intel
 Mac ZIPs, Linux x64 `.deb` and AppImage packages, and checksums. These previews

@@ -7,8 +7,8 @@ build/installer-notice.txt
 *.log
 .DS_Store
 
-# Embedded inference engine and model weights (~1.1 GB).
-# Fetched by `npm run fetch:model`; bundled into the installer at package time.
+# Local inference engine and optional Granite weights (2.1 GB).
+# Fetched by `npm run fetch:model`; only the engine ships in the installer.
 vendor/
 
 # Generated benchmark reports; reviewed baselines live in docs/bench.
