@@ -88,6 +88,18 @@ count lets the Calendar page dismiss the recovery notice without deleting those
 rows, while later malformed rows trigger a new notice. Local-time repair guidance
 is limited to undismissed entries.
 
+## Interface languages
+
+`src/shared/interfaceLanguage.ts` defines the supported interface and assistant reply
+languages. Settings validate both choices independently. The assistant receives
+the English name of the preferred reply language. The shell shows native names.
+`src/shared/interfaceMessages.ts` maps English source labels to translations.
+Use `interfaceText` for native menus and dialogs, and `t` for dynamic shell labels.
+Restrict `translateUI` to app-owned controls. Keep filenames, passwords, page
+content, and other user data outside translated regions. Format values after
+translating the template. Run `npm run verify:onboarding` to check message
+coverage, placeholders and layout in each language.
+
 ## Page tools
 
 `src/page/agent-bridge.ts` produces an accessibility-derived page outline.

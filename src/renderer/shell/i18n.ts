@@ -3,10 +3,14 @@ import { interfaceText, messages } from '../../shared/interfaceMessages';
 
 const names: Record<InterfaceLanguage, string> = {
   en: 'English', es: 'Español', ar: 'العربية', hi: 'हिन्दी',
-  ja: '日本語', ko: '한국어', 'zh-CN': '简体中文',
+  ja: '日本語', ko: '한국어', 'zh-CN': '简体中文', ru: 'Русский',
 };
 let language: InterfaceLanguage = 'en';
 let initialized = false;
+
+export function formatCount(count: number): string {
+  return count.toLocaleString(language);
+}
 
 export function t(source: string): string {
   return interfaceText(language, source);
@@ -20,18 +24,26 @@ function translate(node: Node, key: string, value: string, write: (text: string)
   const source = previous?.rendered === value ? previous.source : value;
   const trimmed = source.trim();
   if (!trimmed) return;
-  const translated = t(trimmed);
-  if (!previous && translated === trimmed && !Object.hasOwn(messages, trimmed)) return;
+  const shortcut = Object.hasOwn(messages, trimmed) ? '' : trimmed.match(/ \(Ctrl\+[^)]+\)$/)?.[0] ?? '';
+  const label = shortcut ? trimmed.slice(0, -shortcut.length) : trimmed;
+  const translated = t(label) + shortcut;
+  if (!previous && translated === trimmed && !Object.hasOwn(messages, label)) return;
   const rendered = source.replace(trimmed, () => translated);
   if (!entries) sources.set(node, entries = new Map());
   entries.set(key, { source, rendered });
   if (rendered !== value) write(rendered);
 }
 
+// Keep the English source for status changes so a later language switch is reversible.
+export function setTranslatedText(element: HTMLElement, source: string): void {
+  element.textContent = source;
+  translateUI(element);
+}
+
 /** Apply only to app-authored UI, never to a website, transcript, or editable value. */
 export function translateUI(root: HTMLElement): void {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode: node => node.parentElement?.closest('svg, textarea, .interface-language select, #attached-files, #local-folder-access, #prompt-queue')
+    acceptNode: node => node.parentElement?.closest('svg, textarea, .interface-language select, #attached-files, #local-folder-access, #prompt-queue, #omnibox-text, #omnibox-scheme, .ribbon-status, [translate=no]')
       ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
   });
   while (walker.nextNode()) {
@@ -40,6 +52,7 @@ export function translateUI(root: HTMLElement): void {
   }
   for (const element of [root, ...root.querySelectorAll('[title], [aria-label], [placeholder]')]) {
     for (const attribute of ['title', 'aria-label', 'placeholder']) {
+      if (element.closest('[translate=no]')) continue;
       const value = element.getAttribute(attribute);
       if (value) translate(element, attribute, value, translated => element.setAttribute(attribute, translated));
     }
@@ -58,7 +71,8 @@ export function applyInterfaceLanguage(next: InterfaceLanguage): void {
     if (region) region.dir = next === 'ar' ? 'rtl' : 'ltr';
   }
   for (const selector of [
-    '#sidebar-toggle', '#new-tab-address', '.assistant-titlebar', '.assistant-startup', '#composer', '#workspace-close', '.chat-welcome', '[data-chat-role]',
+    '#browser-menu', '#new-tab', '#window-controls', '#toolbar > button', '#browser-ribbon',
+    '#view-passwords .view-head', '#view-bookmarks .view-head', '#pw-save', '#pw-never', '#findbar', '#new-tab-address', '.assistant-titlebar', '.assistant-startup', '#composer', '#workspace-close', '.chat-welcome', '[data-chat-role]',
     '#saved-prompts-btn', '#view-saved-prompts .view-head', '#saved-prompt-form', '#saved-prompt-list .saved-workspace-actions', '#saved-prompt-list .saved-prompt-edit',
     '.session-search',
   ]) {

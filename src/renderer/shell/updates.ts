@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import type { AutomaticUpdateStatus, UpdateStatus } from '../../shared/updates';
 
 let status: UpdateStatus = { state: 'idle', currentVersion: '' };
@@ -8,37 +9,37 @@ let downloadError = false;
 let started = false;
 let automatic: AutomaticUpdateStatus = { state: 'manual' };
 
-function paint() {
+export function paintUpdates() {
   const toolbar = document.querySelector<HTMLButtonElement>('#update-btn');
   if (toolbar) {
     toolbar.hidden = !availableVersion;
     toolbar.disabled = downloading || automatic.state === 'downloading';
-    toolbar.title = automatic.state === 'ready' ? 'Restart to update' : `Download Nabsun ${availableVersion}`;
-    toolbar.setAttribute('aria-label', downloading ? 'Starting the update download…' : toolbar.title);
+    toolbar.title = automatic.state === 'ready' ? t('Restart to update') : t('Download Nabsun {version}').replace('{version}', availableVersion ?? '');
+    toolbar.setAttribute('aria-label', downloading ? t('Starting the update download…') : toolbar.title);
     const label = toolbar.querySelector('#update-label');
-    if (label) label.textContent = automatic.state === 'ready' ? 'Restart to update' :
-      automatic.state === 'downloading' ? 'Downloading update…' : downloading ? 'Starting download…' : 'Update available';
+    if (label) label.textContent = automatic.state === 'ready' ? t('Restart to update') :
+      automatic.state === 'downloading' ? t('Downloading update…') : downloading ? t('Starting download…') : t('Update available');
     const version = toolbar.querySelector('#update-version');
     if (version) version.textContent = availableVersion ? `v${availableVersion}` : '';
   }
   document.querySelectorAll<HTMLElement>('[data-update-status]').forEach(node => {
     const prefix = status.currentVersion ? `Nabsun ${status.currentVersion}. ` : '';
-    node.textContent = prefix + (downloadError ? 'Could not start the update download. Check your connection and try again.'
-      : automatic.state === 'ready' ? 'The update is ready. Restart Nabsun to install it.'
-      : automatic.state === 'downloading' ? 'Downloading the update in the background.'
-      : downloading ? 'Starting the update download…'
-      : checking ? 'Checking for updates…'
-      : status.state === 'available' ? `Version ${availableVersion} is available.`
-      : status.state === 'current' ? 'You’re up to date.'
-      : status.state === 'unsupported' ? `Version ${status.latestVersion} is available. There is no installer for this computer.`
-      : status.state === 'error' ? 'Could not check for updates. Check your connection and retry in a minute.'
-      : 'Check for the latest release.');
+    node.textContent = prefix + (downloadError ? t('Could not start the update download. Check your connection and try again.')
+      : automatic.state === 'ready' ? t('The update is ready. Restart Nabsun to install it.')
+      : automatic.state === 'downloading' ? t('Downloading the update in the background.')
+      : downloading ? t('Starting the update download…')
+      : checking ? t('Checking for updates…')
+      : status.state === 'available' ? t('Version {version} is available.').replace('{version}', availableVersion ?? '')
+      : status.state === 'current' ? t('You’re up to date.')
+      : status.state === 'unsupported' ? t('Version {version} is available. There is no installer for this computer.').replace('{version}', status.latestVersion ?? '')
+      : status.state === 'error' ? t('Could not check for updates. Check your connection and retry in a minute.')
+      : t('Check for the latest release.'));
   });
   document.querySelectorAll<HTMLButtonElement>('[data-update-check]').forEach(button => { button.disabled = checking; });
   document.querySelectorAll<HTMLButtonElement>('[data-update-download]').forEach(button => {
     button.hidden = !availableVersion;
     button.disabled = downloading;
-    button.textContent = downloading ? 'Starting download…' : 'Download update';
+    button.textContent = downloading ? t('Starting download…') : t('Download update');
   });
   document.querySelectorAll<HTMLButtonElement>('[data-update-restart]').forEach(button => {
     button.hidden = automatic.state !== 'ready';
@@ -51,7 +52,7 @@ async function restartForUpdate() {
   } catch {
     automatic = { state: 'manual' };
     window.nabsun.window.openWorkspace('settings', 'updates');
-    paint();
+    paintUpdates();
   }
 }
 
@@ -59,21 +60,21 @@ export async function checkForUpdates(manual = false) {
   if (checking) return;
   checking = true;
   downloadError = false;
-  paint();
+  paintUpdates();
   try {
     status = await window.nabsun.updates.check(manual);
     if (status.state === 'available') availableVersion = status.latestVersion!;
     else if (status.state === 'current' || status.state === 'unsupported') availableVersion = '';
   } catch {
     status = { ...status, state: 'error' };
-  } finally { checking = false; paint(); }
+  } finally { checking = false; paintUpdates(); }
 }
 
 export async function downloadUpdate() {
   if (!availableVersion || downloading) return;
   downloading = true;
   downloadError = false;
-  paint();
+  paintUpdates();
   try {
     await window.nabsun.updates.download();
     document.querySelector<HTMLButtonElement>('#downloads-btn')?.click();
@@ -82,7 +83,7 @@ export async function downloadUpdate() {
     window.nabsun.window.openWorkspace('settings', 'updates');
   } finally {
     downloading = false;
-    paint();
+    paintUpdates();
   }
 }
 
@@ -115,7 +116,7 @@ export function updatesSection(): HTMLElement {
   hint.textContent = 'Nabsun checks for updates at startup and once a day. If automatic updates are unavailable, download the installer and open it from Downloads.';
   section.append(legend, message, check, restart, download, hint);
   // Settings mounts this synchronously; refresh all mounted copies without retaining detached views.
-  queueMicrotask(paint);
+  queueMicrotask(paintUpdates);
   return section;
 }
 
@@ -126,8 +127,8 @@ export function startUpdateChecks() {
     if (automatic.state === 'ready') void restartForUpdate();
     else if (automatic.state === 'manual') void downloadUpdate();
   });
-  window.nabsun.updates.onAutomaticChanged(next => { automatic = next; paint(); });
-  void window.nabsun.updates.automaticStatus().then(next => { automatic = next; paint(); }).catch(() => {});
+  window.nabsun.updates.onAutomaticChanged(next => { automatic = next; paintUpdates(); });
+  void window.nabsun.updates.automaticStatus().then(next => { automatic = next; paintUpdates(); }).catch(() => {});
   void checkForUpdates();
   window.setInterval(() => { void checkForUpdates(); }, 24 * 60 * 60_000);
 }

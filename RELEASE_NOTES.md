@@ -9,6 +9,11 @@ history. **Published** dates use America/Chicago. A tag, a draft release or a
 package-version change is not treated as proof of publication. Earlier versions
 are marked accordingly, and their behavior may differ from the current product.
 
+## Unreleased
+
+- Choose Русский (Russian) during setup or in Settings → Language. The assistant can also reply in Russian independently of the interface.
+- Expanded translations in all supported languages for browser menus, toolbar controls, appearance, default-browser settings, bookmarks, passwords and update status.
+
 ## 2.2.0-rc.1 - Release candidate (pending publication)
 
 - The desktop browser now uses the [Nabsun Community License 1.0](LICENSE). Personal, educational and internal business use remain free. Redistribution, rebranding, resale, competing products using Nabsun code and commercial hosting require written permission. Previously distributed MIT versions retain their original terms.

@@ -6,13 +6,13 @@ export const ASSISTANT_ACCOUNT_NAMES: Partial<Record<ProviderId, string>> = {
   'copilot-cli': 'GitHub Copilot',
 };
 
-export function assistantSelection(settings: Pick<Settings, 'provider' | 'models'>, localModelName?: string): string {
+export function assistantSelection(settings: Pick<Settings, 'provider' | 'models'>, localModelName?: string, translate = (text: string) => text): string {
   const provider = settings.provider;
-  const names = { local: 'Local AI', openai: 'OpenAI-compatible API', anthropic: 'Claude API', ollama: 'Ollama' };
+  const names = { local: translate('Local AI'), openai: 'OpenAI-compatible API', anthropic: 'Claude API', ollama: 'Ollama' };
   const name = ASSISTANT_ACCOUNT_NAMES[provider] ?? names[provider as keyof typeof names] ?? provider;
   if (provider === 'local') return localModelName ? `${name} · ${localModelName}` : name;
   const model = settings.models?.[provider]?.trim();
-  return `${name} · ${model || (provider === 'copilot-cli' ? 'Copilot chooses the model' : 'Default model')}`;
+  return `${name} · ${model || translate(provider === 'copilot-cli' ? 'Copilot chooses the model' : 'Default model')}`;
 }
 
 export type AssistantApprovalMode = 'ask' | 'automatic' | 'full';

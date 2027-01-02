@@ -1,4 +1,4 @@
-﻿export const interfaceLanguages = ['en', 'es', 'ar', 'hi', 'ja', 'ko', 'zh-CN'] as const;
+﻿export const interfaceLanguages = ['en', 'es', 'ar', 'hi', 'ja', 'ko', 'zh-CN', 'ru'] as const;
 export type InterfaceLanguage = typeof interfaceLanguages[number];
 
 export function isInterfaceLanguage(value: unknown): value is InterfaceLanguage {
@@ -13,5 +13,5 @@ export function isAssistantReplyLanguage(value: unknown): value is AssistantRepl
 
 export const languageNamesInEnglish: Record<InterfaceLanguage, string> = {
   en: 'English', es: 'Spanish', ar: 'Arabic', hi: 'Hindi', ja: 'Japanese',
-  ko: 'Korean', 'zh-CN': 'Simplified Chinese',
+  ko: 'Korean', 'zh-CN': 'Simplified Chinese', ru: 'Russian',
 };

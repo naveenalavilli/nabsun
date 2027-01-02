@@ -1,6 +1,6 @@
 import { renderRibbon, startRibbon } from './ribbon';
 import { isImeKey } from './keyboard';
-import { applyInterfaceLanguage, t, translateUI } from './i18n';
+import { applyInterfaceLanguage, formatCount, t, translateUI } from './i18n';
 import { APPROVAL_MODES, approvalMode, needsSetupPrompt, needsUsageAgreement } from '../../shared/assistantSettings';
 import { googleSignInRecoveryUrl } from '../../shared/googleSignIn';
 import type { DownloadEntry, ExtensionStatus, ProviderId, Settings, TabState, WindowState } from '../../shared/types';
@@ -13,7 +13,7 @@ import { SettingsView } from './settings';
 import { OnboardingView } from './onboarding';
 import { SavedWorkspacesView } from './savedWorkspaces';
 import { ScheduledTasksView } from './scheduledTasks';
-import { downloadUpdate, startUpdateChecks } from './updates';
+import { downloadUpdate, paintUpdates, startUpdateChecks } from './updates';
 import { detachedTabDragType, tabDragType } from '../../shared/tabDrag';
 
 const assistantWindow = new URLSearchParams(location.search).get('assistant') === '1';
@@ -60,9 +60,9 @@ function renderTab(tab: TabState, active: boolean): HTMLElement {
 
   const label = document.createElement('span');
   label.className = 'label';
-  label.textContent = tab.title || 'New Tab';
+  label.textContent = !tab.title || (tab.title === 'New Tab' && tab.url === 'about:blank') ? t('New Tab') : tab.title;
   el.appendChild(label);
-  if (tab.detached) el.title += '\nOpen in a separate window';
+  if (tab.detached) el.title += '\n' + t('Open in a separate window');
 
   if (tab.audible) {
     const audio = document.createElement('span');
@@ -78,7 +78,7 @@ function renderTab(tab: TabState, active: boolean): HTMLElement {
   const close = document.createElement('button');
   close.className = 'close';
   close.textContent = '✕';
-  close.setAttribute('aria-label', `Close ${tab.title}`);
+  close.setAttribute('aria-label', t('Close tab: {title}').replace('{title}', () => label.textContent ?? ''));
   close.addEventListener('click', (e) => {
     e.stopPropagation();
     window.nabsun.tabs.close(tab.id);
@@ -186,8 +186,8 @@ function renderToolbar(next: WindowState) {
   $<HTMLButtonElement>('#nav-forward').disabled = !active?.canGoForward;
   const reload = $('#nav-reload');
   reload.classList.toggle('loading', !!active?.loading);
-  reload.setAttribute('aria-label', active?.loading ? 'Stop loading' : 'Reload');
-  reload.title = active?.loading ? 'Stop loading' : 'Reload (Ctrl+R)';
+  reload.setAttribute('aria-label', t(active?.loading ? 'Stop loading' : 'Reload'));
+  reload.title = active?.loading ? t('Stop loading') : t('Reload') + ' (Ctrl+R)';
 
   const url = active?.url ?? '';
   $('#google-sign-in-help').hidden = !!active?.error || !googleSignInRecoveryUrl(url);
@@ -199,7 +199,7 @@ function renderToolbar(next: WindowState) {
   } else if (!url || url === 'about:blank' || url.startsWith('nabsun://')) {
     omnibox.classList.add('placeholder');
     omniboxScheme.textContent = '';
-    omniboxText.textContent = 'Search or enter address';
+    omniboxText.textContent = t('Search or enter address');
   } else {
     omnibox.classList.remove('placeholder');
     try {
@@ -215,8 +215,8 @@ function renderToolbar(next: WindowState) {
   const blocked = active?.blockedPopups ?? 0;
   $('#popup-badge').hidden = !blocked;
   $('#popup-badge').textContent = String(blocked);
-  $('#site-controls').title = blocked ? `Site controls: ${blocked} pop-up(s) blocked` : 'Site controls';
-  bookmarkBtn.setAttribute('aria-label', bookmarkedUrls.has(url) ? 'Remove bookmark' : 'Bookmark this page');
+  $('#site-controls').title = blocked ? t('Site controls: {count} pop-up(s) blocked').replace('{count}', formatCount(blocked)) : t('Site controls');
+  bookmarkBtn.setAttribute('aria-label', t(bookmarkedUrls.has(url) ? 'Remove bookmark' : 'Bookmark this page'));
   bookmarkBtn.classList.toggle('on', bookmarkedUrls.has(url));
 }
 
@@ -392,7 +392,9 @@ function updateDownloadIndicator(items: DownloadEntry[]) {
     button.dataset.state = 'active';
     button.classList.toggle('download-indeterminate', percent === null);
     button.style.setProperty('--download-progress', `${Math.max(4, percent ?? 22)}%`);
-    const status = percent === null ? `${active.length} download${active.length === 1 ? '' : 's'} in progress` : `${active.length === 1 ? 'Downloading' : `${active.length} downloads`}, ${percent}%`;
+    const status = document.documentElement.lang !== 'en'
+      ? t('Downloads in progress: {count}').replace('{count}', formatCount(active.length)) + (percent === null ? '' : `, ${percent}%`)
+      : percent === null ? `${active.length} download${active.length === 1 ? '' : 's'} in progress` : `${active.length === 1 ? 'Downloading' : `${active.length} downloads`}, ${percent}%`;
     button.setAttribute('aria-label', status);
     button.title = `${status} (Ctrl+J)`;
     badge.hidden = true;
@@ -402,8 +404,8 @@ function updateDownloadIndicator(items: DownloadEntry[]) {
   button.classList.remove('download-indeterminate');
   button.style.removeProperty('--download-progress');
   button.dataset.state = hasNewDownload ? 'new' : 'idle';
-  button.setAttribute('aria-label', hasNewDownload ? 'New download ready. Open Downloads' : 'Downloads');
-  button.title = hasNewDownload ? 'New download ready (Ctrl+J)' : 'Downloads (Ctrl+J)';
+  button.setAttribute('aria-label', t(hasNewDownload ? 'New download ready. Open Downloads' : 'Downloads'));
+  button.title = hasNewDownload ? t('New download ready (Ctrl+J)') : t('Downloads') + ' (Ctrl+J)';
   badge.hidden = !hasNewDownload;
 }
 
@@ -426,7 +428,7 @@ function renderDownloads(items: DownloadEntry[]) {
     const empty = document.createElement('div');
     empty.className = 'muted';
     empty.style.padding = '20px 4px';
-    empty.textContent = 'No downloads yet.';
+    empty.textContent = t('No downloads yet.');
     list.append(empty);
     return;
   }
@@ -942,9 +944,26 @@ async function openPracticeTask() {
   ));
 }
 
+let shellLanguage: Settings['interfaceLanguage'] | undefined;
+function applyShellLanguage(language: Settings['interfaceLanguage']) {
+  applyInterfaceLanguage(language);
+  if (shellLanguage === language) return;
+  shellLanguage = language;
+  $('#tabs').setAttribute('aria-label', t('Open tabs'));
+  $('#bookmarks-bar').setAttribute('aria-label', t('Bookmarks bar'));
+  bookmarksView.renderBar();
+  paintUpdates();
+  if (!state) return;
+  renderWindowLabels(state);
+  renderTabs(state);
+  renderToolbar(state);
+  updateDownloadIndicator(latestDownloads);
+  if (!assistantWindow) renderRibbon(state);
+}
+
 const settingsView = new SettingsView((next) => {
   settings = next;
-  applyInterfaceLanguage(next.interfaceLanguage);
+  applyShellLanguage(next.interfaceLanguage);
   applyTheme(next.theme);
 }, (provider, connected) => {
   if (setupAccount !== provider) return;
@@ -1073,16 +1092,21 @@ function wireShortcuts() {
 
 if (!assistantWindow) startRibbon(openFind);
 
+function renderWindowLabels(next: WindowState) {
+  const maximize = $('#win-max');
+  maximize.title = t(next.maximized ? 'Restore down' : 'Maximize');
+  maximize.setAttribute('aria-label', maximize.title);
+  $('#assistant-detach').textContent = t(next.assistantDetached ? 'Attach assistant' : 'Detach assistant');
+  $('#assistant-detach').title = t(next.assistantDetached ? 'Attach assistant to browser' : 'Detach assistant into a separate window');
+  $('#sidebar-toggle').title = t(next.sidebarOpen ? 'Hide assistant (Ctrl+Shift+A)' : 'Show assistant (Ctrl+Shift+A)');
+}
+
 window.nabsun.onWindowState((next) => {
+  renderWindowLabels(next);
   if (!assistantWindow) renderRibbon(next);
   document.documentElement.classList.toggle('window-maximized', !!next.maximized);
-  const maximize = $('#win-max');
-  maximize.title = next.maximized ? 'Restore down' : 'Maximize';
-  maximize.setAttribute('aria-label', maximize.title);
   state = next;
   document.documentElement.classList.toggle('assistant-attached', !next.assistantDetached && next.sidebarOpen);
-  $('#assistant-detach').textContent = next.assistantDetached ? 'Attach assistant' : 'Detach assistant';
-  $('#assistant-detach').title = next.assistantDetached ? 'Attach assistant to browser' : 'Detach assistant into a separate window';
   $('#sidebar-resizer').style.right = `${next.sidebarWidth}px`;
   window.__activeTabId = next.activeTabId;
   document.body.classList.toggle('sidebar-closed', !assistantWindow && (next.assistantDetached || !next.sidebarOpen));
@@ -1090,7 +1114,6 @@ window.nabsun.onWindowState((next) => {
   if (!assistantWindow) $('#sidebar').style.width = `${next.sidebarWidth}px`;
   $('#sidebar-toggle').classList.toggle('on', next.sidebarOpen);
   $('#sidebar-toggle').setAttribute('aria-pressed', String(next.sidebarOpen));
-  $('#sidebar-toggle').title = t(next.sidebarOpen ? 'Hide assistant (Ctrl+Shift+A)' : 'Show assistant (Ctrl+Shift+A)');
   if (next.findOpen && findbar.hidden) openFind(false);
   if (!next.findOpen && !findbar.hidden) closeFind(false);
   renderTabs(next);
@@ -1100,7 +1123,7 @@ window.nabsun.onWindowState((next) => {
 window.nabsun.onSettingsChanged((next) => {
   settings = next;
   chat.setAgreementRequired(needsUsageAgreement(next));
-  applyInterfaceLanguage(next.interfaceLanguage);
+  applyShellLanguage(next.interfaceLanguage);
   applyTheme(next.theme);
   applyVerbose(next.verbose);
   $('#workspace-close').hidden = false;
@@ -1277,7 +1300,7 @@ async function boot() {
   const finishStartup = async () => {
     settings = await window.nabsun.settings.get();
     chat.setAgreementRequired(needsUsageAgreement(settings));
-    applyInterfaceLanguage(settings.interfaceLanguage);
+    applyShellLanguage(settings.interfaceLanguage);
     applyTheme(settings.theme);
     applyVerbose(settings.verbose);
     if (assistantWindow) {

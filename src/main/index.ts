@@ -749,6 +749,7 @@ function switchTab(deps: IpcDeps, change: () => void): void {
 
 function buildMenu(deps: IpcDeps) {
   const run = (command: string) => () => handleCommand(deps, command);
+  const locale = deps.settings.get().interfaceLanguage;
   const menu = Menu.buildFromTemplate(localizedMenu([
     ...(process.platform === 'darwin' ? [{ role: 'appMenu' as const }] : []),
     {
@@ -812,7 +813,7 @@ function buildMenu(deps: IpcDeps) {
         // Ctrl+1..8 pick a tab by position; Ctrl+9 jumps to the last one,
         // matching every other browser.
         ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({
-          label: `Tab ${n}`,
+          label: interfaceText(locale, 'Tab {number}').replace('{number}', String(n)),
           accelerator: `CmdOrCtrl+${n}`,
           click: () => switchTab(deps, () => deps.win.tabs.activateByIndex(n - 1)),
           visible: false,
@@ -861,7 +862,7 @@ function buildMenu(deps: IpcDeps) {
         },
         // Chrome accepts both the shifted and unshifted key for zoom in.
         {
-          label: 'Zoom In (=)',
+          label: interfaceText(locale, 'Zoom In') + ' (=)',
           accelerator: 'CmdOrCtrl+=',
           click: () => zoomActive(deps, 'in'),
           visible: false,
@@ -965,7 +966,7 @@ function buildMenu(deps: IpcDeps) {
         { label: 'Profile Folder', click: () => void shell.openPath(app.getPath('userData')) },
       ],
     },
-  ], deps.settings.get().interfaceLanguage));
+  ], locale));
   deps.win.browserMenu = menu;
   Menu.setApplicationMenu(menu);
 }

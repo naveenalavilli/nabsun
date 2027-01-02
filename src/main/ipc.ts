@@ -664,6 +664,7 @@ export function registerIpc(deps: IpcDeps): void {
     app.setLoginItemSettings({ openAtLogin: enabled });
     return loginItemEnabled();
   });
+  const t = (source: string) => interfaceText(settings.get().interfaceLanguage, source);
   const canSetDefaultBrowser = canRegisterLoginItem;
   const isDefaultBrowser = () => process.platform === 'win32' ? isWindowsDefaultBrowser()
     : app.isDefaultProtocolClient('http') && app.isDefaultProtocolClient('https');
@@ -676,7 +677,6 @@ export function registerIpc(deps: IpcDeps): void {
       googleSignInRecoveryUrl(tab?.url ?? '') === target;
     const canOpen = !app.isDefaultProtocolClient('https') && !(await isDefaultBrowser());
     if (!stillRejected()) return;
-    const t = (source: string) => interfaceText(settings.get().interfaceLanguage, source);
     const title = t('Google sign-in help');
     const detail = t('Sign in using Chrome, Firefox, or another browser Google supports. Your sign-in stays in that browser.');
     const { response } = await dialog.showMessageBox(win.window, {
@@ -715,7 +715,7 @@ export function registerIpc(deps: IpcDeps): void {
   });
   ipcMain.handle(CH.pickDownloadDirectory, async () => {
     const result = await dialog.showOpenDialog(win.window, {
-      title: 'Choose a download folder',
+      title: t('Choose a download folder'),
       defaultPath: downloads.directory,
       properties: ['openDirectory', 'createDirectory'],
     });
@@ -1133,7 +1133,7 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.handle(CH.pwGenerate, () => generatePassword());
   ipcMain.handle(CH.pwImport, async () => {
     const selected = await dialog.showOpenDialog(win.window, {
-      title: 'Import saved passwords', properties: ['openFile'], filters: [{ name: 'Password CSV', extensions: ['csv'] }],
+      title: t('Import saved passwords'), properties: ['openFile'], filters: [{ name: t('Password CSV'), extensions: ['csv'] }],
     });
     if (selected.canceled || !selected.filePaths[0]) return null;
     const maxBytes = 5 * 1024 * 1024;
@@ -1154,7 +1154,7 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.handle(CH.pwExport, async () => {
     const choice = await dialog.showMessageBox(win.window, {
       type: 'warning',
-      title: 'Export saved passwords',
+      title: t('Export saved passwords'),
       message: 'Anyone who opens the CSV can read your passwords.',
       detail: 'Import it directly into a password manager. Avoid opening it in a spreadsheet or saving it to a shared folder.',
       buttons: ['Cancel', 'Export CSV'],
@@ -1162,8 +1162,8 @@ export function registerIpc(deps: IpcDeps): void {
     });
     if (choice.response !== 1) return false;
     const selected = await dialog.showSaveDialog(win.window, {
-      title: 'Export saved passwords', defaultPath: 'Nabsun passwords.csv',
-      filters: [{ name: 'Password CSV', extensions: ['csv'] }],
+      title: t('Export saved passwords'), defaultPath: 'Nabsun passwords.csv',
+      filters: [{ name: t('Password CSV'), extensions: ['csv'] }],
     });
     if (selected.canceled || !selected.filePath) return false;
     await writePasswordCsv(selected.filePath, passwordCsv(passwords.exportLogins()));
@@ -1246,8 +1246,8 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.handle(CH.bookmarkList, () => history.bookmarks());
   ipcMain.handle(CH.bookmarkExport, async () => {
     const selected = await dialog.showSaveDialog(win.window, {
-      title: 'Export bookmarks', defaultPath: 'Nabsun bookmarks.html',
-      filters: [{ name: 'Bookmark export', extensions: ['html'] }],
+      title: t('Export bookmarks'), defaultPath: 'Nabsun bookmarks.html',
+      filters: [{ name: t('Bookmark export'), extensions: ['html'] }],
     });
     if (selected.canceled || !selected.filePath) return false;
     await fs.promises.writeFile(selected.filePath, exportBookmarkHtml(history.bookmarks()), { encoding: 'utf8', mode: 0o600 });
@@ -1266,7 +1266,7 @@ export function registerIpc(deps: IpcDeps): void {
     try {
       let directory = profile?.directory;
       if (!directory) {
-        const pick = await dialog.showOpenDialog(win.window, { title: 'Choose a browser profile folder', properties: ['openDirectory'] });
+        const pick = await dialog.showOpenDialog(win.window, { title: t('Choose a browser profile folder'), properties: ['openDirectory'] });
         if (pick.canceled || !pick.filePaths[0]) return null;
         directory = await fs.promises.realpath(pick.filePaths[0]);
       }
@@ -1301,7 +1301,7 @@ export function registerIpc(deps: IpcDeps): void {
   });
   ipcMain.handle(CH.bookmarkImport, async () => {
     const selected = await dialog.showOpenDialog(win.window, {
-      title: 'Import bookmarks', properties: ['openFile'], filters: [{ name: 'Bookmark export', extensions: ['html', 'htm'] }],
+      title: t('Import bookmarks'), properties: ['openFile'], filters: [{ name: t('Bookmark export'), extensions: ['html', 'htm'] }],
     });
     if (selected.canceled || !selected.filePaths[0]) return null;
     const file = await fs.promises.open(selected.filePaths[0], 'r');

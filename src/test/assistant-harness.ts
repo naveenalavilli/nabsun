@@ -754,6 +754,7 @@ async function main() {
 
     for (const contextTokens of [8192, 32000]) {
       const fixture = { contextTokens, tools: [], vision: false };
+      assert.match(shapeRequest({ ...fixture, replyLanguage: 'ru' }).system, /^Reply in Russian unless the user asks for another language/);
       assert.match(shapeRequest({ ...fixture, replyLanguage: 'ja' }).system, /^Reply in Japanese unless the user asks for another language/);
       assert.match(shapeRequest({ ...fixture, replyLanguage: 'match' }).system, /^Match the language of the user/);
     }
@@ -773,7 +774,7 @@ async function main() {
       draft.dispatchEvent(new Event('input', { bubbles: true }));
       document.querySelector('[aria-controls="settings-language"]').click();
     })()`);
-    for (const [locale, direction, title] of [['ar', 'rtl', 'المساعد'], ['es', 'ltr', 'Asistente'], ['hi', 'ltr', 'सहायक'], ['ja', 'ltr', 'アシスタント'], ['ko', 'ltr', '어시스턴트'], ['zh-CN', 'ltr', '助手'], ['en', 'ltr', 'Assistant']]) {
+    for (const [locale, direction, title] of [['ar', 'rtl', 'المساعد'], ['es', 'ltr', 'Asistente'], ['hi', 'ltr', 'सहायक'], ['ja', 'ltr', 'アシスタント'], ['ko', 'ltr', '어시스턴트'], ['zh-CN', 'ltr', '助手'], ['ru', 'ltr', 'Помощник'], ['en', 'ltr', 'Assistant']]) {
       await languageUI.executeJavaScript(`(() => {
         const select = document.querySelector('#settings-language select');
         select.value = ${JSON.stringify(locale)};
@@ -788,6 +789,13 @@ async function main() {
         !document.querySelector('#settings-language select').disabled`));
       await until(() => win.assistant.webContents.executeJavaScript(`document.querySelector('#sidebar').dir === ${JSON.stringify(direction)} &&
         document.querySelector('#sidebar-title').textContent === ${JSON.stringify(title)}`));
+      if (locale === 'ru') {
+        assert.equal(await languageUI.executeJavaScript(`document.querySelector('#nav-back').title === 'Назад' &&
+          document.querySelector('#find-input').placeholder === 'Найти на странице' &&
+          document.querySelector('#settings-browsing').textContent.includes('Сделать Nabsun браузером по умолчанию') &&
+          document.querySelector('#settings-appearance').textContent.includes('Цветовой режим') &&
+          document.querySelector('#settings-updates').textContent.includes('Проверить обновления')`), true);
+      }
       if (locale === 'es') {
         const assistantUI = win.assistant.webContents;
         const prompt = await assistantUI.executeJavaScript(`(async () => {
@@ -818,7 +826,7 @@ async function main() {
       })()`), true, 'the Settings icon precedes its accessible label in the selected direction');
       assert.equal(new SettingsStore().get().interfaceLanguage, locale);
     }
-    for (const preference of ['interface', 'ja', 'match']) {
+    for (const preference of ['interface', 'ja', 'ru', 'match']) {
       await languageUI.executeJavaScript(`(() => {
         const replies = document.querySelector('#assistant-reply-language');
         replies.value = ${JSON.stringify(preference)};

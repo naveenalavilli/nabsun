@@ -1,6 +1,6 @@
 import { csvWarning, passwordImportSummary } from './passwordImportSummary';
 import { browserImportCategories, type BrowserImportProfile } from '../../shared/browserImport';
-import { t, translateUI } from './i18n';
+import { formatCount, t, translateUI } from './i18n';
 
 const labels = { bookmarks: 'Bookmarks and favorites', history: 'Browsing history', tabs: 'Open tabs' };
 
@@ -143,11 +143,13 @@ export function openBrowserImport() {
     const messages = { bookmarks: 'Bookmarks imported: {count}', history: 'History entries imported: {count}', tabs: 'Tabs saved to workspaces: {count}' };
     for (const key of categories) {
       if (!result[key] && (result.unavailable.includes(key) || result.failed.includes(key))) continue;
-      lines.push(t(messages[key]).replace('{count}', result[key].toLocaleString()));
+      lines.push(t(messages[key]).replace('{count}', formatCount(result[key])));
     }
     if (!result.bookmarks && !result.history && !result.tabs) lines.push(t('No new items were imported.'));
-    if (result.unavailable.length) lines.push(t('Unavailable in this profile: {items}').replace('{items}', result.unavailable.map(item => t(labels[item])).join(', ')));
-    if (result.failed.length) lines.push(t('Could not import {items}. Close the other browser and try again.').replace('{items}', result.failed.map(item => t(labels[item])).join(', ')));
+    const listCategories = (items: typeof result.unavailable) =>
+      new Intl.ListFormat(document.documentElement.lang || 'en').format(items.map(item => t(labels[item])));
+    if (result.unavailable.length) lines.push(t('Unavailable in this profile: {items}').replace('{items}', listCategories(result.unavailable)));
+    if (result.failed.length) lines.push(t('Could not import {items}. Close the other browser and try again.').replace('{items}', listCategories(result.failed)));
     if (result.tabsLimited) lines.push(t('Some tabs exceeded the workspace limit.'));
     browserResults(lines, result.bookmarks, result.tabs);
   }, 'Could not read this profile. Choose a Chromium or Firefox profile folder and try again.');
@@ -175,7 +177,7 @@ export function openBrowserImport() {
   }, 'Could not import passwords. Check secure storage and choose a browser CSV up to 5 MB.');
   get('bookmarks-html').onclick = () => run(async () => {
     const count = await window.nabsun.data.importBookmarks();
-    if (count !== null) browserResults([count ? t('Bookmarks imported: {count}').replace('{count}', count.toLocaleString())
+    if (count !== null) browserResults([count ? t('Bookmarks imported: {count}').replace('{count}', formatCount(count))
       : t('No new items were imported.')], count, 0);
   }, 'Could not import bookmarks. Choose a browser HTML export up to 10 MB.');
   get('back').onclick = () => {

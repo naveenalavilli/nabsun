@@ -507,13 +507,14 @@ and reload.
 
 ## Interface language
 
-Choose English, Spanish, Arabic, Hindi, Japanese, Korean, or Simplified Chinese during setup or under **Settings → Language**.
+Choose English, Spanish, Arabic, Hindi, Japanese, Korean, Simplified Chinese, or Russian during setup or under **Settings → Language**.
 Preview the selected language in Settings. Assistant replies can match the
 message, follow the interface language, or use a separate preferred language.
 An explicit request in a message can override that preference.
 Arabic uses right-to-left layout in Setup, Settings, and the Assistant panel.
-This first pass covers the main controls in those areas. Some detailed settings,
-browser menus, and built-in pages still use English. Your interface language does
+The language choice also applies to browser menus, import summaries, bookmarks,
+password controls and update messages. Some advanced settings, operating system
+dialogs and built-in pages still use English. Your interface language does
 not change the language of websites or the capabilities of your selected AI model.
 
 ## Current limits

@@ -6,6 +6,27 @@ const { build } = require('esbuild');
 app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'nabsun-welcome-test-')));
 
 async function main() {
+  const catalog = await build({
+    stdin: {
+      contents: 'export * from "./interfaceLanguage"; export * from "./interfaceMessages";',
+      resolveDir: path.join(__dirname, '../src/shared'),
+    },
+    bundle: true, write: false, format: 'cjs', platform: 'node',
+  });
+  const api = {};
+  new Function('module', catalog.outputFiles[0].text)(api);
+  const { interfaceLanguages, messages, interfaceText } = api.exports;
+  const assert = require('node:assert/strict');
+  const placeholders = text => (text.match(/\{\w+\}/g) ?? []).sort();
+  for (const [source, variants] of Object.entries(messages)) {
+    assert.equal(interfaceText('en', source), source);
+    for (const locale of interfaceLanguages.filter(code => code !== 'en')) {
+      const translated = variants[locale];
+      assert.ok(translated?.trim() && translated !== source, locale + ' missing translation for ' + source);
+      assert.deepEqual(placeholders(translated), placeholders(source), locale + ' placeholders for ' + source);
+    }
+  }
+  console.log('PASS translation coverage and placeholders for ' + Object.keys(messages).length + ' labels');
   const bundles = await Promise.all(['model-picker', 'onboarding'].map(name => build({
     entryPoints: [path.join(__dirname, '../src/renderer/shell', name + '.ts')],
     bundle: true, write: false, format: 'iife', globalName: name === 'onboarding' ? 'Welcome' : 'Models', platform: 'browser',
@@ -284,15 +305,24 @@ async function main() {
       check('Spanish switches the existing agreement back to left-to-right', main.dir === 'ltr' && main.querySelector('#usage-agreement-heading').textContent === 'Antes de usar el asistente');
       for (const [locale, heading] of [
         ['hi', 'सहायक इस्तेमाल करने से पहले'], ['ja', 'アシスタントを使う前に'],
-        ['ko', '어시스턴트를 사용하기 전에'], ['zh-CN', '使用助手之前'],
+        ['ko', '어시스턴트를 사용하기 전에'], ['zh-CN', '使用助手之前'], ['ru', 'Перед использованием помощника'],
       ]) {
         await pickLanguage(locale);
         check(locale + ' translates consent before accepting it', settings.interfaceLanguage === locale &&
           document.documentElement.lang === locale && main.dir === 'ltr' && settings.usageAgreementVersion === 0 &&
           main.querySelector('#usage-agreement-heading').textContent === heading);
       }
-      await pickLanguage('es');
       settings.usageAgreementVersion = 1;
+      welcome.render(settings);
+      await tick();
+      check('Russian appears by its native name', main.querySelector('option[value=ru]').textContent === 'Русский');
+      main.querySelector('#welcome-import').click(); await tick();
+      check('Russian import keeps browser profile names intact', document.querySelector('#import-start').textContent === 'Импортировать выбранное' &&
+        document.querySelector('#import-sources').textContent.includes('Chrome'));
+      document.querySelector('#import-start').click(); await tick();
+      check('Russian import displays counts', document.querySelector('#import-counts').textContent.includes('Импортировано закладок: 2'));
+      document.querySelector('#import-done').click(); await tick();
+      await pickLanguage('es');
       welcome.render(settings);
       await tick();
       check('language survives remount and translates account and download choices', main.querySelector('select').value === 'es' && main.querySelector('[data-model-action=codex-cli]').textContent === 'Iniciar sesión con ChatGPT');
@@ -320,7 +350,7 @@ async function main() {
     if (!divider) throw Error('Assistant divider must appear only while browsing');
     console.log('PASS assistant divider stays hidden over full-width setup');
     await win.webContents.executeJavaScript(`document.querySelector('main').className = 'welcome'; document.querySelector('main').style.height = '100vh';`);
-    for (const locale of ['en', 'es', 'ar', 'hi', 'ja', 'ko', 'zh-CN']) {
+    for (const locale of interfaceLanguages) {
       await win.webContents.executeJavaScript(`(async () => {
         const picker = document.querySelector('.interface-language select');
         picker.value = '${locale}';

@@ -120,12 +120,16 @@ async function createPrivateWindow(getSettings: () => Settings, owner: BaseWindo
   };
   downloads.on('change', sendDownloadCount);
   const popup = (items: Electron.MenuItemConstructorOptions[]) =>
-    Menu.buildFromTemplate(localizedMenu(items, getSettings().interfaceLanguage)).popup({ window });
+    Menu.buildFromTemplate(items).popup({ window });
+  const localizedPopup = (items: Electron.MenuItemConstructorOptions[]) =>
+    popup(localizedMenu(items, getSettings().interfaceLanguage));
   const downloadMenu = () => {
     const items = downloads.list().slice(0, 30);
-    popup(items.length ? items.map(entry => ({
+    if (!items.length) return localizedPopup([{ label: 'No private downloads yet.', enabled: false }]);
+    // Filenames and bookmark titles belong to the user, even if they match a menu command.
+    popup(items.map(entry => ({
       label: entry.filename,
-      submenu: [
+      submenu: localizedMenu([
         { label: entry.state === 'progressing' && entry.totalBytes
           ? `${Math.floor(entry.receivedBytes / entry.totalBytes * 100)}%`
           : ({ progressing: 'Downloading', completed: 'Completed', interrupted: 'Interrupted', cancelled: 'Cancelled' })[entry.state],
@@ -135,25 +139,26 @@ async function createPrivateWindow(getSettings: () => Settings, owner: BaseWindo
           { label: 'Show in folder', click: () => downloads.reveal(entry.id) },
         ] : []),
         ...(entry.state === 'progressing' ? [{ label: 'Cancel download', click: () => downloads.cancel(entry.id) }] : []),
-      ],
-    })) : [{ label: 'No private downloads yet.', enabled: false }]);
+      ], getSettings().interfaceLanguage),
+    })));
   };
   const bookmarkMenu = () => {
     const bookmarks = getBookmarks().filter(bookmark => /^https?:\/\//i.test(bookmark.url));
-    popup(bookmarks.length ? bookmarks.map(bookmark => ({
+    if (!bookmarks.length) return localizedPopup([{ label: 'No bookmarks yet.', enabled: false }]);
+    popup(bookmarks.map(bookmark => ({
       label: bookmark.title || bookmark.url,
       click: () => tabs.create(bookmark.url),
-    })) : [{ label: 'No bookmarks yet.', enabled: false }]);
+    })));
   };
   const siteMenu = () => {
     const active = tabs.active;
     const origin = webOrigin(active?.liveWc?.getURL() ?? '');
     if (!active || !origin) {
-      popup([{ label: 'Open a website to see site controls.', enabled: false }]);
+      localizedPopup([{ label: 'Open a website to see site controls.', enabled: false }]);
       return;
     }
     const paused = privacyPaused(origin, getPrivacy());
-    popup([
+    localizedPopup([
       { label: origin, enabled: false },
       { label: origin.startsWith('https:') ? 'Connection uses HTTPS' : 'Connection is not encrypted', enabled: false },
       { label: active.blockedPopups ? `${active.blockedPopups} pop-up(s) blocked on this page` : 'Permissions apply only to this private window', enabled: false },

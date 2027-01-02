@@ -1,3 +1,4 @@
+import { setTranslatedText } from './i18n';
 import type { Settings } from '../../shared/types';
 
 export function appearanceSelector(settings: Settings, changed: (next: Settings) => void): HTMLElement {
@@ -25,7 +26,7 @@ export function appearanceSelector(settings: Settings, changed: (next: Settings)
   const status = document.createElement('p');
   status.className = 'hint';
   status.setAttribute('role', 'status');
-  status.textContent = 'Pick a style that feels like you. New tab pages use it when opened or reloaded.';
+  setTranslatedText(status, 'Pick a style that feels like you. New tab pages use it when opened or reloaded.');
   let current = settings;
   const buttons: HTMLButtonElement[] = [];
   async function save(patch: Partial<Settings>) {
@@ -34,8 +35,8 @@ export function appearanceSelector(settings: Settings, changed: (next: Settings)
     try {
       current = await window.nabsun.settings.set(patch);
       changed(current);
-      status.textContent = 'Theme saved. New tab pages use it when opened or reloaded.';
-    } catch { status.textContent = 'Could not save your theme. Please try again.'; }
+      setTranslatedText(status, 'Theme saved. New tab pages use it when opened or reloaded.');
+    } catch { setTranslatedText(status, 'Could not save your theme. Please try again.'); }
     finally {
       mode.value = current.theme;
       mode.disabled = false;

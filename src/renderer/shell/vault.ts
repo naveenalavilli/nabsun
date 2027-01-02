@@ -1,3 +1,4 @@
+import { formatCount, t } from './i18n';
 import { passwordImportSummary } from './passwordImportSummary';
 import type { Bookmark, PasswordPrompt, SavedLogin } from '../../shared/types';
 import type { UiNotice } from '../../shared/ipc';
@@ -60,7 +61,7 @@ export class BookmarksView {
   }
 
   /** The strip under the toolbar. Only bookmarks flagged for the bar appear. */
-  private renderBar() {
+  renderBar() {
     this.bar.textContent = '';
     const onBar = this.items.filter((b) => b.onBar !== false);
 
@@ -71,8 +72,8 @@ export class BookmarksView {
     // looking for where bookmarks live.
     const manage = el('button', {
       className: 'bm-manage',
-      title: 'Manage bookmarks (Ctrl+Shift+O)',
-      textContent: '★ All bookmarks',
+      title: t('Manage bookmarks') + ' (Ctrl+Shift+O)',
+      textContent: '★ ' + t('All bookmarks'),
     });
     manage.addEventListener('click', () => this.openManager());
     this.bar.append(manage);
@@ -98,7 +99,7 @@ export class BookmarksView {
 
   private renderManager() {
     this.body.textContent = '';
-    const importButton = el('button', { className: 'ghost', textContent: 'Import bookmarks', disabled: this.importPending });
+    const importButton = el('button', { className: 'ghost', textContent: t('Import bookmarks'), disabled: this.importPending });
     const status = el('p', { className: 'hint', role: 'status', textContent: this.importMessage });
     importButton.addEventListener('click', async () => {
       this.importPending = true;
@@ -107,23 +108,23 @@ export class BookmarksView {
       status.textContent = '';
       try {
         const count = await window.nabsun.data.importBookmarks();
-        if (count !== null) this.importMessage = count ? `Imported ${count} bookmarks.` : 'No new bookmarks found.';
+        if (count !== null) this.importMessage = count ? t('Bookmarks imported: {count}').replace('{count}', formatCount(count)) : t('No new bookmarks found.');
       } catch {
-        this.importMessage = 'Could not import bookmarks. Choose an HTML bookmark export and try again.';
+        this.importMessage = t('Could not import bookmarks. Choose a browser HTML export up to 10 MB.');
       } finally {
         this.importPending = false;
         this.renderManager();
       }
     });
-    const exportButton = el('button', { className: 'ghost', textContent: 'Export bookmarks', disabled: !this.items.length });
+    const exportButton = el('button', { className: 'ghost', textContent: t('Export bookmarks'), disabled: !this.items.length });
     exportButton.addEventListener('click', async () => {
       exportButton.disabled = true;
       this.importMessage = '';
       status.textContent = '';
       try {
-        if (await window.nabsun.data.exportBookmarks()) this.importMessage = 'Bookmarks exported.';
+        if (await window.nabsun.data.exportBookmarks()) this.importMessage = t('Bookmarks exported.');
       } catch {
-        this.importMessage = 'Could not export bookmarks. Try again.';
+        this.importMessage = t('Could not export bookmarks. Try again.');
       } finally {
         this.renderManager();
       }
@@ -131,7 +132,7 @@ export class BookmarksView {
     this.body.append(el('div', { className: 'download-folder-actions' }, [importButton, exportButton]), status);
     if (!this.items.length) {
       this.body.append(
-        el('div', { className: 'muted', textContent: 'No bookmarks yet.' }),
+        el('div', { className: 'muted', textContent: t('No bookmarks yet.') }),
       );
       return;
     }
@@ -159,34 +160,34 @@ export class BookmarksView {
 
     const acts = el('div', { className: 'acts' });
 
-    const open = el('button', { textContent: 'Open' });
+    const open = el('button', { textContent: t('Open') });
     open.addEventListener('click', () => void window.nabsun.tabs.create(bm.url));
 
-    const rename = el('button', { textContent: 'Rename' });
+    const rename = el('button', { textContent: t('Rename') });
     rename.addEventListener('click', async () => {
-      const title = prompt('Bookmark name', bm.title);
+      const title = prompt(t('Bookmark name'), bm.title);
       if (title === null) return;
       this.items = await window.nabsun.data.updateBookmark(bm.id, { title });
       this.renderManager();
       this.renderBar();
     });
 
-    const move = el('button', { textContent: 'Folder' });
+    const move = el('button', { textContent: t('Folder') });
     move.addEventListener('click', async () => {
-      const folder = prompt('Folder name', bm.folder || 'Bookmarks');
+      const folder = prompt(t('Folder name'), bm.folder || 'Bookmarks');
       if (folder === null) return;
       this.items = await window.nabsun.data.updateBookmark(bm.id, { folder: folder || 'Bookmarks' });
       this.renderManager();
     });
 
-    const onBar = el('button', { textContent: bm.onBar === false ? 'Add to bar' : 'Hide from bar' });
+    const onBar = el('button', { textContent: bm.onBar === false ? t('Add to bar') : t('Hide from bar') });
     onBar.addEventListener('click', async () => {
       this.items = await window.nabsun.data.updateBookmark(bm.id, { onBar: bm.onBar === false });
       this.renderManager();
       this.renderBar();
     });
 
-    const remove = el('button', { textContent: 'Delete' });
+    const remove = el('button', { textContent: t('Delete') });
     remove.addEventListener('click', async () => {
       await window.nabsun.data.removeBookmark(bm.id);
       await this.render();
@@ -241,7 +242,7 @@ export class PasswordsView {
   private showNotice(notice: UiNotice) {
     $('#pw-message').textContent = notice.message;
     $('#pw-save').hidden = true;
-    $('#pw-never').textContent = 'Dismiss';
+    $('#pw-never').textContent = t('Dismiss');
     this.bar.dataset.kind = notice.kind;
     this.bar.hidden = false;
     // An error stays until the user dismisses it. The main process sends the
@@ -260,13 +261,16 @@ export class PasswordsView {
     this.noticeShowing = false;
     // Restore the prompt's own controls, in case a notice borrowed the bar.
     $('#pw-save').hidden = false;
-    $('#pw-never').textContent = 'Not now';
+    $('#pw-never').textContent = t('Not now');
     delete this.bar.dataset.kind;
 
-    const who = prompt.username ? `${prompt.username} on ` : '';
-    $('#pw-message').textContent = prompt.isUpdate
-      ? `Update the saved password for ${who}${hostOf(prompt.origin)}?`
-      : `Save the password for ${who}${hostOf(prompt.origin)}?`;
+    const site = hostOf(prompt.origin);
+    const account = prompt.username
+      ? t('{user} on {site}').replace(/\{(user|site)\}/g, (_, key) => key === 'user' ? prompt.username : site)
+      : site;
+    $('#pw-message').textContent = t(prompt.isUpdate
+      ? 'Update the saved password for {account}?'
+      : 'Save the password for {account}?').replace('{account}', () => account);
     this.bar.hidden = false;
   }
 
@@ -291,12 +295,12 @@ export class PasswordsView {
     const note = el('div', {
       className: 'hint',
       textContent:
-        'Encrypted with your operating system keychain. Autofill only ever matches the exact origin a password was saved for.',
+        t('Encrypted with your operating system keychain. Autofill only ever matches the exact origin a password was saved for.'),
     });
     const status = el('p', { className: 'hint', role: 'status', textContent: message });
-    const add = el('button', { type: 'button', className: 'primary', textContent: 'Add password' });
-    const importCsv = el('button', { type: 'button', className: 'ghost', textContent: 'Import CSV' });
-    const exportCsv = el('button', { type: 'button', className: 'ghost', textContent: 'Export CSV', disabled: !this.items.length });
+    const add = el('button', { type: 'button', className: 'primary', textContent: t('Add password') });
+    const importCsv = el('button', { type: 'button', className: 'ghost', textContent: t('Import CSV') });
+    const exportCsv = el('button', { type: 'button', className: 'ghost', textContent: t('Export CSV'), disabled: !this.items.length });
     add.addEventListener('click', () => this.editLogin());
     importCsv.addEventListener('click', async () => {
       importCsv.disabled = true;
@@ -307,7 +311,7 @@ export class PasswordsView {
           await this.render([...lines, note].join(' · '));
         }
       } catch {
-        status.textContent = 'Could not import passwords. Choose a browser password CSV and try again.';
+        status.textContent = t('Could not import passwords. Check secure storage and choose a browser CSV up to 5 MB.');
       } finally {
         importCsv.disabled = false;
       }
@@ -315,9 +319,9 @@ export class PasswordsView {
     exportCsv.addEventListener('click', async () => {
       exportCsv.disabled = true;
       try {
-        if (await window.nabsun.passwords.exportCsv()) status.textContent = 'Password CSV exported.';
+        if (await window.nabsun.passwords.exportCsv()) status.textContent = t('Password CSV exported.');
       } catch {
-        status.textContent = 'Could not export passwords. Try a new file name and folder.';
+        status.textContent = t('Could not export passwords. Try a new file name and folder.');
       } finally {
         exportCsv.disabled = false;
       }
@@ -326,23 +330,23 @@ export class PasswordsView {
 
     if (!this.items.length) {
       this.body.append(
-        el('div', { className: 'muted', textContent: 'No saved passwords yet.' }),
+        el('div', { className: 'muted', textContent: t('No saved passwords yet.') }),
       );
       return;
     }
 
     for (const login of this.items) this.body.append(this.row(login));
 
-    const clear = el('button', { className: 'ghost', textContent: 'Delete all saved passwords' });
+    const clear = el('button', { className: 'ghost', textContent: t('Delete all saved passwords') });
     let armed = false;
     clear.addEventListener('click', async () => {
       if (!armed) {
         armed = true;
-        clear.textContent = 'Click again to confirm';
+        clear.textContent = t('Click again to confirm');
         clear.className = 'danger';
         setTimeout(() => {
           armed = false;
-          clear.textContent = 'Delete all saved passwords';
+          clear.textContent = t('Delete all saved passwords');
           clear.className = 'ghost';
         }, 4000);
         return;
@@ -367,16 +371,16 @@ export class PasswordsView {
     const origin = el('input', { type: 'url', required: true, maxLength: 2048, value: login?.origin ?? '', placeholder: 'https://example.com' });
     const username = el('input', { type: 'text', maxLength: 1024, value: login?.username ?? '', autocomplete: 'off' });
     const password = el('input', { type: 'password', required: !login, maxLength: 4096, autocomplete: 'new-password' });
-    const save = el('button', { type: 'submit', className: 'primary', textContent: 'Save password' });
-    const cancel = el('button', { type: 'button', className: 'ghost', textContent: 'Cancel' });
-    const generate = el('button', { type: 'button', className: 'ghost', textContent: 'Generate password' });
+    const save = el('button', { type: 'submit', className: 'primary', textContent: t('Save password') });
+    const cancel = el('button', { type: 'button', className: 'ghost', textContent: t('Cancel') });
+    const generate = el('button', { type: 'button', className: 'ghost', textContent: t('Generate password') });
     const status = el('p', { className: 'hint', role: 'status' });
     generate.addEventListener('click', async () => {
       try {
         password.value = await window.nabsun.passwords.generate();
-        status.textContent = 'Password generated. Save it or replace it with your own.';
+        status.textContent = t('Password generated. Save it or replace it with your own.');
       } catch {
-        status.textContent = 'Could not generate a password. Try again.';
+        status.textContent = t('Could not generate a password. Try again.');
       }
     });
     cancel.addEventListener('click', () => { password.value = ''; editor.remove(); });
@@ -386,17 +390,17 @@ export class PasswordsView {
       try {
         await window.nabsun.passwords.edit({ origin: origin.value.trim(), username: username.value, password: password.value }, login?.id);
         password.value = '';
-        await this.render('Password saved.');
+        await this.render(t('Password saved.'));
       } catch {
-        status.textContent = 'Could not save the password. Check the address and whether this login already exists.';
+        status.textContent = t('Could not save the password. Check the address and whether this login already exists.');
       } finally {
         save.disabled = false;
       }
     });
     editor.append(
-      el('label', {}, ['Website address', origin]),
-      el('label', {}, ['Username', username]),
-      el('label', {}, [login ? 'New password (leave blank to keep the current one)' : 'Password', password]),
+      el('label', {}, [t('Website address'), origin]),
+      el('label', {}, [t('Username'), username]),
+      el('label', {}, [login ? t('New password (leave blank to keep the current one)') : t('Password'), password]),
       el('div', { className: 'download-folder-actions' }, [generate, save, cancel]), status,
     );
     this.body.prepend(editor);
@@ -410,43 +414,43 @@ export class PasswordsView {
 
     const text = el('div', { className: 't' }, [
       el('div', { className: 't-title', textContent: hostOf(login.origin) }),
-      el('div', { className: 't-sub', textContent: login.username || '(no username)' }),
+      el('div', { className: 't-sub', textContent: login.username || t('(no username)') }),
     ]);
 
     const acts = el('div', { className: 'acts' });
 
     let shown = false;
-    const show = el('button', { textContent: 'Show' });
+    const show = el('button', { textContent: t('Show') });
     show.addEventListener('click', async () => {
       if (shown) {
         secret.textContent = '••••••••';
-        show.textContent = 'Show';
+        show.textContent = t('Show');
         shown = false;
         return;
       }
       const value = await window.nabsun.passwords.reveal(login.id);
-      secret.textContent = value ?? '(could not decrypt)';
-      show.textContent = 'Hide';
+      secret.textContent = value ?? t('(could not decrypt)');
+      show.textContent = t('Hide');
       shown = true;
     });
 
-    const copy = el('button', { textContent: 'Copy' });
+    const copy = el('button', { textContent: t('Copy') });
     copy.addEventListener('click', async () => {
       const value = await window.nabsun.passwords.reveal(login.id);
       if (value) await navigator.clipboard.writeText(value);
-      copy.textContent = 'Copied';
-      setTimeout(() => (copy.textContent = 'Copy'), 1500);
+      copy.textContent = t('Copied');
+      setTimeout(() => (copy.textContent = t('Copy')), 1500);
     });
 
-    const remove = el('button', { textContent: 'Delete' });
+    const remove = el('button', { textContent: t('Delete') });
     remove.addEventListener('click', async () => {
       this.items = await window.nabsun.passwords.remove(login.id);
       await this.render();
     });
 
-    const edit = el('button', { textContent: 'Edit' });
+    const edit = el('button', { textContent: t('Edit') });
     edit.addEventListener('click', () => this.editLogin(login));
-    const check = el('button', { textContent: 'Check breach' });
+    const check = el('button', { textContent: t('Check breach') });
     const checkStatus = el('span', { className: 'hint', role: 'status' });
     check.addEventListener('click', async () => {
       check.disabled = true;
@@ -454,10 +458,10 @@ export class PasswordsView {
       try {
         const exposed = await window.nabsun.passwords.checkBreach(login.id);
         if (exposed !== null) checkStatus.textContent = exposed
-          ? 'Found in known breaches. Change this password wherever you used it.'
-          : 'No match in the breach database.';
+          ? t('Found in known breaches. Change this password wherever you used it.')
+          : t('No match in the breach database.');
       } catch {
-        checkStatus.textContent = 'Could not check this password. Try again.';
+        checkStatus.textContent = t('Could not check this password. Try again.');
       } finally {
         check.disabled = false;
       }

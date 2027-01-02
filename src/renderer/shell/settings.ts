@@ -1,5 +1,5 @@
 import { isImeKey } from './keyboard';
-import { appendLanguageOptions, languagePicker, t, translateUI } from './i18n';
+import { appendLanguageOptions, languagePicker, t, setTranslatedText, translateUI } from './i18n';
 import { isAssistantReplyLanguage } from '../../shared/interfaceLanguage';
 import { searchEngines, validSearchTemplate } from '../../shared/searchEngines';
 import { isPageZoom, pageZoomOptions } from '../../shared/pageZoom';
@@ -172,7 +172,7 @@ export class SettingsView {
   private updateSelectionSummary() {
     const summary = this.root.querySelector('.assistant-selection-summary');
     const name = this.localModelStatus?.displayName;
-    if (summary && this.settings) summary.textContent = `In use · ${assistantSelection(this.settings, name && t(name))}`;
+    if (summary && this.settings) summary.textContent = `${t('In use')} · ${assistantSelection(this.settings, name && t(name), t)}`;
   }
 
   private async savePatch(patch: Partial<Settings>) {
@@ -206,6 +206,8 @@ export class SettingsView {
         this.settings = next;
         this.onChanged(next);
         translateUI(this.root);
+        this.updateSelectionSummary();
+        this.updateLocalModelControls?.();
         refreshSearch();
       }),
       el('p', { className: 'hint', textContent: 'Live preview' }),
@@ -271,7 +273,7 @@ export class SettingsView {
     const categories: [string, string, string, string][] = [
       ['overview', 'Getting started', 'A good place to begin', 'start welcome setup'],
       ['model', 'Assistant choice', 'Connect your account, use local AI, or bring your company’s AI', 'provider account connection api key local ollama codex claude github copilot token engine private enterprise work'],
-      ['language', 'Language', 'Choose the language for Nabsun’s interface.', 'language English español العربية हिन्दी 日本語 한국어 简体中文 Arabic Spanish Hindi Japanese Korean Chinese'],
+      ['language', 'Language', 'Choose the language for Nabsun’s interface.', 'language English español العربية हिन्दी 日本語 한국어 简体中文 Русский Russian Arabic Spanish Hindi Japanese Korean Chinese'],
       ['appearance', 'Appearance', 'Make Nabsun feel like home', 'theme color light dark style default zoom page size ribbon screenshot print toolbar'],
       ['assistant', 'Assistant & permissions', 'Decide how your assistant works', 'approval access folders revoke autopilot privacy memory soul reasoning steps screenshots'],
       ['browsing', 'Browsing & data', 'Your everyday browser preferences', 'startup restore tabs homepage search downloads passwords clear history cookies cache ads trackers fingerprinting privacy notices camera microphone permissions popups pop-ups import bookmarks favorites favourites passwords CSV HTML Chrome Edge Firefox Brave Vivaldi'],
@@ -513,11 +515,16 @@ export class SettingsView {
       const previous = picker.value;
       try {
         const chats = await window.nabsun.sessions.list();
-        picker.replaceChildren(new Option('Choose a chat', ''), ...chats.map(chat => new Option(chat.title, chat.id)));
+        picker.replaceChildren(new Option('Choose a chat', ''), ...chats.map(chat => {
+          const option = new Option(chat.title, chat.id);
+          option.translate = false;
+          return option;
+        }));
+        translateUI(picker);
         picker.disabled = !chats.length;
         if (chats.some(chat => chat.id === previous)) picker.value = previous;
         if (chats.length) await refresh();
-        else status.textContent = 'No chats yet.';
+        else setTranslatedText(status, 'No chats yet.');
       } catch {
         status.textContent = 'Could not load chats. Close and reopen this section to retry.';
       }
@@ -564,7 +571,7 @@ export class SettingsView {
     const chooseConnection = el('button', { type: 'button', className: 'ghost', textContent: 'Choose connection type' });
     companyAi.append(chooseConnection);
     const name = this.localModelStatus?.displayName;
-    section.append(el('p', { className: 'hint assistant-selection-summary', textContent: `In use · ${assistantSelection(s, name && t(name))}` }), connections, companyAi, set);
+    section.append(el('p', { className: 'hint assistant-selection-summary', textContent: `${t('In use')} · ${assistantSelection(s, name && t(name), t)}` }), connections, companyAi, set);
 
     if (!this.credentials) {
       set.append(el('p', { role: 'status', textContent: this.credentialsCheckFailed
@@ -599,7 +606,7 @@ export class SettingsView {
         field('Model', modelPicker(s, next => {
           this.settings = next;
           this.onChanged(next);
-          section.querySelector('.assistant-selection-summary')!.textContent = `In use · ${assistantSelection(next)}`;
+          section.querySelector('.assistant-selection-summary')!.textContent = `${t('In use')} · ${assistantSelection(next, undefined, t)}`;
         }), 'Choose a model available with your account.'),
       );
       return section;
@@ -630,7 +637,7 @@ export class SettingsView {
       const modelInput = modelPicker(s, next => {
         this.settings = next;
         this.onChanged(next);
-        section.querySelector('.assistant-selection-summary')!.textContent = `In use · ${assistantSelection(next)}`;
+        section.querySelector('.assistant-selection-summary')!.textContent = `${t('In use')} · ${assistantSelection(next, undefined, t)}`;
       });
 
       set.append(
@@ -1210,10 +1217,10 @@ export class SettingsView {
       loginStatus.textContent = '';
       try {
         login.checked = await window.nabsun.settings.setLoginItem(requested);
-        if (login.checked !== requested) loginStatus.textContent = 'Check your system startup settings to allow this change.';
+        if (login.checked !== requested) setTranslatedText(loginStatus, 'Check your system startup settings to allow this change.');
       } catch {
         login.checked = !requested;
-        loginStatus.textContent = 'Could not change startup at sign-in. Try again.';
+        setTranslatedText(loginStatus, 'Could not change startup at sign-in. Try again.');
       } finally {
         login.disabled = false;
       }
@@ -1224,7 +1231,7 @@ export class SettingsView {
     const browserControl = el('div', { hidden: true }, [makeDefault, defaultBrowserStatus]);
     const showDefault = (current: boolean) => {
       makeDefault.disabled = current;
-      defaultBrowserStatus.textContent = current ? 'Nabsun is your default browser.' : '';
+      setTranslatedText(defaultBrowserStatus, current ? 'Nabsun is your default browser.' : '');
     };
     const refreshDefault = async () => {
       const current = await window.nabsun.settings.defaultBrowserStatus().catch(() => null);
@@ -1239,10 +1246,10 @@ export class SettingsView {
       try {
         const current = await window.nabsun.settings.setDefaultBrowser();
         showDefault(current);
-        if (!current) defaultBrowserStatus.textContent = 'Select Nabsun in your system’s default browser settings.';
+        if (!current) setTranslatedText(defaultBrowserStatus, 'Select Nabsun in your system’s default browser settings.');
       } catch {
         makeDefault.disabled = false;
-        defaultBrowserStatus.textContent = 'Could not change your default browser. Try again in system settings.';
+        setTranslatedText(defaultBrowserStatus, 'Could not change your default browser. Try again in system settings.');
       }
     });
     set.append(browserControl);
@@ -1267,15 +1274,15 @@ export class SettingsView {
     saveEngine.addEventListener('click', async () => {
       const template = searchUrl.value.trim();
       if (!validSearchTemplate(template)) {
-        searchStatus.textContent = 'Enter an HTTPS search URL with {query} in a query parameter.';
+        setTranslatedText(searchStatus, 'Enter an HTTPS search URL with {query} in a query parameter.');
         return;
       }
       saveEngine.disabled = true;
       try {
         await this.savePatch({ searchEngine: 'custom', customSearchUrl: template });
-        searchStatus.textContent = 'Search engine saved.';
+        setTranslatedText(searchStatus, 'Search engine saved.');
       } catch {
-        searchStatus.textContent = 'Could not save the search engine. Try again.';
+        setTranslatedText(searchStatus, 'Could not save the search engine. Try again.');
       } finally {
         saveEngine.disabled = false;
       }
@@ -1390,7 +1397,7 @@ export class SettingsView {
     const resetConfirmation = () => {
       clearTimeout(confirmation);
       confirmation = undefined;
-      button.textContent = 'Clear now';
+      setTranslatedText(button, 'Clear now');
       button.className = 'ghost';
     };
     for (const input of Object.values(boxes)) {
@@ -1409,13 +1416,13 @@ export class SettingsView {
         bookmarks: boxes.bookmarks.checked,
       };
       if (!Object.values(request).some(Boolean)) {
-        status.textContent = 'Nothing selected.';
+        setTranslatedText(status, 'Nothing selected.');
         return;
       }
       // Two-step: this is not undoable.
       if (!confirmation) {
         status.textContent = '';
-        button.textContent = 'Click again to confirm';
+        setTranslatedText(button, 'Click again to confirm');
         button.className = 'danger';
         confirmation = setTimeout(resetConfirmation, 4000);
         return;
@@ -1423,12 +1430,12 @@ export class SettingsView {
       resetConfirmation();
       button.disabled = true;
       for (const input of Object.values(boxes)) input.disabled = true;
-      status.textContent = 'Clearing selected data…';
+      setTranslatedText(status, 'Clearing selected data…');
       try {
         await window.nabsun.data.clear(request);
-        status.textContent = 'Cleared.';
+        setTranslatedText(status, 'Cleared.');
       } catch {
-        status.textContent = 'Could not finish clearing the selected data. Some items may have been cleared. Try again.';
+        setTranslatedText(status, 'Could not finish clearing the selected data. Some items may have been cleared. Try again.');
       } finally {
         button.disabled = false;
         for (const input of Object.values(boxes)) input.disabled = false;
@@ -1505,7 +1512,7 @@ export class SettingsView {
     for (const m of mcpStatus) {
       const line=el('div', { className: 'status-line' }, [
           el('span', { className: `dot ${m.connected ? 'on' : 'off'}` }),
-          el('span', { textContent: m.name }),
+          el('span', { textContent: m.name, translate: false }),
           el('span', {
             className: 'muted',
             textContent: m.connected ? `${m.toolNames.length} tool(s)` : (m.error ?? 'not connected'),
